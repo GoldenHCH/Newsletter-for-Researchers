@@ -1,0 +1,3 @@
+Optional: paste the abstract (or a long, paper-like description) of the work
+you're currently writing. This is used as a second signal for semantic ranking.
+Leave it empty to rank only against interests.md.

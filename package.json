@@ -1,0 +1,19 @@
+{
+  "name": "research-digest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal arXiv newsletter — fetches recent papers, ranks against your research interests, and writes a Claude-authored digest.",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.30.0",
+    "dotenv": "^16.4.5",
+    "fast-xml-parser": "^4.5.0",
+    "openai": "^4.67.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
