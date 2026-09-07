@@ -1,3 +1,8 @@
-Optional: paste the abstract (or a long, paper-like description) of the work
-you're currently writing. This is used as a second signal for semantic ranking.
-Leave it empty to rank only against interests.md.
+##abstract:##
+
+When AI generates instructional content, questions of teacher voice and professional judgment shift onto interface and workflow design.
+This paper examines that problem through EduQuest, an LLM-powered framework that generates personalized, curriculum-aligned
+weekly assignments while keeping teachers in the loop through an iterative feedback interface. In a formative focus group with ten high
+school teachers, we find that even within a system designed around teacher input, participants consistently pushed back on full automation,
+drawing clear lines around the relational dimensions of their work. These findings suggest that augmentation is harder to achieve in
+practice than in principle.
