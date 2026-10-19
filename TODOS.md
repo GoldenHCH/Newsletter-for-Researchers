@@ -85,3 +85,43 @@
 **Effort:** S
 **Priority:** P4
 **Depends on:** None
+
+---
+
+## SIGDOC Claimable Briefings (Afterword)
+
+### /confirm recovery for expired or reused links
+
+**What:** Add expired/invalid-token recovery to `/confirm`: an in-place "send a new link" email field, plus a distinct "already confirmed" state. This replaces the single generic error.
+
+**Why:** People often open conference email days later. With the 3-state page, an old or reused link dead-ends at "Something went wrong", and a subscriber who wanted in may never get counted.
+
+**Context:** A deliberate shortcut from `/plan-design-review` on 2026-10-19 (D9 = 6B, decision `dec-2b362647`). The code is marked `gstack-shortcut(dec-2b362647)`. Upgrade trigger: any confirm error in the Supabase log during SIGDOC week (Oct 23-24), or before the first weekly send on Mon Nov 2. Full state spec: Issue 6 in `docs/designs/sigdoc-claimable-briefings.md`.
+
+**Effort:** S (human ~1h / CC ~15min)
+**Priority:** P2
+**Depends on:** `/api/confirm` and the subscribers table
+
+### Redirect domains for afterword.fyi
+
+**What:** Register afterword.pub (and check whether afterword.com is available), then 301-redirect both to afterword.fyi on Vercel.
+
+**Why:** .fyi is unusual. People who remember "Afterword" after SIGDOC may type a more familiar ending and land on someone else's site.
+
+**Context:** From `/plan-design-review` on 2026-10-19 (D17 = 14A). Registry check that day: afterword.fyi and afterword.pub available, afterword.so taken, afterword.com not checked. The cards and emails print the full .fyi URL, so this only matters for word of mouth. Buying a domain is the user's step.
+
+**Effort:** S (human ~15min / CC ~5min)
+**Priority:** P3
+**Depends on:** Owning afterword.fyi
+
+### Move Afterword to Vercel Pro before any revenue
+
+**What:** Switch the Afterword Vercel project from Hobby to Pro before launching any paid tier, tip or donation link, or ads.
+
+**Why:** Vercel's fair use guidelines (vercel.com/docs/limits/fair-use-guidelines) restrict Hobby to non-commercial personal use. Any deployment used for financial gain, including taking payment from visitors, requires Pro or Enterprise.
+
+**Context:** Appendix finding in `/plan-eng-review` (re-review) on 2026-10-19. Free SIGDOC pages on Hobby are fine. The trigger is the first revenue feature, which the plan holds until after the Mon Nov 9 retention read. The switch takes about 5 minutes and costs about $20/month.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** A decision to charge (after the Nov 9 retention read)
