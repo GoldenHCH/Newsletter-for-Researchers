@@ -5,15 +5,23 @@
   "type": "module",
   "description": "Personal arXiv newsletter — fetches recent papers, ranks against your research interests, and writes a Claude-authored digest.",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test": "vitest run",
+    "authors": "node src/authors.js",
+    "cards": "node scripts/cards.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.30.0",
     "dotenv": "^16.4.5",
     "fast-xml-parser": "^4.5.0",
-    "openai": "^4.67.0"
+    "openai": "^4.67.0",
+    "pdfkit": "^0.17.2",
+    "qrcode": "^1.5.4"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "vitest": "^5.0.5"
   }
 }
