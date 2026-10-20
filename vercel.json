@@ -12,6 +12,14 @@
     {
       "source": "/a/:slug",
       "destination": "/api/author?slug=:slug"
+    },
+    {
+      "source": "/account",
+      "destination": "/api/account"
+    },
+    {
+      "source": "/unsubscribe",
+      "destination": "/api/unsubscribe"
     }
   ]
 }

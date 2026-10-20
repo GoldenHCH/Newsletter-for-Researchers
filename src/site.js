@@ -1,6 +1,7 @@
 import slugsData from "../slugs.json" with { type: "json" };
 import papersData from "../papers.json" with { type: "json" };
 import removedData from "../removed.json" with { type: "json" };
+import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
 
 // Static author pages at afterword.fyi/a/<slug> (Design Spec Issue 2, DESIGN.md
 // "The Index Card"). Slugs come from the frozen slugs.json and never change.
@@ -52,8 +53,8 @@ export function authorStatus(slug, { slugs = slugsData, papers = papersData, rem
 
 const CSS = `
 @font-face{font-family:"Source Serif 4";font-style:normal;font-weight:600;font-display:swap;src:url(${FONT_PATH}) format("woff2")}
-:root{color-scheme:light dark;--bg:#FAFBFC;--surface:#F1F3F6;--text:#1A1F27;--muted:#556070;--ink:#1C3A8E;--ink-hover:#142C6E;--on-ink:#FFFFFF;--visited:#5A3A86;--ruling:#C7D5EA;--rule:#C4343F;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#11161D;--surface:#18202A;--text:#E7EAEF;--muted:#9BA6B5;--ink:#93B2FF;--ink-hover:#B0C6FF;--on-ink:#0B1020;--visited:#C3A6F0;--ruling:#26324A;--rule:#E06670}}
+:root{color-scheme:light dark;--bg:#FAFBFC;--surface:#F1F3F6;--text:#1A1F27;--muted:#556070;--ink:#1C3A8E;--ink-hover:#142C6E;--on-ink:#FFFFFF;--visited:#5A3A86;--border:#6A7C96;--ruling:#C7D5EA;--rule:#C4343F;--pill:#E8EBEF;--error:#A12A33;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#11161D;--surface:#18202A;--text:#E7EAEF;--muted:#9BA6B5;--ink:#93B2FF;--ink-hover:#B0C6FF;--on-ink:#0B1020;--visited:#C3A6F0;--border:#5E6E84;--ruling:#26324A;--rule:#E06670;--pill:#1E2632;--error:#F2A0A6}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 17px/26px var(--sans);border-top:3px solid var(--rule)}
@@ -87,6 +88,28 @@ a:hover{text-decoration-thickness:2px}
 .button:hover{background:var(--ink-hover)}
 .button:active{transform:translateY(1px)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.subscribe .sent{margin-top:16px;color:var(--text)}
+.field{margin-top:16px}
+.field label{display:block;font:600 15px/22px var(--sans)}
+.input{display:block;width:100%;height:48px;margin-top:4px;padding:0 12px;border:1px solid var(--border);border-radius:3px;background:var(--bg);color:var(--text);font:400 16px/24px var(--sans)}
+textarea.input{height:auto;min-height:96px;padding:11px 12px}
+.input[aria-invalid="true"]{border:2px solid var(--error)}
+.subscribe .error{margin-top:4px;color:var(--error)}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:8px;font-size:15px;line-height:22px}
+.check input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--ink)}
+button.button{border:0;cursor:pointer}
+button.button:disabled{background:var(--pill);color:var(--muted);cursor:default;transform:none}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-top:8px;font-size:15px;line-height:22px;color:var(--muted)}
+.actions form{display:inline}
+.linkbutton{min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.linkbutton:hover{text-decoration-thickness:2px}
+.linkbutton:disabled{color:var(--muted);text-decoration:none;cursor:default}
+.next{margin-top:16px}
+.signout{margin-top:8px}
+.prose h2{margin-top:32px;font:600 21px/27px var(--serif)}
+.prose p,.prose ul{margin-top:8px}
+.prose ul{padding-left:20px}
+.prose li+li{margin-top:4px}
 footer{margin-top:48px;padding-bottom:48px;font-size:15px;line-height:22px;color:var(--muted)}
 footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 @media (max-width:340px){.title{font-size:26px;line-height:32px}}
@@ -95,7 +118,8 @@ footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 @media (min-width:900px){.title{font-size:40px;line-height:46px}}
 `.trim();
 
-function layout({ title, body, footer = "" }) {
+// script: an optional same-origin path (the follow form uses /follow.js).
+export function layout({ title, body, footer = "", script = "" }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -105,7 +129,7 @@ function layout({ title, body, footer = "" }) {
 <title>${escapeHtml(title)}</title>
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
-</head>
+${script ? `<script src="${escapeHtml(script)}" defer></script>\n` : ""}</head>
 <body>
 <header class="wrap"><p class="wordmark">Afterword</p></header>
 <main class="wrap"><div class="col">
@@ -133,10 +157,6 @@ ${papers.map((p) => `<li><h2>${escapeHtml(p.title)}</h2><p class="meta">${byline
   const pending = multi
     ? "Your reading lists are on their way: five recent papers matched to each of your papers, with why each one matters and one thing to try. They will appear here."
     : "Your reading list is on its way: five recent papers matched to this paper, each with why it matters and one thing to try. It will appear here.";
-  const subscribeHref = mailto(
-    `Weekly briefings for ${path}`,
-    `Please send me weekly briefings for my ${multi ? "papers" : "paper"}.`
-  );
   const removeHref = mailto(`Remove ${path}`, "Please take this page down.");
 
   const body = `<h1 class="greeting">Hi, ${escapeHtml(firstName(entry.name))}</h1>
@@ -146,11 +166,10 @@ ${heading}
 <section class="subscribe" id="weekly" aria-labelledby="weekly-heading">
 <h2 id="weekly-heading">Get next week’s</h2>
 <p>Five new papers matched to your work, every Monday at 8am Central.</p>
-<a class="button" href="${escapeHtml(subscribeHref)}">Email me to get these weekly</a>
-<p class="helper">Opens your mail app with a short note to ${CONTACT}.</p>
+${renderFollowForm({ dois: papers.map((p) => p.doi) })}
 </section>`;
-  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours.</p></div></footer>`;
-  return layout({ title: `${entry.name} · Afterword`, body, footer });
+  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. <a href="/privacy">Privacy</a></p></div></footer>`;
+  return layout({ title: `${entry.name} · Afterword`, body, footer, script: FOLLOW_SCRIPT });
 }
 
 export const GONE_MESSAGE = "This page was taken down at the author’s request.";
