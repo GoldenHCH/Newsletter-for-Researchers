@@ -7,3 +7,4 @@ scripts/out/
 .vercel
 .env*
 !.env.example
+public/a/
