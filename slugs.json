@@ -1,0 +1,998 @@
+[
+  {
+    "name": "Adam Strantz",
+    "slug": "adam-strantz",
+    "dois": [
+      "10.1145/3772063.3841668"
+    ],
+    "shortTitles": [
+      "Designer Perspectives on the User Experience of Light vs Dark Mode Interfaces"
+    ]
+  },
+  {
+    "name": "Ailesha Ringer",
+    "slug": "ailesha-ringer",
+    "dois": [
+      "10.1145/3772063.3841655"
+    ],
+    "shortTitles": [
+      "Human Trafficking Awareness Signage as Surveillant Crisis Design"
+    ]
+  },
+  {
+    "name": "AJ Siegel",
+    "slug": "aj-siegel",
+    "dois": [
+      "10.1145/3772063.3841660",
+      "10.1145/3772063.3841692"
+    ],
+    "shortTitles": [
+      "Rapid Community Documentation",
+      "“Hi, Jeffrey!”"
+    ]
+  },
+  {
+    "name": "Anne Heggli",
+    "slug": "anne-heggli",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "April L. O’Brien",
+    "slug": "april-l-obrien",
+    "dois": [
+      "10.1145/3772063.3841651"
+    ],
+    "shortTitles": [
+      "Designing for Place"
+    ]
+  },
+  {
+    "name": "Avery C. Edenfield",
+    "slug": "avery-c-edenfield",
+    "dois": [
+      "10.1145/3772063.3841652"
+    ],
+    "shortTitles": [
+      "Ethics of Care and Project Management Studies"
+    ]
+  },
+  {
+    "name": "Bakhtawar Halepoto",
+    "slug": "bakhtawar-halepoto",
+    "dois": [
+      "10.1145/3772063.3841649"
+    ],
+    "shortTitles": [
+      "Color as Corporate Communication"
+    ]
+  },
+  {
+    "name": "Benjamin James Hatchett",
+    "slug": "benjamin-james-hatchett",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "Bradley Dilger",
+    "slug": "bradley-dilger",
+    "dois": [
+      "10.1145/3772063.3841658",
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Metaphors We Transfer By",
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Brian Le Lay",
+    "slug": "brian-le-lay",
+    "dois": [
+      "10.1145/3772063.3841659"
+    ],
+    "shortTitles": [
+      "Negotiating Access in Technical and Creative Domains"
+    ]
+  },
+  {
+    "name": "Caitlin Baulch",
+    "slug": "caitlin-baulch",
+    "dois": [
+      "10.1145/3772063.3841660"
+    ],
+    "shortTitles": [
+      "Rapid Community Documentation"
+    ]
+  },
+  {
+    "name": "Carola Saalmueller",
+    "slug": "carola-saalmueller",
+    "dois": [
+      "10.1145/3772063.3841654"
+    ],
+    "shortTitles": [
+      "Human Forms Revisited"
+    ]
+  },
+  {
+    "name": "Carrie Grant",
+    "slug": "carrie-grant",
+    "dois": [
+      "10.1145/3772063.3841665"
+    ],
+    "shortTitles": [
+      "Building a Pipeline for Socially-Just Technical Communicators"
+    ]
+  },
+  {
+    "name": "Cesar Paredes",
+    "slug": "cesar-paredes",
+    "dois": [
+      "10.1145/3772063.3841677"
+    ],
+    "shortTitles": [
+      "Multilingual, Trauma Informed Research in Civic Technology"
+    ]
+  },
+  {
+    "name": "Chan L. Thai",
+    "slug": "chan-l-thai",
+    "dois": [
+      "10.1145/3772063.3841715"
+    ],
+    "shortTitles": [
+      "Structuring Wellness Knowledge"
+    ]
+  },
+  {
+    "name": "Chenhao Huang",
+    "slug": "chenhao-huang",
+    "dois": [
+      "10.1145/3772063.3841694"
+    ],
+    "shortTitles": [
+      "Quest-ioning Teacher Agency in AI-Generated Instruction"
+    ]
+  },
+  {
+    "name": "Claire Oldham Griffith",
+    "slug": "claire-oldham-griffith",
+    "dois": [
+      "10.1145/3772063.3841675"
+    ],
+    "shortTitles": [
+      "Living the Redesign"
+    ]
+  },
+  {
+    "name": "Cleopatra Ntombezinhle Mabaso",
+    "slug": "cleopatra-ntombezinhle-mabaso",
+    "dois": [
+      "10.1145/3772063.3841675"
+    ],
+    "shortTitles": [
+      "Living the Redesign"
+    ]
+  },
+  {
+    "name": "Codi Reneee Blackmon",
+    "slug": "codi-reneee-blackmon",
+    "dois": [
+      "10.1145/3772063.3841716"
+    ],
+    "shortTitles": [
+      "From Ethic to Interface"
+    ]
+  },
+  {
+    "name": "Danica RaeAnne Ibus",
+    "slug": "danica-raeanne-ibus",
+    "dois": [
+      "10.1145/3772063.3841715"
+    ],
+    "shortTitles": [
+      "Structuring Wellness Knowledge"
+    ]
+  },
+  {
+    "name": "Daniel P. Richards",
+    "slug": "daniel-p-richards",
+    "dois": [
+      "10.1145/3772063.3841682"
+    ],
+    "shortTitles": [
+      "The Resilient Identity of ACM SIGDOC"
+    ]
+  },
+  {
+    "name": "Danielle Giles",
+    "slug": "danielle-giles",
+    "dois": [
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Durga Bhusal",
+    "slug": "durga-bhusal",
+    "dois": [
+      "10.1145/3772063.3841687"
+    ],
+    "shortTitles": [
+      "Bridging Borders"
+    ]
+  },
+  {
+    "name": "Emily Gresbrink",
+    "slug": "emily-gresbrink",
+    "dois": [
+      "10.1145/3772063.3841680"
+    ],
+    "shortTitles": [
+      "Teaching Style Guides as Content Strategy Across Disciplines"
+    ]
+  },
+  {
+    "name": "Emily Hofstetter",
+    "slug": "emily-hofstetter",
+    "dois": [
+      "10.1145/3772063.3841715"
+    ],
+    "shortTitles": [
+      "Structuring Wellness Knowledge"
+    ]
+  },
+  {
+    "name": "Emily Regan",
+    "slug": "emily-regan",
+    "dois": [
+      "10.1145/3772063.3841690"
+    ],
+    "shortTitles": [
+      "Framing Financial Feedback"
+    ]
+  },
+  {
+    "name": "Emma Rose",
+    "slug": "emma-rose",
+    "dois": [
+      "10.1145/3772063.3841666",
+      "10.1145/3772063.3841682"
+    ],
+    "shortTitles": [
+      "Case Studies for Complexity",
+      "The Resilient Identity of ACM SIGDOC"
+    ]
+  },
+  {
+    "name": "Fátima Gutiérrez Jhong",
+    "slug": "fatima-gutierrez-jhong",
+    "dois": [
+      "10.1145/3772063.3841677"
+    ],
+    "shortTitles": [
+      "Multilingual, Trauma Informed Research in Civic Technology"
+    ]
+  },
+  {
+    "name": "Favour Boluwade",
+    "slug": "favour-boluwade",
+    "dois": [
+      "10.1145/3772063.3841717"
+    ],
+    "shortTitles": [
+      "Transmodality in GenAI-Assisted UX Wireframing Design"
+    ]
+  },
+  {
+    "name": "Frederick F. Sunkpal",
+    "slug": "frederick-f-sunkpal",
+    "dois": [
+      "10.1145/3772063.3841691"
+    ],
+    "shortTitles": [
+      "From Human Speakers to Algorithmic Interfaces"
+    ]
+  },
+  {
+    "name": "Ghada Seifeddine",
+    "slug": "ghada-seifeddine",
+    "dois": [
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Gianna Espinoza",
+    "slug": "gianna-espinoza",
+    "dois": [
+      "10.1145/3772063.3841665"
+    ],
+    "shortTitles": [
+      "Building a Pipeline for Socially-Just Technical Communicators"
+    ]
+  },
+  {
+    "name": "Goodness Okhumode",
+    "slug": "goodness-okhumode",
+    "dois": [
+      "10.1145/3772063.3841656"
+    ],
+    "shortTitles": [
+      "Humoring Health Risks"
+    ]
+  },
+  {
+    "name": "H. A. Baker",
+    "slug": "h-a-baker",
+    "dois": [
+      "10.1145/3772063.3841669"
+    ],
+    "shortTitles": [
+      "Designing a Community for Editing and Publishing Research, Pedagogy, and Practice"
+    ]
+  },
+  {
+    "name": "Heather Noel Turner",
+    "slug": "heather-noel-turner",
+    "dois": [
+      "10.1145/3772063.3841666",
+      "10.1145/3772063.3841715"
+    ],
+    "shortTitles": [
+      "Case Studies for Complexity",
+      "Structuring Wellness Knowledge"
+    ]
+  },
+  {
+    "name": "Hua Wang",
+    "slug": "hua-wang",
+    "dois": [
+      "10.1145/3772063.3841657"
+    ],
+    "shortTitles": [
+      "Increasing AI Literacy through Rhetorical, Evaluative, Critical, and Cross-Cultural Practice in TPC"
+    ]
+  },
+  {
+    "name": "Imari Cheyne Tetu",
+    "slug": "imari-cheyne-tetu",
+    "dois": [
+      "10.1145/3772063.3841675"
+    ],
+    "shortTitles": [
+      "Living the Redesign"
+    ]
+  },
+  {
+    "name": "Iria Lopez",
+    "slug": "iria-lopez",
+    "dois": [
+      "10.1145/3772063.3841672"
+    ],
+    "shortTitles": [
+      "From Silicon Valley to Higher Education"
+    ]
+  },
+  {
+    "name": "James Forde",
+    "slug": "james-forde",
+    "dois": [
+      "10.1145/3772063.3841672"
+    ],
+    "shortTitles": [
+      "From Silicon Valley to Higher Education"
+    ]
+  },
+  {
+    "name": "Jeffrey T. Grabill",
+    "slug": "jeffrey-t-grabill",
+    "dois": [
+      "10.1145/3772063.3841672"
+    ],
+    "shortTitles": [
+      "From Silicon Valley to Higher Education"
+    ]
+  },
+  {
+    "name": "Jennifer C. Mallette",
+    "slug": "jennifer-c-mallette",
+    "dois": [
+      "10.1145/3772063.3841674"
+    ],
+    "shortTitles": [
+      "Late Policies and Student User Experience"
+    ]
+  },
+  {
+    "name": "Jessica Berchtold",
+    "slug": "jessica-berchtold",
+    "dois": [
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Jessica Griffith",
+    "slug": "jessica-griffith",
+    "dois": [
+      "10.1145/3772063.3841663"
+    ],
+    "shortTitles": [
+      "Troubling Questions"
+    ]
+  },
+  {
+    "name": "Jordan Frith",
+    "slug": "jordan-frith",
+    "dois": [
+      "10.1145/3772063.3841684"
+    ],
+    "shortTitles": [
+      "Too Big to Fail"
+    ]
+  },
+  {
+    "name": "Jordan Matheney",
+    "slug": "jordan-matheney",
+    "dois": [
+      "10.1145/3772063.3841683"
+    ],
+    "shortTitles": [
+      "Risk Minimization and Safety Communication in Long-Range Acoustic Device Manuals"
+    ]
+  },
+  {
+    "name": "Jordan Smith",
+    "slug": "jordan-smith",
+    "dois": [
+      "10.1145/3772063.3841669"
+    ],
+    "shortTitles": [
+      "Designing a Community for Editing and Publishing Research, Pedagogy, and Practice"
+    ]
+  },
+  {
+    "name": "Juhri Selamet",
+    "slug": "juhri-selamet",
+    "dois": [
+      "10.1145/3772063.3841661"
+    ],
+    "shortTitles": [
+      "Rethinking Kebersamaan (Togetherness) in Health Design Communication for Local Communities"
+    ]
+  },
+  {
+    "name": "Julia Bolash",
+    "slug": "julia-bolash",
+    "dois": [
+      "10.1145/3772063.3841685"
+    ],
+    "shortTitles": [
+      "Assessing the User Perceptions of Microsoft Teams Digital Status Signals in Workplace Communication"
+    ]
+  },
+  {
+    "name": "Kailyn Shartel Hall",
+    "slug": "kailyn-shartel-hall",
+    "dois": [
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Kassidy White",
+    "slug": "kassidy-white",
+    "dois": [
+      "10.1145/3772063.3841689"
+    ],
+    "shortTitles": [
+      "Focus Pocus"
+    ]
+  },
+  {
+    "name": "Kathie Gossett",
+    "slug": "kathie-gossett",
+    "dois": [
+      "10.1145/3772063.3841682"
+    ],
+    "shortTitles": [
+      "The Resilient Identity of ACM SIGDOC"
+    ]
+  },
+  {
+    "name": "Kathryn Lambrecht",
+    "slug": "kathryn-lambrecht",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "Kerry Ulm",
+    "slug": "kerry-ulm",
+    "dois": [
+      "10.1145/3772063.3841688"
+    ],
+    "shortTitles": [
+      "A Content Analysis of Map Projections in Digital Humanities Projects"
+    ]
+  },
+  {
+    "name": "Kristen Moore",
+    "slug": "kristen-moore",
+    "dois": [
+      "10.1145/3772063.3841647",
+      "10.1145/3772063.3841672",
+      "10.1145/3772063.3841682"
+    ],
+    "shortTitles": [
+      "Beyond Crisis Communication",
+      "From Silicon Valley to Higher Education",
+      "The Resilient Identity of ACM SIGDOC"
+    ]
+  },
+  {
+    "name": "Kristin C. Bennett",
+    "slug": "kristin-c-bennett",
+    "dois": [
+      "10.1145/3772063.3841676"
+    ],
+    "shortTitles": [
+      "Localized Curricular Coalition"
+    ]
+  },
+  {
+    "name": "Laura Gonzales",
+    "slug": "laura-gonzales",
+    "dois": [
+      "10.1145/3772063.3841677"
+    ],
+    "shortTitles": [
+      "Multilingual, Trauma Informed Research in Civic Technology"
+    ]
+  },
+  {
+    "name": "Lillian Campbell",
+    "slug": "lillian-campbell",
+    "dois": [
+      "10.1145/3772063.3841673"
+    ],
+    "shortTitles": [
+      "How Charting is Changing"
+    ]
+  },
+  {
+    "name": "Lisa Dush",
+    "slug": "lisa-dush",
+    "dois": [
+      "10.1145/3772063.3841667"
+    ],
+    "shortTitles": [
+      "Communication Design for Cohort-based Professional Learning Programs"
+    ]
+  },
+  {
+    "name": "Lisa Melonçon",
+    "slug": "lisa-meloncon",
+    "dois": [
+      "10.1145/3772063.3841663"
+    ],
+    "shortTitles": [
+      "Troubling Questions"
+    ]
+  },
+  {
+    "name": "Liza Potts",
+    "slug": "liza-potts",
+    "dois": [
+      "10.1145/3772063.3841682"
+    ],
+    "shortTitles": [
+      "The Resilient Identity of ACM SIGDOC"
+    ]
+  },
+  {
+    "name": "Lizheng Zhang",
+    "slug": "lizheng-zhang",
+    "dois": [
+      "10.1145/3772063.3841668"
+    ],
+    "shortTitles": [
+      "Designer Perspectives on the User Experience of Light vs Dark Mode Interfaces"
+    ]
+  },
+  {
+    "name": "Luke Thominet",
+    "slug": "luke-thominet",
+    "dois": [
+      "10.1145/3772063.3841671"
+    ],
+    "shortTitles": [
+      "From Hidden Data to Visible Infrastructure"
+    ]
+  },
+  {
+    "name": "Lynda C. Olman",
+    "slug": "lynda-c-olman",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "Madison Posadas Lorrigan",
+    "slug": "madison-posadas-lorrigan",
+    "dois": [
+      "10.1145/3772063.3841689"
+    ],
+    "shortTitles": [
+      "Focus Pocus"
+    ]
+  },
+  {
+    "name": "Margaret Yan",
+    "slug": "margaret-yan",
+    "dois": [
+      "10.1145/3772063.3841690"
+    ],
+    "shortTitles": [
+      "Framing Financial Feedback"
+    ]
+  },
+  {
+    "name": "Mariam Mohammed",
+    "slug": "mariam-mohammed",
+    "dois": [
+      "10.1145/3772063.3841675",
+      "10.1145/3772063.3841686"
+    ],
+    "shortTitles": [
+      "Living the Redesign",
+      "Belonging by Design"
+    ]
+  },
+  {
+    "name": "Marisa Yerace",
+    "slug": "marisa-yerace",
+    "dois": [
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Meghalee Das",
+    "slug": "meghalee-das",
+    "dois": [
+      "10.1145/3772063.3841680"
+    ],
+    "shortTitles": [
+      "Teaching Style Guides as Content Strategy Across Disciplines"
+    ]
+  },
+  {
+    "name": "Meghan Collins",
+    "slug": "meghan-collins",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "Melissa Stone",
+    "slug": "melissa-stone",
+    "dois": [
+      "10.1145/3772063.3841678"
+    ],
+    "shortTitles": [
+      "Résumés in Motion"
+    ]
+  },
+  {
+    "name": "Michaela Moura–Koçoğlu",
+    "slug": "michaela-moura-kocoglu",
+    "dois": [
+      "10.1145/3772063.3841671"
+    ],
+    "shortTitles": [
+      "From Hidden Data to Visible Infrastructure"
+    ]
+  },
+  {
+    "name": "Molly Margaret Kessler",
+    "slug": "molly-margaret-kessler",
+    "dois": [
+      "10.1145/3772063.3841663"
+    ],
+    "shortTitles": [
+      "Troubling Questions"
+    ]
+  },
+  {
+    "name": "Nancy M. Jarvis",
+    "slug": "nancy-m-jarvis",
+    "dois": [
+      "10.1145/3772063.3841652"
+    ],
+    "shortTitles": [
+      "Ethics of Care and Project Management Studies"
+    ]
+  },
+  {
+    "name": "Neil Baird",
+    "slug": "neil-baird",
+    "dois": [
+      "10.1145/3772063.3841658"
+    ],
+    "shortTitles": [
+      "Metaphors We Transfer By"
+    ]
+  },
+  {
+    "name": "Nurina Orta Darmawati",
+    "slug": "nurina-orta-darmawati",
+    "dois": [
+      "10.1145/3772063.3841650"
+    ],
+    "shortTitles": [
+      "Designing Engagement"
+    ]
+  },
+  {
+    "name": "Olivia Lohr",
+    "slug": "olivia-lohr",
+    "dois": [
+      "10.1145/3772063.3841693"
+    ],
+    "shortTitles": [
+      "Investigating Undergraduate Science Majors' Perceptions of Science Communication"
+    ]
+  },
+  {
+    "name": "Om Samuel",
+    "slug": "om-samuel",
+    "dois": [
+      "10.1145/3772063.3841647"
+    ],
+    "shortTitles": [
+      "Beyond Crisis Communication"
+    ]
+  },
+  {
+    "name": "Pacificah Mariita",
+    "slug": "pacificah-mariita",
+    "dois": [
+      "10.1145/3772063.3841653"
+    ],
+    "shortTitles": [
+      "From Monitoring to Care"
+    ]
+  },
+  {
+    "name": "Peyton Johnson",
+    "slug": "peyton-johnson",
+    "dois": [
+      "10.1145/3772063.3841685"
+    ],
+    "shortTitles": [
+      "Assessing the User Perceptions of Microsoft Teams Digital Status Signals in Workplace Communication"
+    ]
+  },
+  {
+    "name": "Praveen R. Rao",
+    "slug": "praveen-r-rao",
+    "dois": [
+      "10.1145/3772063.3841664"
+    ],
+    "shortTitles": [
+      "WAIT-A-SEC"
+    ]
+  },
+  {
+    "name": "Rachel Welton Bryson",
+    "slug": "rachel-welton-bryson",
+    "dois": [
+      "10.1145/3772063.3841669"
+    ],
+    "shortTitles": [
+      "Designing a Community for Editing and Publishing Research, Pedagogy, and Practice"
+    ]
+  },
+  {
+    "name": "Reliance Chekwubechukwu Enwerem",
+    "slug": "reliance-chekwubechukwu-enwerem",
+    "dois": [
+      "10.1145/3772063.3841656"
+    ],
+    "shortTitles": [
+      "Humoring Health Risks"
+    ]
+  },
+  {
+    "name": "Robin Konger",
+    "slug": "robin-konger",
+    "dois": [
+      "10.1145/3772063.3841665"
+    ],
+    "shortTitles": [
+      "Building a Pipeline for Socially-Just Technical Communicators"
+    ]
+  },
+  {
+    "name": "Rofiat Olaitan Bello",
+    "slug": "rofiat-olaitan-bello",
+    "dois": [
+      "10.1145/3772063.3841675"
+    ],
+    "shortTitles": [
+      "Living the Redesign"
+    ]
+  },
+  {
+    "name": "Sarah Read",
+    "slug": "sarah-read",
+    "dois": [
+      "10.1145/3772063.3841684"
+    ],
+    "shortTitles": [
+      "Too Big to Fail"
+    ]
+  },
+  {
+    "name": "Shelby Cole",
+    "slug": "shelby-cole",
+    "dois": [
+      "10.1145/3772063.3841665"
+    ],
+    "shortTitles": [
+      "Building a Pipeline for Socially-Just Technical Communicators"
+    ]
+  },
+  {
+    "name": "Shelton Weech",
+    "slug": "shelton-weech",
+    "dois": [
+      "10.1145/3772063.3841669",
+      "10.1145/3772063.3841679"
+    ],
+    "shortTitles": [
+      "Designing a Community for Editing and Publishing Research, Pedagogy, and Practice",
+      "Socializing Our Research"
+    ]
+  },
+  {
+    "name": "Stacey Pigg",
+    "slug": "stacey-pigg",
+    "dois": [
+      "10.1145/3772063.3841678"
+    ],
+    "shortTitles": [
+      "Résumés in Motion"
+    ]
+  },
+  {
+    "name": "Suzan Flanagan",
+    "slug": "suzan-flanagan",
+    "dois": [
+      "10.1145/3772063.3841669"
+    ],
+    "shortTitles": [
+      "Designing a Community for Editing and Publishing Research, Pedagogy, and Practice"
+    ]
+  },
+  {
+    "name": "Swechchha Adhikari",
+    "slug": "swechchha-adhikari",
+    "dois": [
+      "10.1145/3772063.3841694"
+    ],
+    "shortTitles": [
+      "Quest-ioning Teacher Agency in AI-Generated Instruction"
+    ]
+  },
+  {
+    "name": "Taranamol Kaur",
+    "slug": "taranamol-kaur",
+    "dois": [
+      "10.1145/3772063.3841677"
+    ],
+    "shortTitles": [
+      "Multilingual, Trauma Informed Research in Civic Technology"
+    ]
+  },
+  {
+    "name": "Theola E. Amiokhaibhor",
+    "slug": "theola-e-amiokhaibhor",
+    "dois": [
+      "10.1145/3772063.3841656"
+    ],
+    "shortTitles": [
+      "Humoring Health Risks"
+    ]
+  },
+  {
+    "name": "Timoteo Kelly",
+    "slug": "timoteo-kelly",
+    "dois": [
+      "10.1145/3772063.3841664"
+    ],
+    "shortTitles": [
+      "WAIT-A-SEC"
+    ]
+  },
+  {
+    "name": "Timothy R. Amidon",
+    "slug": "timothy-r-amidon",
+    "dois": [
+      "10.1145/3772063.3841647"
+    ],
+    "shortTitles": [
+      "Beyond Crisis Communication"
+    ]
+  },
+  {
+    "name": "W. Michele Simmons",
+    "slug": "w-michele-simmons",
+    "dois": [
+      "10.1145/3772063.3841647"
+    ],
+    "shortTitles": [
+      "Beyond Crisis Communication"
+    ]
+  },
+  {
+    "name": "Wendian Wang",
+    "slug": "wendian-wang",
+    "dois": [
+      "10.1145/3772063.3841690"
+    ],
+    "shortTitles": [
+      "Framing Financial Feedback"
+    ]
+  },
+  {
+    "name": "Zach Tolby",
+    "slug": "zach-tolby",
+    "dois": [
+      "10.1145/3772063.3841648"
+    ],
+    "shortTitles": [
+      "Building a Model of Collaboration"
+    ]
+  },
+  {
+    "name": "Zarah C. Moeggenberg",
+    "slug": "zarah-c-moeggenberg",
+    "dois": [
+      "10.1145/3772063.3841655"
+    ],
+    "shortTitles": [
+      "Human Trafficking Awareness Signage as Surveillant Crisis Design"
+    ]
+  }
+]

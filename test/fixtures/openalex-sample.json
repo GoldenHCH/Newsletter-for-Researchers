@@ -1,0 +1,23 @@
+{
+  "meta": { "count": 7, "note": "Hand-written fixture in OpenAlex /works shape. Placeholder names and titles, not real proceedings data." },
+  "results": [
+    { "doi": "https://doi.org/10.1145/3772063", "type": "paratext", "title": "Proceedings volume (placeholder)",
+      "authorships": [] },
+    { "doi": "https://doi.org/10.1145/3772063.3841646", "type": "article", "title": "Editors' Introduction (placeholder)",
+      "authorships": [ { "author": { "display_name": "Editor Placeholder" } } ] },
+    { "doi": "https://doi.org/10.1145/3772063.3841650", "type": "article",
+      "title": "Placeholder Title About Documentation Practice: A Subtitle That Should Be Dropped",
+      "authorships": [ { "author": { "display_name": "Józefina Wiśniewska-Ångström" } }, { "author": { "display_name": "Sam O’Neill" } } ] },
+    { "doi": "https://doi.org/10.1145/3772063.3841651", "type": "article",
+      "title": "An Extremely Long Placeholder Title That Will Never Fit on One Line of an Index Card Without an Ellipsis",
+      "authorships": [ { "author": { "display_name": "Bartholomew Featherstone-Kowalczyk" } }, { "author": { "display_name": "Sam O’Neill" } } ] },
+    { "doi": "https://doi.org/10.1145/3772063.3841652", "type": "article",
+      "title": "Short <i>Placeholder</i>",
+      "authorships": [ { "author": { "display_name": "Jose Garcia" } }, { "author": { "display_name": "Ana Lu" } } ] },
+    { "doi": "https://doi.org/10.1145/3772063.3841653", "type": "article",
+      "title": "Third Placeholder Paper for a Collision",
+      "authorships": [ { "author": { "display_name": "José García" } } ] },
+    { "doi": "https://doi.org/10.1145/9999999.0000001", "type": "article", "title": "Outside the proceedings (placeholder)",
+      "authorships": [ { "author": { "display_name": "Not Included" } } ] }
+  ]
+}
