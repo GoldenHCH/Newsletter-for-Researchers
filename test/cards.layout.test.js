@@ -9,6 +9,7 @@ import {
   BLEED,
   LETTER,
   QR_MIN_SYMBOL,
+  SHOP_RULE_IN_TRIM,
   COPY,
   sheetLayout,
   checkSheetFit,
@@ -91,6 +92,25 @@ describe("card layout", () => {
     const multi = cards.find((c) => c.entry.slug === "sam-oneill");
     expect(multi.layout.title.text).toBe("for your SIGDOC 2026 papers");
     expect(multi.layout.url.text).toBe("afterword.fyi/a/sam-oneill");
+  });
+
+  it("a name that needs 10pt keeps the headline no larger than the name", () => {
+    const [card] = prepareCards([
+      {
+        name: "Reliance Chekwubechukwu Enwerem",
+        slug: "reliance-chekwubechukwu-enwerem",
+        dois: ["10.1145/3772063.3841700"],
+        shortTitles: ["Humoring Health Risks"],
+      },
+    ]);
+    expect(card.layout.name.lines).toHaveLength(2);
+    expect(card.layout.name.size).toBeGreaterThanOrEqual(10);
+    expect(card.layout.headline.size).toBeLessThanOrEqual(card.layout.name.size);
+    expect(checkCardFit(card.layout, measure)).toEqual([]);
+  });
+
+  it("shop rule keeps 1/16in inside the trim so a guillotine cut can't remove it", () => {
+    expect(SHOP_RULE_IN_TRIM).toBeGreaterThanOrEqual(IN / 16);
   });
 
   it("card copy never says free", () => {

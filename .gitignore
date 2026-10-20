@@ -4,3 +4,4 @@ digests/
 state.json
 *.log
 .DS_Store
+scripts/out/

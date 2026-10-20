@@ -27,6 +27,8 @@ export const QR_MIN_SYMBOL = 1.1 * IN;
 
 const COLORS = { ink: "#000000", muted: "#556070", rule: "#C4343F", ruling: "#C7D5EA" };
 const RULE_HEIGHT = 2.25; // 3px at 96dpi
+// Shop cards are guillotine-cut, often about 1/32in off; keep 1/16in of rule inside the trim.
+export const SHOP_RULE_IN_TRIM = 4.5;
 const CROP = { length: 12, offset: 4.5, width: 0.25 };
 
 export const COPY = {
@@ -207,9 +209,17 @@ export function layoutCard(entry, { measure, qrModules }) {
   const colRight = qr.x - M.gap;
   const colWidth = colRight - M.left;
 
-  const name = fitText(entry.name, { measure, font: "serif", width: colWidth, max: 18, min: 11, maxLines: 2, oneLineMin: 14 });
+  const name = fitText(entry.name, { measure, font: "serif", width: colWidth, max: 18, min: 10, maxLines: 2, oneLineMin: 14 });
   if (!name) throw new Error(`Name does not fit the card: ${entry.name}`);
-  const head = fitText(COPY.headline, { measure, font: "serif", width: colWidth, max: 15, min: 11, maxLines: 2 });
+  // The name stays the largest line: a long name that drops below 15pt pulls the headline down with it.
+  const head = fitText(COPY.headline, {
+    measure,
+    font: "serif",
+    width: colWidth,
+    max: Math.min(15, name.size),
+    min: Math.min(11, name.size),
+    maxLines: 2,
+  });
   if (!head) throw new Error("Headline does not fit the card");
 
   const nameBaselines = name.lines.map((_, i) => M.top + 0.66 * name.size + i * 1.12 * name.size);
@@ -281,7 +291,7 @@ function drawCard(doc, layout, matrix, origin, sheet) {
     const inset = sheet.ruleInset;
     doc.rect(ox + inset, oy + inset, CARD.w - 2 * inset, RULE_HEIGHT).fill(COLORS.rule);
   } else {
-    doc.rect(ox - b, oy - b, CARD.w + 2 * b, b + RULE_HEIGHT).fill(COLORS.rule);
+    doc.rect(ox - b, oy - b, CARD.w + 2 * b, b + SHOP_RULE_IN_TRIM).fill(COLORS.rule);
   }
 
   const text = (str, font, size, x, baseline, color) =>
