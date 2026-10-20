@@ -8,3 +8,4 @@ scripts/out/
 .env*
 !.env.example
 public/a/
+public/privacy.html

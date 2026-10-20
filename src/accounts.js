@@ -1,0 +1,286 @@
+import crypto from "node:crypto";
+import https from "node:https";
+import { neon } from "@neondatabase/serverless";
+import papersData from "../papers.json" with { type: "json" };
+
+// Reader accounts (plan doc "Reader accounts at launch", 2026-10-19).
+// Sign-in is a 6-digit email code from Neon Auth (managed Better Auth); the
+// session token it returns is kept in an HttpOnly cookie on afterword.fyi and
+// checked against neon_auth.session on each request. Our own tables
+// (db/migrations/002_accounts.sql) hold follows, the unsubscribe token, the
+// optional "working on" answer and the code-send log.
+
+// Eng A2 (D7 = A), applied to code sends.
+export const LIMITS = { perAddress: 3, perIp: 10 };
+export const FIRST_BRIEFING = "2026-11-02";
+export const SESSION_COOKIE = "aw_session";
+const NEON_TIMEOUT_MS = 10_000;
+const MAX_DOIS = 10;
+export const MAX_WORKING_ON = 1000;
+
+const KNOWN_DOIS = new Set(papersData.map((p) => p.doi));
+const TITLES = new Map(papersData.map((p) => [p.doi, p.title]));
+
+export function paperTitle(doi) {
+  return TITLES.get(doi) ?? doi;
+}
+
+export function normalizeEmail(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+// Deliberately loose: one @, no spaces, a dot in the domain. Neon Auth and
+// the inbox are the real check.
+const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:.]{2,}$/;
+
+export function isEmail(email) {
+  return email.length <= 254 && EMAIL.test(email);
+}
+
+// "ann@umn.edu" → "a•••@umn.edu", so the panel never echoes the full address.
+export function maskEmail(email) {
+  const [local, domain] = email.split("@");
+  return `${local.slice(0, 1)}•••@${domain}`;
+}
+
+// Only DOIs of real proceedings papers can be followed.
+export function pickDois(value, known = KNOWN_DOIS) {
+  const list = [value].flat().filter((v) => v != null).map((v) => String(v).trim());
+  return [...new Set(list)].filter((doi) => known.has(doi)).slice(0, MAX_DOIS);
+}
+
+export function isChecked(value) {
+  const v = [value].flat().at(-1);
+  return v === true || v === "1" || v === "on" || v === "true";
+}
+
+export function hash(value) {
+  return crypto.createHash("sha256").update(String(value)).digest("hex");
+}
+
+export function newUnsubscribeToken() {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
+// Briefings go out Mondays at 8am Central, the first on Mon Nov 2, 2026.
+export function nextBriefing(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      hourCycle: "h23",
+      weekday: "short",
+    })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value])
+  );
+  const dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday);
+  let days = (1 - dow + 7) % 7;
+  if (days === 0 && Number(parts.hour) >= 8) days = 7;
+  const local = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + days);
+  const date = new Date(Math.max(local, Date.parse(`${FIRST_BRIEFING}T00:00:00Z`)));
+  const label = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+  return { iso: date.toISOString().slice(0, 10), label };
+}
+
+// --- Neon Auth (managed Better Auth) over HTTP, server to server. ---
+// Better Auth rejects a request with no Origin if it carries Sec-Fetch-*
+// headers, and Node's fetch always adds Sec-Fetch-Mode. So this uses a plain
+// https request with only our own headers: no Origin, no cookies, and the
+// trusted-origins check doesn't apply.
+
+function postJson(url, body, timeoutMs = NEON_TIMEOUT_MS) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = https.request(
+      url,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          let data = null;
+          try {
+            data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          } catch {}
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data });
+        });
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error(`Neon Auth timed out after ${timeoutMs}ms`)));
+    req.on("error", reject);
+    req.end(payload);
+  });
+}
+
+export function neonAuth({ baseUrl = process.env.NEON_AUTH_URL, post = postJson } = {}) {
+  const call = (path, body) => {
+    if (!baseUrl) throw new Error("NEON_AUTH_URL is not set");
+    return post(`${baseUrl}${path}`, body);
+  };
+  return {
+    // Creates the account on first use: there is no separate sign-up call.
+    sendCode: (email) => call("/email-otp/send-verification-otp", { email, type: "sign-in" }),
+    signIn: (email, otp) => call("/sign-in/email-otp", { email, otp }),
+  };
+}
+
+// --- Postgres ---
+
+export function createStore(sql) {
+  return {
+    // Logs this code request and says whether it's over a limit. Requests
+    // count against the IP; only emails actually sent count against the address.
+    async logCodeRequest({ email, ip }) {
+      const emailHash = hash(email);
+      const ipHash = hash(ip);
+      await sql`delete from send_log where ts < now() - interval '1 day'`;
+      const [counts] = await sql`
+        select
+          count(*) filter (where ip_hash = ${ipHash} and ts > now() - interval '1 hour')::int as ip,
+          count(*) filter (where email_hash = ${emailHash} and sent)::int as address
+        from send_log`;
+      const [row] = await sql`insert into send_log (email_hash, ip_hash) values (${emailHash}, ${ipHash}) returning id`;
+      const limited = counts.ip >= LIMITS.perIp || counts.address >= LIMITS.perAddress;
+      return { id: row.id, limited };
+    },
+
+    async markSent(id) {
+      await sql`update send_log set sent = true where id = ${id}`;
+    },
+
+    // Creates the account row if needed and follows the papers. Following
+    // again after an unsubscribe is a new request, so it turns emails back on.
+    async follow(userId, dois, isAuthor) {
+      await sql`
+        insert into accounts (user_id, unsubscribe_token) values (${userId}, ${newUnsubscribeToken()})
+        on conflict (user_id) do nothing`;
+      if (!dois.length) return;
+      await sql`update accounts set unsubscribed_at = null where user_id = ${userId}`;
+      await sql`
+        insert into follows (user_id, doi, is_author)
+        select ${userId}::uuid, doi, ${isAuthor} from unnest(${dois}::text[]) as doi
+        on conflict (user_id, doi) do update set is_author = follows.is_author or excluded.is_author`;
+    },
+
+    async sessionUser(token) {
+      if (!token) return null;
+      const [row] = await sql`
+        select s."userId" as user_id, u.email
+        from neon_auth.session s join neon_auth."user" u on u.id = s."userId"
+        where s.token = ${token} and s."expiresAt" > now()`;
+      return row ?? null;
+    },
+
+    async endSession(token) {
+      if (token) await sql`delete from neon_auth.session where token = ${token}`;
+    },
+
+    async account(userId) {
+      const [account] = await sql`
+        select unsubscribed_at, working_on from accounts where user_id = ${userId}`;
+      const follows = await sql`
+        select doi, is_author, created_at from follows where user_id = ${userId} order by created_at`;
+      return { account: account ?? null, follows };
+    },
+
+    async saveWorkingOn(userId, text) {
+      await sql`update accounts set working_on = ${text} where user_id = ${userId}`;
+    },
+
+    async tokenExists(token) {
+      const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token}`;
+      return Boolean(row);
+    },
+
+    async unsubscribe(token) {
+      const [row] = await sql`
+        update accounts set unsubscribed_at = coalesce(unsubscribed_at, now())
+        where unsubscribe_token = ${token} returning user_id`;
+      return Boolean(row);
+    },
+  };
+}
+
+export function defaultStore(env = process.env) {
+  if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
+  return createStore(neon(env.DATABASE_URL));
+}
+
+// --- HTTP helpers shared by the api/ routes ---
+
+// Vercel parses JSON and form bodies into req.body. Repeated form fields
+// (doi=…&doi=…) arrive as arrays.
+export function readBody(req) {
+  const body = req.body;
+  if (body && typeof body === "object") return body;
+  if (typeof body === "string" && body) {
+    try {
+      return JSON.parse(body);
+    } catch {
+      const out = {};
+      for (const [k, v] of new URLSearchParams(body)) out[k] = k in out ? [out[k], v].flat() : v;
+      return out;
+    }
+  }
+  return {};
+}
+
+export function wantsJson(req) {
+  return String(req.headers?.accept ?? "").includes("application/json");
+}
+
+export function clientIp(req) {
+  const h = req.headers ?? {};
+  const forwarded = String(h["x-forwarded-for"] ?? "").split(",")[0].trim();
+  return String(h["x-real-ip"] ?? "") || forwarded || req.socket?.remoteAddress || "unknown";
+}
+
+export function readCookie(req, name) {
+  for (const part of String(req.headers?.cookie ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return "";
+}
+
+export function sessionCookie(token, expiresAt) {
+  const seconds = token
+    ? Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000)) || 7 * 24 * 3600
+    : 0;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${seconds}`;
+}
+
+export function send(res, status, { json, html, headers = {} }) {
+  res.statusCode = status;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex");
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+  if (json !== undefined) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(JSON.stringify(json));
+  } else {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(html);
+  }
+}
+
+export function redirect(res, location, headers = {}) {
+  res.statusCode = 303;
+  res.setHeader("Location", location);
+  res.setHeader("Cache-Control", "no-store");
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+  res.end();
+}
