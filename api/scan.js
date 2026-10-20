@@ -4,7 +4,8 @@ import slugs from "../slugs.json" with { type: "json" };
 // Card QR codes encode afterword.fyi/c/<slug>; vercel.json rewrites that here.
 // Log the scan, then send the reader to the author page. Only the slug is
 // stored (the table stamps the time): no IP, no user agent (eng re-review SC2).
-// A failed or slow insert never blocks the redirect.
+// Only GET counts as a scan: HEAD from link checkers and previewers redirects
+// the same way but isn't logged. A failed or slow insert never blocks the redirect.
 
 const KNOWN_SLUGS = new Set(slugs.map((e) => e.slug));
 const INSERT_TIMEOUT_MS = 1500;
@@ -35,10 +36,12 @@ export function createHandler({ known = KNOWN_SLUGS, log = logScan } = {}) {
   return async function handler(req, res) {
     const slug = String(req.query?.slug ?? "");
     if (!known.has(slug)) return redirect(res, "/");
-    try {
-      await log(slug);
-    } catch (err) {
-      console.error(`[scan] ${slug}: ${err.message}`);
+    if ((req.method ?? "GET") === "GET") {
+      try {
+        await log(slug);
+      } catch (err) {
+        console.error(`[scan] ${slug}: ${err.message}`);
+      }
     }
     return redirect(res, `/a/${slug}`);
   };

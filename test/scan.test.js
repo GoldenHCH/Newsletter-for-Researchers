@@ -50,6 +50,33 @@ describe("/c/<slug> scan route", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("logs a GET scan", async () => {
+    const log = vi.fn().mockResolvedValue();
+    const res = fakeRes();
+    await createHandler({ known, log })({ method: "GET", query: { slug: "april-l-obrien" } }, res);
+    expect(log).toHaveBeenCalledWith("april-l-obrien");
+    expect(res.headers.location).toBe("/a/april-l-obrien");
+  });
+
+  it("redirects a HEAD request without logging it", async () => {
+    const log = vi.fn().mockResolvedValue();
+    const res = fakeRes();
+    await createHandler({ known, log })({ method: "HEAD", query: { slug: "april-l-obrien" } }, res);
+    expect(log).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe("/a/april-l-obrien");
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.ended).toBe(true);
+  });
+
+  it("redirects an unknown slug on HEAD without logging", async () => {
+    const log = vi.fn();
+    const res = fakeRes();
+    await createHandler({ known, log })({ method: "HEAD", query: { slug: "nobody-here" } }, res);
+    expect(log).not.toHaveBeenCalled();
+    expect(res.headers.location).toBe("/");
+  });
+
   it("knows every frozen slug by default", async () => {
     const { default: slugs } = await import("../slugs.json", { with: { type: "json" } });
     const log = vi.fn().mockResolvedValue();
