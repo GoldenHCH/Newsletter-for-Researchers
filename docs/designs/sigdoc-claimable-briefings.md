@@ -81,51 +81,84 @@ You walk up to a SIGDOC presenter, scan a QR code, and they see papers picked *f
      - **Title-only entries:** *"Generated automatically by [site] from the paper's public title and metadata (no abstract was available). Not reviewed or endorsed by the authors. [Reviewed by the site author / Not yet reviewed]."*
    - **Privacy page:** linked from every page. It covers:
      - **Data source:** public ACM proceedings metadata via OpenAlex.
-     - **What is stored after a subscription:** the email address, paper DOI, "I'm an author" flag, confirmation status and an unsubscribe token.
+     - **What an account stores (revised 2026-10-19, see "Reader accounts at launch"):** the email address, a verified flag, sign-in sessions (a cookie and server-side session rows), the papers the reader follows with an "I'm an author" flag on each, the optional "What are you working on now?" answer, and an unsubscribe token.
      - **Click tracking:** links in weekly emails are tracked per recipient, so we can tell whether a briefing was read.
      - **Who runs the site:** the builder, by name.
-     - **Processors:** the email provider (named) handles sending and click tracking.
-     - **How to get removed or unsubscribe.**
-5. **Subscription ("claim").** A claim is a subscription. Any number of people can subscribe to a paper's briefing, and the page does not change after a subscription.
-   - The button reads **"Get next week's for this paper,"** with an optional checkbox: **"I'm an author of this paper."**
-   - The backend stores the email, the paper DOI, the author flag, a confirmed flag and an unsubscribe token.
-   - Confirmation is double opt-in, sent from an authenticated domain (SPF and DKIM). While pending, the page shows "Check your inbox. Resend."
+     - **Processors:** Neon (database and sign-in) and Resend (sign-in codes, weekly emails and click tracking).
+     - **How to get removed, unsubscribe or delete your account.**
+5. **Sign-up ("claim") (revised 2026-10-19).** A claim is now a reader account that follows a paper. Any number of people can follow a paper's briefing, and the page does not change when someone follows it.
+   - The button still reads **"Get next week's for this paper,"** with the optional checkbox **"I'm an author of this paper."** Tapping it starts an email-code sign-up: the reader enters an email, gets a 6-digit code, and types it on the same page. Entering the code verifies the email, creates the account and follows the paper in one step.
+   - The email code replaces double opt-in. The address is proven the same way, but without a separate confirm link. There is no separate login-free subscribe form.
+   - Codes are sent from afterword.fyi, which is authenticated with SPF and DKIM. While a code is pending, the page shows "Check your inbox for a code" with a Resend link.
 6. **Removal.** Every page has a "Remove this page" link that goes to a removal form or the builder's email.
    - Any request is honored without verification, because removal is the safe direction.
    - The builder adds the DOI to `removed.json`, a suppression list that batch runs skip, then rebuilds and redeploys. That also drops the paper from the search index.
    - Turnaround is within 24 hours during the conference.
-7. **Weekly emails.** Every weekly email has a one-click unsubscribe link that deletes the subscription row. Unsubscribing is separate from page removal.
+7. **Weekly emails.** Every weekly email has a one-click unsubscribe link that stops weekly emails for that account without needing a sign-in. Deleting the account is a separate request. During SIGDOC week it goes by email to the builder and is honored within 24 hours. Unsubscribing is separate from page removal.
 8. **Code changes in this repo.**
    - Per-profile output paths and dedup state.
    - An OpenAlex fetcher, used for both ingest and corpus.
    - A batch mode over `program.json` that honors `removed.json`.
    - A static-site build step.
    - The prompt honesty fix.
-   - The subscription backend.
+   - Email-code sign-up on Neon Auth, replacing the planned subscription backend.
 
 ## Launch Plan, Cut Order and Checkpoint
 
 **Minimum viable launch, by Oct 23 at 7:45am CT:**
 - All 48 publishable proceedings papers have pages with labels, a search index, a privacy page and a removal link.
 - At least 10 briefings are reviewed by hand, including #49 and the talks the builder will attend.
-- The subscribe flow works end to end on a phone.
+- The sign-up flow works end to end on a phone: scan a card, tap "Get next week's", enter an email, type the code, and the account follows the paper.
 
 **Cut order if behind.** Cut the first item first.
 1. The builder's own session-fed demo (an optional extra, not part of the launch).
 2. Design polish (eng re-review X1/D15). Ship the plain versions: the no-results email capture becomes copy only; the Resend countdown becomes a plain Resend link; the desktop margin hang becomes inline Why/Try labels; the Details disclosure becomes one plain sentence; the title-only author-row tag is dropped. Author pages, cards, form states, removal and the provenance pill are never cut.
 3. The OpenAlex corpus. Fall back to arXiv only, which is already supported.
-4. Double opt-in. Fall back to a hosted form, such as Tally or Google Forms, with the same fields and no confirmation at sign-up. Count self-identified authors from the form. Under this cut, the post-conference send path is:
+4. Accounts (email-code sign-up; this replaced double opt-in on 2026-10-19). Fall back to a hosted form, such as Tally or Google Forms, with the same fields and no confirmation at sign-up. Count self-identified authors from the form. Under this cut, the post-conference send path is:
    - **Sending:** form entries are imported into a newsletter provider that sends from its own authenticated shared domain without a builder-owned domain, such as Buttondown. Resend is not valid on this path, because it needs a verified domain the builder owns. The provider's built-in one-click unsubscribe and per-recipient click tracking cover the unsubscribe and retention requirements.
    - **Confirmation:** before the first weekly send, every imported address gets one "Confirm you want weekly briefings" email. Only addresses that click the confirm link get the Nov 2 and Nov 9 emails. Unconfirmed entries are deleted after 7 days.
    - **Form data deletion:** once the import into the provider is done, every response in the form host (Tally or Google Forms) is deleted. From then on, the provider list is the only copy, so a 7-day deletion, an unsubscribe or a removal leaves nothing behind in the form host.
    - **Privacy page under cut 4 (formerly cut 3):** list both processors. The form host holds sign-ups only until import. The newsletter provider holds the email address, the DOI and the author flag as custom fields, plus confirmation status, unsubscribe state and per-recipient clicks. There is no builder-held unsubscribe token on this path.
 5. Hand review. Drop below 10, but always keep #49 and the talks the builder attends.
 
-**Go/no-go checkpoint: Oct 21, 9pm CT.** If the site is not deployed with at least 10 reviewed pages by then, apply cuts 1 to 3 at once.
+**Go/no-go checkpoint: Oct 21, 9pm CT.** If the site is not deployed with at least 10 reviewed pages by then, apply cuts 1 to 3 at once. Separately, if sign-up does not work end to end on a real phone by then (code delivered to a university inbox and typed in, account created, paper followed), apply cut 4. The hosted form goes live on the author and paper pages, and accounts launch after the conference, linked to those emails. The cards are unaffected, because they print afterword.fyi/c/<slug> and the PDFs freeze Oct 21 at noon.
+
+## Reader accounts at launch (decision 2026-10-19, supersedes 58a8f260)
+
+**Decision.** Afterword ships reader sign-up and login for SIGDOC week. Before this, accounts were planned for after the Nov 9 retention read (TODOS "Reader accounts and payments", gstack decision 58a8f260). Golden chose to move them up, over a recommendation to stay login-free and add an optional project question.
+
+**Why (Golden's reasons).** An account gives more leverage than an email subscription in three ways:
+- A sign-up is a stronger demand signal.
+- It gives profile data to personalize briefings and to learn who the readers are.
+- It gives readers a reason to come back.
+
+Payment is explicitly not part of it.
+
+**Counter-argument on record.** A confirmed email already proves the address. Friction at sign-up can lower the demand count without showing whether demand is weak. Profile data and a page to return to don't strictly need login. Read the Oct 23-25 numbers with that in mind: a low count may mean friction as well as weak demand.
+
+**Scope for this week.**
+- **Sign-in method:** email code only. A 6-digit code is sent by email and typed on the same page. No passwords, no Google or other social sign-in, no magic links.
+- **Sign-up is the subscription.** "Get next week's" on a paper or author page starts sign-up. A verified account following a DOI replaces the double opt-in row. There is no separate login-free subscribe flow.
+- **Data:** users and sessions live in Neon Auth's `neon_auth` schema, in the same Postgres database as the scan log. A follows table keyed to the Neon Auth user id holds the DOI, the author flag and a created timestamp. A nullable `working_on` text field holds the optional profile answer. The weekly-send unsubscribe token lives on the account.
+- **Profile question:** after the code is accepted, one optional field asks "What are you working on now? (a sentence or two)". Skipping it is one tap. It goes with design polish (cut 2) if time runs short.
+- **Logged-in view:** a returning reader who signs in sees the papers they follow and the date of the next briefing. Nothing more this week: no saved papers, no settings beyond unsubscribe.
+- **No paid tier.** No Stripe and no billing, so Vercel Hobby remains acceptable. Per the startup copy rule, no copy says "free". Sell the outcome instead ("Get next week's").
+- **Privacy page:** updated as in approach step 4. It names Neon as the sign-in processor and explains account deletion.
+
+**Supersedes in this doc.**
+- Approach step 5 (double opt-in).
+- Design spec Issue 5 success state ("Sent a link…") becomes "Check your inbox for a code" with an inline code field. The other form states stay as written: submitting, invalid email, rate-limited, network error, and already-subscribed (which now means already signed up, and still shows the same panel).
+- Issue 6 (/confirm page) is not built, and its gstack-shortcut dec-2b362647 lapses.
+- Eng A2 send limits now apply to code sends.
+- Q1 link scanners: a typed code is immune to link scanners, so the POST-confirm guard is not needed for sign-up.
+
+**Verify first.** Before building, check how Neon Auth sends email codes. Can it send from afterword.fyi through Resend? Does a code reach a .edu inbox within a minute? Answer this before the first UI work. If codes can't arrive reliably from afterword.fyi, apply cut 4 early instead of waiting for the checkpoint.
+
+**Still after Nov 9.** Payments, Stripe, the Vercel Pro move, and any richer logged-in home.
 
 ## Open Questions
 
-- Which sending domain does the builder own for SPF and DKIM? This blocks double opt-in; if there isn't one by Oct 21, cut 3 applies.
+- Can Neon Auth send email codes from afterword.fyi (through Resend), and how fast do they reach university inboxes? This blocks accounts; if not, cut 4 applies.
 - What is the exact OpenAlex topic or source filter for the non-arXiv corpus? To be decided in /plan-eng-review.
 - Should GitHub Pages be paired with a separate function host, or should everything run on Vercel? The backend choice decides the host.
 - Pricing and the paid tier stay undecided until there is retention data.
@@ -133,7 +166,7 @@ You walk up to a SIGDOC presenter, scan a QR code, and they see papers picked *f
 ## Success Criteria
 
 - **Launch:** the minimum viable launch above is live by Oct 23 at 7:45am CT.
-- **Demand, measured Oct 23 to 25:** at least 10 confirmed subscriptions with "I'm an author" checked, across distinct papers. Non-author subscriptions are counted separately.
+- **Demand, measured Oct 23 to 25:** at least 10 verified accounts following a paper with "I'm an author" checked, across distinct papers. Non-author accounts are counted separately. How many of them answered the optional "What are you working on now?" question is a secondary signal of commitment. (Revised 2026-10-19: accounts replace confirmed subscriptions. Under cut 4, the old form-based count applies.)
 - **Retention:** at least 5 of those author-subscribers click their per-recipient tracked "Read this week's briefing" link in the **second** weekly email, sent Mon Nov 9 (moved from Nov 6 by design review D23; correction R1 in the eng re-review). Opens are not counted; image prefetch makes them unreliable.
 - **Coffee-money threshold (later):** 3 people pay for anything.
 
@@ -151,7 +184,7 @@ You walk up to a SIGDOC presenter, scan a QR code, and they see papers picked *f
 4. Build the shared corpus: raise the arXiv cap, add OpenAlex, and log any truncation.
 5. Run batch generation, then review #49 and at least 9 more by hand.
 6. Build the static site: search, labeled paper pages, privacy page and removal link.
-7. Build the subscription backend: email provider, domain authentication, double opt-in, unsubscribe token and per-recipient tracked links. Test once on a phone.
+7. Build email-code sign-up on Neon Auth: confirm that codes are delivered from afterword.fyi first, then the code form on paper and author pages, the follows table, the optional project question, the unsubscribe token and per-recipient tracked links. Test on a real phone with a .edu inbox. (Revised 2026-10-19; this replaces double opt-in.)
 8. Deploy. **Checkpoint Oct 21, 9pm CT.**
 9. Print the QR cards.
 10. *(Optional, cut first)* the builder's own session-fed digest as a phone demo.
@@ -1531,6 +1564,8 @@ No separate "Ranked matches" box. The "Get these weekly ↓" jump link anchors t
 - Below it: optional email field "Tell me when my talk can get a reading list", stored with tag not-in-proceedings. Same send limits (D7 eng) and /confirm button flow (D11 eng). Privacy page lists this field. Entries are followed up or deleted within 30 days.
 
 ### Issue 5: Subscribe form states (D8 = 5A)
+> **Revised 2026-10-19 ("Reader accounts at launch"):** this form now starts email-code sign-up. The Success row becomes: "Sent a code to a•••@umn.edu." with a 6-digit code field (`inputmode="numeric"`, `autocomplete="one-time-code"`), a "Start weekly briefings" button, and the same "Wrong address? · Resend" links. When the code is accepted, the optional "What are you working on now?" field appears, followed by "You're in. First briefing Monday, Nov 2." A wrong or expired code shows an inline error with Resend. An existing account gets a sign-in code, and the panel is the same, so the list still can't be probed. The no-results capture (Issue 4) uses the same flow. Every other state below stands.
+
 The form is a plain `<form method="post" action="/api/subscribe">`, and a small script upgrades it to a fetch. If JS fails, the plain post still works and lands on a server-rendered result page with the same copy.
 
 | State | What the reader sees |
@@ -1546,6 +1581,8 @@ The form is a plain `<form method="post" action="/api/subscribe">`, and a small 
 The success and error messages render in an `aria-live="polite"` region.
 
 ### Issue 6: Confirmation email and /confirm states (D9 = 6B, shortcut)
+> **Superseded 2026-10-19 ("Reader accounts at launch"):** there is no confirm link or /confirm page. The email holds a 6-digit code (subject "Your Afterword code: 123456", one sentence, and "Didn't ask for this? Ignore it."). The shortcut dec-2b362647 lapses. The text below applies only under cut 4, if the hosted-form path needs its own confirm email.
+
 The user chose the minimal version: three states.
 - **Email:** subject "Confirm weekly briefings for <short paper title>", one sentence, a "Confirm" button, the plain link underneath, and "Didn't ask for this? Ignore it." Link lifetime is left to the eng default.
 - **/confirm default:** the paper title and a "Start weekly briefings" button (POST, per D11 eng). The button disables while submitting.

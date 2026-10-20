@@ -92,6 +92,8 @@
 
 ### /confirm recovery for expired or reused links
 
+> **Superseded 2026-10-19:** email-code sign-up replaced the /confirm link (see "Reader accounts at launch" in the plan doc), and a code field has its own Resend. Keep this item only if cut 4 (hosted form) ships.
+
 **What:** Add expired/invalid-token recovery to `/confirm`: an in-place "send a new link" email field, plus a distinct "already confirmed" state. This replaces the single generic error.
 
 **Why:** People often open conference email days later. With the 3-state page, an old or reused link dead-ends at "Something went wrong", and a subscriber who wanted in may never get counted.
@@ -126,14 +128,26 @@
 **Priority:** P2
 **Depends on:** A decision to charge (after the Nov 9 retention read)
 
-### Reader accounts and payments
+### Reader payments
 
-**What:** Turn on Neon Auth, add sign-in for readers, and take payment through Stripe. Link each account to its subscriber row by confirmed email, so people who subscribed during SIGDOC keep their history.
+**What:** Take payment through Stripe on top of the reader accounts that launch at SIGDOC.
 
 **Why:** Golden wants a way to collect money from readers. An account gives a paying reader one place to manage billing and preferences, which email links alone can't do.
 
-**Context:** Decided 2026-10-19, after the scan route moved from Supabase to Neon (Supabase's free project limit). Reading and subscribing stay login-free: subscribe, confirm, unsubscribe and "Not relevant" keep using email tokens, and accounts appear only for paid features. Neon Auth keeps users in the same Postgres as subscribers. Revenue waits for the Mon Nov 9 retention read. Before charging anyone, move to Vercel Pro (see above), and add accounts and Stripe as processors on /privacy.
+**Context:** This was "Reader accounts and payments." On 2026-10-19 accounts moved into the SIGDOC launch: email-code sign-up on Neon Auth replaces double opt-in (see "Reader accounts at launch" in the plan doc, which supersedes decision 58a8f260). Payments stay after the Mon Nov 9 retention read. If cut 4 (hosted form) shipped instead, first build accounts and link them to the form emails, so SIGDOC sign-ups keep their history. Before charging anyone, move to Vercel Pro (see above), and add Stripe as a processor on /privacy.
 
-**Effort:** M (human ~2 days / CC ~2h)
+**Effort:** M (human ~1 day / CC ~1h)
 **Priority:** P2
 **Depends on:** The Nov 9 retention read, Vercel Pro, and a Stripe account in Golden's name
+
+### Account self-service
+
+**What:** A "Delete my account" control and a settings page (unfollow papers, edit "What are you working on now?") for signed-in readers.
+
+**Why:** At launch, account deletion goes by email to the builder, and the logged-in view only lists followed papers. That works for about 100 readers during SIGDOC week but doesn't scale, and self-serve deletion is what a privacy page should be able to point to.
+
+**Context:** Deferred from the 2026-10-19 accounts decision to keep SIGDOC week small. Upgrade trigger: the first deletion request, or before the Nov 2 send if time allows.
+
+**Effort:** S (human ~3h / CC ~30min)
+**Priority:** P2
+**Depends on:** Reader accounts live
