@@ -1,7 +1,9 @@
 node_modules/
-.env
 digests/
 state.json
 *.log
 .DS_Store
 scripts/out/
+.vercel
+.env*
+!.env.example

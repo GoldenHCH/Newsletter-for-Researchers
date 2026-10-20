@@ -125,3 +125,15 @@
 **Effort:** S
 **Priority:** P2
 **Depends on:** A decision to charge (after the Nov 9 retention read)
+
+### Reader accounts and payments
+
+**What:** Turn on Neon Auth, add sign-in for readers, and take payment through Stripe. Link each account to its subscriber row by confirmed email, so people who subscribed during SIGDOC keep their history.
+
+**Why:** Golden wants a way to collect money from readers. An account gives a paying reader one place to manage billing and preferences, which email links alone can't do.
+
+**Context:** Decided 2026-10-19, after the scan route moved from Supabase to Neon (Supabase's free project limit). Reading and subscribing stay login-free: subscribe, confirm, unsubscribe and "Not relevant" keep using email tokens, and accounts appear only for paid features. Neon Auth keeps users in the same Postgres as subscribers. Revenue waits for the Mon Nov 9 retention read. Before charging anyone, move to Vercel Pro (see above), and add accounts and Stripe as processors on /privacy.
+
+**Effort:** M (human ~2 days / CC ~2h)
+**Priority:** P2
+**Depends on:** The Nov 9 retention read, Vercel Pro, and a Stripe account in Golden's name
