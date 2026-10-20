@@ -1,6 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "buildCommand": "npm run build",
   "outputDirectory": "public",
-  "rewrites": [{ "source": "/c/:slug", "destination": "/api/scan?slug=:slug" }]
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/c/:slug",
+      "destination": "/api/scan?slug=:slug"
+    },
+    {
+      "source": "/a/:slug",
+      "destination": "/api/author?slug=:slug"
+    }
+  ]
 }

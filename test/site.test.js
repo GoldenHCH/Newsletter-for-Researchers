@@ -1,0 +1,194 @@
+import { describe, it, expect } from "vitest";
+import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  DATA,
+  GONE_MESSAGE,
+  authorStatus,
+  buildAuthorPages,
+  escapeHtml,
+  firstName,
+  renderAuthorPage,
+} from "../src/site.js";
+import { writeAuthorPages } from "../scripts/build-site.js";
+import { createHandler } from "../api/author.js";
+import { EXPECTED } from "../src/authors.js";
+
+function fakeRes() {
+  const headers = {};
+  return {
+    headers,
+    statusCode: 200,
+    body: "",
+    setHeader(name, value) {
+      headers[name.toLowerCase()] = value;
+    },
+    end(body = "") {
+      this.body = body;
+    },
+  };
+}
+
+function request(slug, data) {
+  const res = fakeRes();
+  createHandler({ status: (s) => authorStatus(s, data) })({ query: { slug } }, res);
+  return res;
+}
+
+const page = (slug) => buildAuthorPages().pages.find((p) => p.slug === slug).html;
+
+// One removal case built from the real data: Kristen Moore's first paper
+// is removed (its three single-paper coauthors lose their only paper),
+// and Lisa Melonçon asked for her own page to come down.
+const kristen = DATA.slugs.find((e) => e.slug === "kristen-moore");
+const withRemovals = {
+  ...DATA,
+  removed: { authors: ["lisa-meloncon"], papers: [kristen.dois[0]] },
+};
+
+describe("frozen slugs → /a/ pages (eng re-review SC1)", () => {
+  it.each([
+    ["nothing removed", DATA, 0],
+    ["one author and one paper removed", withRemovals, 4],
+  ])("every slug in slugs.json is a built page or a taken-down entry that returns 410 (%s)", async (_, data, goneCount) => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-a-"));
+    try {
+      const { gone } = await writeAuthorPages(out, data);
+      expect(DATA.slugs).toHaveLength(EXPECTED.authors);
+      expect(gone).toHaveLength(goneCount);
+      for (const { slug } of DATA.slugs) {
+        const built = existsSync(path.join(out, `${slug}.html`));
+        const isGone = gone.includes(slug);
+        expect(built !== isGone, `${slug}: built=${built} gone=${isGone}`).toBe(true);
+        if (isGone) expect(request(slug, data).statusCode).toBe(410);
+      }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("builds all 98 pages when nothing is removed", () => {
+    const { pages, gone } = buildAuthorPages();
+    expect(pages).toHaveLength(EXPECTED.authors);
+    expect(gone).toEqual([]);
+  });
+
+  it("papers.json covers every DOI in slugs.json", () => {
+    const dois = new Set(DATA.papers.map((p) => p.doi));
+    expect(DATA.papers).toHaveLength(EXPECTED.works);
+    for (const e of DATA.slugs) for (const d of e.dois) expect(dois.has(d), d).toBe(true);
+  });
+});
+
+describe("removal", () => {
+  it("an author on the removed list gets the 410 page", () => {
+    const res = request("lisa-meloncon", withRemovals);
+    expect(res.statusCode).toBe(410);
+    expect(res.body).toContain(GONE_MESSAGE);
+    expect(res.headers["x-robots-tag"]).toBe("noindex");
+  });
+
+  it("a removed paper disappears from its authors' pages; the others stay listed", () => {
+    const { status, papers } = authorStatus("kristen-moore", withRemovals);
+    expect(status).toBe("live");
+    expect(papers.map((p) => p.doi)).toEqual(kristen.dois.slice(1));
+  });
+
+  it("an author whose only paper is removed gets the 410 page", () => {
+    const solo = DATA.slugs.find((e) => e.slug === "om-samuel");
+    expect(solo.dois).toEqual([kristen.dois[0]]);
+    expect(authorStatus("om-samuel", withRemovals).status).toBe("gone");
+    expect(request("om-samuel", withRemovals).statusCode).toBe(410);
+  });
+
+  it("an unknown slug is a 404, not a 410", () => {
+    const res = request("nobody-here", withRemovals);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain(GONE_MESSAGE);
+  });
+
+  it("the footer mailto names the page", () => {
+    expect(page("april-l-obrien")).toContain(
+      "mailto:hello@afterword.fyi?subject=Remove%20%2Fa%2Fapril-l-obrien&amp;body=Please%20take%20this%20page%20down."
+    );
+  });
+});
+
+describe("author page content", () => {
+  it.each([
+    ["April L. O’Brien", "April"],
+    ["W. Michele Simmons", "Michele"],
+    ["H. A. Baker", "H. A. Baker"],
+    ["AJ Siegel", "AJ"],
+    ["Fátima Gutiérrez Jhong", "Fátima"],
+  ])("firstName(%s) → %s", (name, expected) => {
+    expect(firstName(name)).toBe(expected);
+  });
+
+  it.each([
+    ["april-l-obrien", "Hi, April", "April L. O’Brien"],
+    ["lisa-meloncon", "Hi, Lisa", "Lisa Melonçon"],
+    ["fatima-gutierrez-jhong", "Hi, Fátima", "Fátima Gutiérrez Jhong"],
+    ["michaela-moura-kocoglu", "Hi, Michaela", "Michaela Moura–Koçoğlu"],
+  ])("%s keeps its accents (%s, %s)", (slug, greeting, name) => {
+    const html = page(slug);
+    expect(html).toContain(`<h1 class="greeting">${greeting}</h1>`);
+    expect(html).toContain(name);
+    expect(html).toContain('<meta charset="utf-8">');
+  });
+
+  it("a single-paper author gets the paper title as the page title", () => {
+    const html = page("april-l-obrien");
+    expect(html).toContain(
+      '<h2 class="title">Designing for Place: Community Engagement and Environmental Technical Communication</h2>'
+    );
+    expect(html).toContain("Your reading list is on its way");
+  });
+
+  it("Kristen Moore's page lists all 3 papers", () => {
+    const html = page("kristen-moore");
+    expect(html.match(/<li><h2>/g)).toHaveLength(3);
+    expect(html).toContain("<h1 class=\"greeting\">Hi, Kristen</h1>");
+    expect(html).toContain("Your reading lists are on their way");
+  });
+
+  it("every multi-paper author lists each paper", () => {
+    const multi = DATA.slugs.filter((e) => e.dois.length > 1);
+    expect(multi).toHaveLength(EXPECTED.multiPaper);
+    for (const e of multi) expect(page(e.slug).match(/<li><h2>/g)).toHaveLength(e.dois.length);
+  });
+
+  it("escapes titles and names", () => {
+    const entry = { name: "Ann <b>Lee</b>", slug: "ann-lee" };
+    const html = renderAuthorPage(entry, [
+      { doi: "10.1145/x.1", title: `A "Quoted" <script>alert(1)</script> Title`, authors: ["Ann <b>Lee</b>"] },
+    ]);
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<b>Lee");
+    expect(html).toContain(escapeHtml(`A "Quoted" <script>alert(1)</script> Title`));
+  });
+
+  it("is noindex, self-hosts the serif and never says free", () => {
+    for (const { html } of buildAuthorPages().pages) {
+      expect(html).toContain('<meta name="robots" content="noindex">');
+      expect(html).toContain('href="/fonts/SourceSerif4-Semibold-latin.woff2"');
+      expect(html).not.toMatch(/\bfree\b/i);
+    }
+  });
+});
+
+describe("deploy config", () => {
+  const vercel = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+
+  it("serves only public/ and builds the pages first", () => {
+    expect(vercel.outputDirectory).toBe("public");
+    expect(vercel.buildCommand).toBe("npm run build");
+  });
+
+  it("ships the unmodified font with its license", () => {
+    const font = readFileSync(new URL("../public/fonts/SourceSerif4-Semibold-latin.woff2", import.meta.url));
+    expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
+    expect(existsSync(new URL("../public/fonts/OFL.txt", import.meta.url))).toBe(true);
+  });
+});
