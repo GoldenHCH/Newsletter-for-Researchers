@@ -164,14 +164,15 @@ export function buildIdeasPrompt({ works, done, open = [], candidates, basis, an
     "For each idea write, in plain, specific language:",
     `- headline: the idea in under ${CAPS.headline} words.`,
     `- study: the study they could run, in under ${CAPS.study} words: who or what they would study and how. Phrase it as a suggestion ("You could ...").`,
-    `- because: why the candidate paper makes this worth trying now, in under ${CAPS.because} words, using only its abstract.`,
+    `- because: why the recommended paper makes this worth trying now, in under ${CAPS.because} words, using only its abstract.`,
     "- new_element: in a few words, what this study does that the researcher has not done.",
     "- answers: the number of the OPEN item this study takes up, or -1 if none.",
     open.length
-      ? `Start from what the researcher says is still open (the limitations and future work they name). At least ${Math.min(open.length, MIN_OPEN_IDEAS)} of the ideas must take up an OPEN item: write the study as the next step on it, and say in \`because\` what the candidate paper adds to it. Aim for all ${IDEAS} where candidates fit; use -1 only when none does.`
+      ? `Start from what the researcher says is still open (the limitations and future work they name). At least ${Math.min(open.length, MIN_OPEN_IDEAS)} of the ideas must take up an OPEN item: write the study as the next step on it, and say in \`because\` what the recommended paper adds to it. Aim for all ${IDEAS} where candidates fit; use -1 only when none does.`
       : "",
     "",
     "Rules:",
+    "- In headline, study and because, name the recommended paper by its first author’s surname, for example \"Sun’s study\", so it cannot be read as the researcher's own paper. Never call it \"this paper\", \"the paper\", by its number or \"the candidate\".",
     "- Use only what the abstracts say. Do not exaggerate results, do not promise outcomes, and do not invent details. Where a link between the papers is a guess, say so plainly (\"may\", \"could\").",
     "- Never claim to know the researcher's argument beyond what their abstracts say.",
     "- Do not suggest anything on the ALREADY DONE list again.",
@@ -188,7 +189,7 @@ export function buildIdeasPrompt({ works, done, open = [], candidates, basis, an
     ...(open.length ? open.map((o, i) => `[O${i}] ${o.kind}: ${o.text} (W${o.work})`) : ["- (nothing listed)"]),
     "",
     "CANDIDATES",
-    ...candidates.map((c, i) => `[${i}] ${workText(c)}`),
+    ...candidates.map((c, i) => `[${i}] ${c.authors?.[0] ? `First author: ${c.authors[0]}\n` : ""}${workText(c)}`),
   ]
     .filter((line, i, all) => line !== "" || all[i - 1] !== "")
     .join("\n");
@@ -245,6 +246,7 @@ export function repeats(idea, item, threshold = REPEAT_OVERLAP) {
 // Promises the abstracts can't back.
 const OVERCLAIM = /\b(will (prove|show|demonstrate|reveal)|guarantee[sd]?|definitely|certainly|proves?)\b/i;
 const SUGGESTION = /\b(could|might|may|consider|try)\b/i;
+const CANDIDATE_LEAK = /\bcandidate\s*\[?\d|\bthe candidate\b/i;
 
 // Returns a list of problems; empty means the ideas may be saved.
 export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
@@ -267,6 +269,7 @@ export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
     for (const field of ["headline", "study", "because"]) {
       if (!idea[field]?.trim()) problems.push(`${tag}: ${field} is empty`);
       else if (words(idea[field]) > CAPS[field] + 10) problems.push(`${tag}: ${field} is too long`);
+      if (CANDIDATE_LEAK.test(idea[field] ?? "")) problems.push(`${tag}: ${field} refers to the recommended paper by an internal candidate label`);
     }
     if (!SUGGESTION.test(idea.study ?? "")) problems.push(`${tag}: study is not phrased as a suggestion`);
     const text = `${idea.headline} ${idea.study} ${idea.because}`;
