@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { buildIdeasPrompt } from "../src/ideas.js";
 import { getJson } from "../src/openalex.js";
 import { renderRequestPage, buildRequestPages } from "../src/requestPages.js";
@@ -18,6 +18,10 @@ import { markReady } from "../scripts/request-ready.js";
 const DOI = "10.1234/abc.1";
 const PAGE_ID = "Q".repeat(32);
 const noop = () => {};
+
+// The flag is off unless a test turns it on, whatever the shell has set.
+beforeEach(() => vi.stubEnv("OPEN_SIGNUP", ""));
+afterEach(() => vi.unstubAllEnvs());
 
 const idea = (n, extra = {}) => ({
   headline: `Idea ${n}`,
