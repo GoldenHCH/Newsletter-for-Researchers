@@ -212,7 +212,9 @@ export function createStore(sql) {
     },
 
     async saveWorkingOn(userId, text) {
-      await sql`update accounts set working_on = ${text} where user_id = ${userId}`;
+      await sql`
+        update accounts set working_on = ${text}, working_on_saved_at = now()
+        where user_id = ${userId}`;
     },
 
     async tokenExists(token) {

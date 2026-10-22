@@ -93,21 +93,21 @@ export function doneStep({ next, error = "" }) {
   return region(`<p class="sent"><strong>You’re in.</strong> First briefing ${escapeHtml(next.label)}.</p>
 <form method="post" action="/api/profile" data-follow>
 <div class="field">
-<label for="follow-working-on">What are you working on now? (a sentence or two)</label>
+<label for="follow-working-on">What are you working on now? Your weekly ideas will start there.</label>
 <textarea class="input" id="follow-working-on" name="working_on" rows="3" maxlength="1000"></textarea>
 </div>
 <button class="button" type="submit" data-busy="Saving…">Save</button>
 ${error ? `<p class="error" role="alert">${MESSAGES[error] ?? MESSAGES.send_failed}</p>` : ""}
 </form>
 <div class="actions">
-<form method="post" action="/api/profile" data-follow>${hidden("skip", "1")}<button class="linkbutton" type="submit">Skip</button></form>
+<form method="post" action="/api/profile" data-follow>${hidden("skip", "1")}<button class="linkbutton" type="submit">Skip for now</button></form>
 </div>`);
 }
 
 // Step 4: after Save or Skip.
 export function savedStep({ next, saved }) {
   return region(`<p class="sent"><strong>You’re in.</strong> First briefing ${escapeHtml(next.label)}.</p>
-<p>${saved ? "Thanks, that helps us pick for you. " : ""}See the papers you follow on <a href="/account">your account page</a>.</p>`);
+<p>${saved ? `Thanks. Your briefing on ${escapeHtml(next.label)} will start from this. ` : ""}See the papers you follow on <a href="/account">your account page</a>.</p>`);
 }
 
 // Step 3 for a page request (src/openSignup.js): in, and what happens next.

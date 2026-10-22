@@ -278,7 +278,7 @@ ${papers.map((p) => `<li><h2>${escapeHtml(p.title)}</h2><p class="meta">${byline
   const ideasSection = renderIdeas(entry, ideas, request ? { papers, direct: true } : undefined);
   const reading = ideasSection ?? renderReading(entry.slug, papers, recs, multi);
   const weekly = ideasSection
-    ? "Three new ideas for your next study, each built on a paper published that week, every Monday at 8am Central, starting Nov 2."
+    ? "This page is built from published papers. Sign up and tell us what you’re working on now, and from Nov 2 your three ideas each Monday at 8am Central will start there."
     : "Three new papers matched to your work, every Monday at 8am Central, starting Nov 2.";
 
   // A page made on request has no sign-up block: the reader already has an

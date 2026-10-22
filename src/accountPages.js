@@ -92,7 +92,7 @@ export function renderPrivacyPage({ openSignup = false } = {}) {
 
 <h2>How these lists are made</h2>
 <p>Every page starts from public records: the SIGDOC 2026 proceedings (titles, authors and abstracts) and, for each author, their recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on the SIGDOC paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
-<p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. They never see your email address, the papers you follow or your answer to “What are you working on now?”.</p>
+<p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -113,7 +113,7 @@ ${
 <li>your email address, and that you proved it by typing the code;</li>
 <li>sign-in sessions: a cookie on your device and a matching session record on our side, so you stay signed in;</li>
 <li>the papers you follow, with an “I’m an author” flag on each;</li>
-${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one;</li>
+${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one, with the time you saved it;</li>
 <li>a random unsubscribe token, so the link in each weekly email works without signing in.</li>
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day.</p>
@@ -125,7 +125,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database and runs sign-in (accounts, sessions and codes).</li>
-<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. It receives no reader data.</li>
+<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.</li>
 <li><strong>Resend</strong> sends sign-in codes and weekly emails, and handles click tracking.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>

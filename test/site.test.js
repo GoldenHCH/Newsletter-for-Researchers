@@ -184,7 +184,7 @@ describe("author page content", () => {
     const thin = renderAuthorPage(entry, papers, {}, { basis: "sigdoc", worksUsed: 1, ideas: [idea, idea, idea] });
     expect(thin).toContain("Three ideas for your next study");
     expect(thin).toContain("Based on your SIGDOC paper.");
-    expect(thin).toContain("Three new ideas for your next study");
+    expect(thin).toContain("tell us what you’re working on now");
     expect(thin).toContain("Log &lt;how&gt; teachers revise");
     expect(thin).not.toContain("javascript:");
     const full = renderAuthorPage(entry, papers, {}, { basis: "history", worksUsed: 7, ideas: [idea] });
