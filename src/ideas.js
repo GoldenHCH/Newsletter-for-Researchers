@@ -25,7 +25,7 @@ export const MIN_OPEN_IDEAS = 2;
 const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length;
 // Quote checks ignore case, punctuation and spacing differences only.
 export const squash = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const quoted = (haystack, quote) => words(quote) >= 4 && squash(haystack).includes(squash(quote));
+export const quoted = (haystack, quote) => words(quote) >= 4 && squash(haystack).includes(squash(quote));
 
 export function workText(w) {
   return `Title: ${w.title}\n\nAbstract: ${w.abstract ?? ""}`.trim();
@@ -34,7 +34,7 @@ export function workText(w) {
 // What a quote from the author's own work may come from: the abstract (or the
 // title when OpenAlex has no abstract), plus the limitations and future-work
 // sections of the full paper when scripts/fulltext.js found them.
-const ownSource = (w) => [w.abstract ?? w.title, w.futureText].filter(Boolean).join(" ");
+export const ownSource = (w) => [w.abstract ?? w.title, w.futureText].filter(Boolean).join(" ");
 
 // Average of the author's work vectors, each scaled by its profile weight.
 export function profileVector(works, vecs) {
@@ -248,6 +248,24 @@ const OVERCLAIM = /\b(will (prove|show|demonstrate|reveal)|guarantee[sd]?|defini
 const SUGGESTION = /\b(could|might|may|consider|try)\b/i;
 const CANDIDATE_LEAK = /\bcandidate\s*\[?\d|\bthe candidate\b/i;
 
+// The wording checks every kind of idea shares (src/send.js reuses them):
+// headline, study and because are present and within CAPS, never name the
+// recommended paper by an internal label, the study is a suggestion, and
+// nothing overclaims or says "free".
+export function checkWording(idea, tag) {
+  const problems = [];
+  for (const field of ["headline", "study", "because"]) {
+    if (!idea[field]?.trim()) problems.push(`${tag}: ${field} is empty`);
+    else if (words(idea[field]) > CAPS[field] + 10) problems.push(`${tag}: ${field} is too long`);
+    if (CANDIDATE_LEAK.test(idea[field] ?? "")) problems.push(`${tag}: ${field} refers to the recommended paper by an internal candidate label`);
+  }
+  if (!SUGGESTION.test(idea.study ?? "")) problems.push(`${tag}: study is not phrased as a suggestion`);
+  const text = `${idea.headline} ${idea.study} ${idea.because}`;
+  if (OVERCLAIM.test(text)) problems.push(`${tag}: promises more than the abstracts support`);
+  if (/\bfree\b/i.test(text)) problems.push(`${tag}: uses the word "free"`);
+  return problems;
+}
+
 // Returns a list of problems; empty means the ideas may be saved.
 export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
   if (!Array.isArray(ideas) || ideas.length !== IDEAS) return [`expected ${IDEAS} ideas`];
@@ -266,15 +284,7 @@ export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
     if (idea.answers != null && idea.answers !== -1 && !open[idea.answers]) problems.push(`${tag}: open item O${idea.answers} does not exist`);
     if (!work) problems.push(`${tag}: work W${idea.work} does not exist`);
     else if (!quoted(ownSource(work), idea.paper_quote)) problems.push(`${tag}: paper_quote is not in W${idea.work}`);
-    for (const field of ["headline", "study", "because"]) {
-      if (!idea[field]?.trim()) problems.push(`${tag}: ${field} is empty`);
-      else if (words(idea[field]) > CAPS[field] + 10) problems.push(`${tag}: ${field} is too long`);
-      if (CANDIDATE_LEAK.test(idea[field] ?? "")) problems.push(`${tag}: ${field} refers to the recommended paper by an internal candidate label`);
-    }
-    if (!SUGGESTION.test(idea.study ?? "")) problems.push(`${tag}: study is not phrased as a suggestion`);
-    const text = `${idea.headline} ${idea.study} ${idea.because}`;
-    if (OVERCLAIM.test(text)) problems.push(`${tag}: promises more than the abstracts support`);
-    if (/\bfree\b/i.test(text)) problems.push(`${tag}: uses the word "free"`);
+    problems.push(...checkWording(idea, tag));
     const repeated = done.find((d) => repeats(idea, d));
     if (repeated) problems.push(`${tag}: repeats what the researcher already did (${repeated.text})`);
   });

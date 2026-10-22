@@ -20,3 +20,5 @@ papers/pdf/
 fulltext.json
 work.db
 work.db-*
+# Weekly send output (scripts/send.js): emails, reader maps, review sheets
+sends/

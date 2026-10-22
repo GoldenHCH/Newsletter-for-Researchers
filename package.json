@@ -18,6 +18,7 @@
     "candidates": "node scripts/candidates.js",
     "ideas": "node scripts/ideas.js",
     "fulltext": "node scripts/fulltext.js",
+    "send": "node scripts/send.js",
     "sessions": "node scripts/sessions.js",
     "request": "node scripts/request.js",
     "request:ready": "node scripts/request-ready.js",

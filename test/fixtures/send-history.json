@@ -1,0 +1,49 @@
+{
+  "topics": {},
+  "authors": {
+    "april-l-obrien": {
+      "name": "April L. O'Brien",
+      "authorId": "A1001",
+      "sigdocDois": ["10.1145/3772063.3841651"],
+      "totalWorks": 4,
+      "works": [
+        {
+          "id": "W9001",
+          "doi": "10.1145/3772063.3841651",
+          "title": "Risk maps for wildfire communities",
+          "date": "2026-10-01",
+          "abstract": "We interviewed residents about wildfire risk maps and found that residents read the maps as promises of safety rather than estimates of risk.",
+          "topics": [{ "id": "T100", "name": "Risk communication", "score": 0.9, "field": "Social Sciences" }],
+          "keywords": [{ "name": "wildfire risk", "score": 0.8 }, { "name": "risk maps", "score": 0.7 }],
+          "position": "first",
+          "authorCount": 2,
+          "coauthors": ["A1002"],
+          "related": [],
+          "references": []
+        }
+      ]
+    },
+    "brian-le-lay": {
+      "name": "Brian Le Lay",
+      "authorId": "A2001",
+      "sigdocDois": ["10.1145/3772063.3841659"],
+      "totalWorks": 2,
+      "works": [
+        {
+          "id": "W9101",
+          "doi": "10.1145/3772063.3841659",
+          "title": "Writing evacuation alerts with local officials",
+          "date": "2026-10-01",
+          "abstract": "We worked with local officials to rewrite evacuation alerts and tested whether residents could act on the rewritten alerts within minutes.",
+          "topics": [{ "id": "T200", "name": "Emergency communication", "score": 0.9, "field": "Social Sciences" }],
+          "keywords": [{ "name": "evacuation alerts", "score": 0.8 }],
+          "position": "first",
+          "authorCount": 1,
+          "coauthors": [],
+          "related": [],
+          "references": []
+        }
+      ]
+    }
+  }
+}

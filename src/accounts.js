@@ -217,6 +217,23 @@ export function createStore(sql) {
         where user_id = ${userId}`;
     },
 
+    // Everyone the weekly send goes to: verified, not unsubscribed, following
+    // at least one paper. Follows come most recent first. working_on comes back
+    // raw: scripts/send.js passes every row through prepareReader
+    // (src/send.js), which drops an answer that may not be used.
+    async sendReaders() {
+      return sql`
+        select a.user_id as id, u.email, a.unsubscribe_token,
+          a.working_on, a.working_on_saved_at, a.working_on_cleared_at,
+          json_agg(json_build_object('doi', f.doi, 'is_author', f.is_author, 'created_at', f.created_at) order by f.created_at desc) as follows
+        from accounts a
+        join neon_auth."user" u on u.id = a.user_id
+        join follows f on f.user_id = a.user_id
+        where u."emailVerified" = true and a.unsubscribed_at is null
+        group by a.user_id, u.email
+        order by min(f.created_at)`;
+    },
+
     async tokenExists(token) {
       const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token}`;
       return Boolean(row);
