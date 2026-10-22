@@ -94,6 +94,7 @@ h1,h2,p,ul{margin:0}
 .subscribe p{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
 .subscribe .button{margin-top:16px}
 .subscribe .helper{margin-top:8px;font-size:14px;line-height:20px}
+.subscribe>form:first-child>.field:first-of-type,.subscribe>form:first-child>fieldset:first-of-type,.subscribe>.follow:first-child>form:first-child>.field:first-of-type{margin-top:0}
 .notice{font:600 21px/27px var(--serif)}
 .notice+p{margin-top:12px}
 a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
