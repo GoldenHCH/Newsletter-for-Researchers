@@ -250,6 +250,8 @@
 **Priority:** P2
 **Depends on:** A decision on which pages get a hand check
 
+**Status:** Done 2026-10-22. Author pages show the label under the byline; `reviewed.json` holds a hash of each page read by hand, written by `npm run review -- <slug>`, and a rewrite resets the page to "Not yet checked". The privacy page explains the three labels. Still open: which pages to read and mark before the Nov 2 send.
+
 ### Reconcile DESIGN.md with the shipped author page
 
 **What:** Decide, then either log in DESIGN.md's Decisions Log or fix the code: (1) `src/site.js:86` colors the non-interactive "Why read it." label in ink, and DESIGN.md allows ink only for things you can act on; (2) the pick anatomy shipped as "Why read it." and "For your next steps." with no margin hang and no "Not relevant", while DESIGN.md says "Why:", "→ Try:", a 72px margin hang and "Not relevant"; (3) the meta line shows authors and year, while DESIGN.md says authors, venue and year, and picks carry no venue field.

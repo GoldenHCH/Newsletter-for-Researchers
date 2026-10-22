@@ -79,6 +79,8 @@ const post = (body = {}, { json = true, cookie = "" } = {}) => ({
 let quiet;
 beforeEach(() => {
   quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  // The flag is off unless a test turns it on, whatever the shell has set.
+  vi.stubEnv("OPEN_SIGNUP", "");
 });
 afterEach(() => {
   quiet.mockRestore();
@@ -92,8 +94,7 @@ describe("the OPEN_SIGNUP flag", () => {
     expect(openSignupEnabled({})).toBe(false);
   });
 
-  it("reads process.env by default, which is unset in the test run", () => {
-    expect(process.env.OPEN_SIGNUP).toBeUndefined();
+  it("reads process.env by default", () => {
     expect(openSignupEnabled()).toBe(false);
     vi.stubEnv("OPEN_SIGNUP", "1");
     expect(openSignupEnabled()).toBe(true);

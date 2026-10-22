@@ -461,6 +461,14 @@ describe("copy", () => {
     expect(page).not.toContain("Email me to get these weekly");
   });
 
+  it("the privacy page says what each provenance label means", () => {
+    const html = renderPrivacyPage();
+    expect(html).toContain('<h2 id="how">How these lists are made</h2>');
+    expect(html).toContain("“Checked by Golden Huang” means Golden read that exact text by hand");
+    expect(html).toContain("“Not yet checked”");
+    expect(html).toContain("“Title only”");
+  });
+
   it("the privacy page says the model reads the followed papers and the answer", () => {
     const html = renderPrivacyPage();
     expect(html).toContain(

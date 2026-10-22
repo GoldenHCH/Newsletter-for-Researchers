@@ -22,6 +22,7 @@
     "sessions": "node scripts/sessions.js",
     "request": "node scripts/request.js",
     "request:ready": "node scripts/request-ready.js",
+    "review": "node scripts/review.js",
     "mcp": "node mcp/server.js"
   },
   "dependencies": {
