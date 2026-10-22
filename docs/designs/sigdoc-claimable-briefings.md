@@ -277,7 +277,7 @@ How this wedge compares with AlphaSignal (distribution-led, breadth-first) and O
 
 **Shipping.** All of the build ships on Oct 21. The ship list comes first so the 9pm CT checkpoint is met by a deployed site: the leak fix, the copy, the privacy sentence, then merge, migrations 003 to 005 on Neon, deploy and the phone test. The send pipeline, the `now`/`history` tags and the comparison are built after the checkpoint. Only dated work waits: the review of each send, the sends on Nov 2 and Nov 9, and the Nov 9 read.
 
-**Shortlist leak fixed in the data.** 250 `because` sentences in `ideas.json`, on 85 of the 98 pages, named the shortlisted paper "Candidate N" or "the candidate" (the "Why now" lines). A script rewrote them without regenerating, and Golden read every changed sentence. `buildIdeasPrompt` now says to call it "this paper", and `checkIdeas` rejects any `because` that matches the leak pattern.
+**Shortlist leak fixed in the data.** 250 `because` sentences in `ideas.json`, on 85 of the 98 pages, named the shortlisted paper "Candidate N" or "the candidate" (the "Why now" lines). A script rewrote them without regenerating. The build agents read every changed sentence and fixed the unclear ones by hand, and a second agent reviewed them. Unclear "the paper" references were replaced with the recommended paper's first-author surname (for example "Pittarello’s paper"). `buildIdeasPrompt` now says to call it "this paper", and `checkIdeas` rejects any `because` that matches the leak pattern.
 
 ## Open Questions
 
