@@ -84,7 +84,7 @@ h1,h2,p,ul{margin:0}
 .picks h3{margin:0;font:600 19px/25px var(--serif);overflow-wrap:break-word}
 .picks p{margin-top:8px}
 .picks .reason{margin-top:8px;font-size:17px;line-height:26px}
-.picks .reason strong{color:var(--ink);font-weight:600}
+.picks .reason strong{font-weight:600}
 .picks .why{color:var(--muted);font-size:15px;line-height:22px}
 .picks .why strong{color:var(--text);font-weight:600}
 .picks .why+.why{margin-top:4px}
