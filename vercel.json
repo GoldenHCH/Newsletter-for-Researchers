@@ -32,6 +32,10 @@
     {
       "source": "/unsubscribe",
       "destination": "/api/unsubscribe"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
     }
   ],
   "headers": [
