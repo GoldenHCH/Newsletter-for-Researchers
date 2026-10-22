@@ -508,6 +508,17 @@ describe("copy", () => {
       expect(html).toContain(s);
     }
   });
+
+  it("the privacy page says Neon sends codes, OpenAlex gets search words and clicks use our own links", () => {
+    const html = renderPrivacyPage();
+    expect(html).toContain("<strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.");
+    expect(html).toContain("<strong>Resend</strong> sends the weekly emails.");
+    expect(html).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
+    expect(html).toContain("up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.");
+    expect(html).toContain("Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.");
+    expect(html).not.toContain("Resend</strong> sends sign-in codes");
+    expect(html).not.toContain("handles click tracking");
+  });
 });
 
 // Runs against the real database when DATABASE_URL is set (vercel env run).

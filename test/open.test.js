@@ -340,7 +340,7 @@ describe("privacy page", () => {
     const html = renderPrivacyPage();
     const section = html.split("<h2>Click tracking</h2>")[1].split("<h2>")[0];
     expect(section).toContain("Opening a recommended paper");
-    expect(section).toContain("Links in the weekly emails are tracked per reader");
+    expect(section).toContain("Each link in a weekly email goes through afterword.fyi first.");
   });
 });
 
