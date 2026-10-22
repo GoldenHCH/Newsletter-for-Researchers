@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildIdeasPrompt, checkIdeas, checkNotes, dropCited, orderIdeas, repeats, shortlist, toIdea } from "../src/ideas.js";
 import { doiFromFile, futureSections } from "../scripts/fulltext.js";
+import { fixCandidateLeak } from "../scripts/fix-candidate-leak.js";
 
 const works = [
   { title: "Teacher agency in AI-generated instruction", abstract: "We ran focus groups with secondary school teachers and found that teachers pushed back on full automation of their work.", date: "2026-10-16" },
@@ -15,7 +16,7 @@ const done = [{ kind: "method", text: "focus groups with secondary school teache
 const idea = (candidate, candidate_quote, extra = {}) => ({
   headline: "Log how teachers revise AI drafts",
   study: "You could log revisions that teachers make to AI drafts over a term.",
-  because: "The candidate shows teachers keep the final call.",
+  because: "This paper shows teachers keep the final call.",
   new_element: "revision logs over a term",
   candidate,
   candidate_quote,
@@ -32,6 +33,23 @@ const ideas = () => [
 describe("checkIdeas", () => {
   it("accepts ideas whose quotes appear in the abstracts (or the title when there is none)", () => {
     expect(checkIdeas({ ideas: ideas(), candidates, works, done })).toEqual([]);
+  });
+
+  for (const field of ["headline", "study", "because"]) {
+    it.each(["Candidate 0 makes", "candidate 3 makes", "candidate [3] makes", "Candidate [13] makes", "The candidate maps", "the candidate paper maps"])(`rejects internal labels in ${field}: %s`, (label) => {
+      const a = ideas();
+      a[0][field] = `${label} a method you could test.`;
+      expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([
+        `idea 1: ${field} refers to the recommended paper by an internal candidate label`,
+      ]);
+    });
+  }
+
+  it("accepts subject-matter uses of candidates", () => {
+    const a = ideas();
+    a[0].study = "You could interview PhD candidates about supervision.";
+    a[1].study = "You could ask a job candidate about the hiring process.";
+    expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([]);
   });
 
   it("rejects quotes not in the candidate or the author's own paper", () => {
@@ -70,6 +88,21 @@ describe("checkIdeas", () => {
     expect(problems).toMatch(/duplicate/);
     expect(problems).toMatch(/W7 does not exist/);
     expect(checkIdeas({ ideas: ideas().slice(0, 2), candidates, works })).toEqual(["expected 3 ideas"]);
+  });
+});
+
+describe("fixCandidateLeak", () => {
+  it.each([
+    ["Candidate 0 makes a case.", "This paper makes a case."],
+    ["candidate [13] makes a case.", "This paper makes a case."],
+    ["You could adapt Candidate 10’s framework.", "You could adapt this paper’s framework."],
+    ["Candidate 0's method helps. Candidate [2] adds context.", "This paper's method helps. This paper adds context."],
+    ["The candidate paper maps a problem; the candidate adds context.", "The paper maps a problem; the paper adds context."],
+    ["Candidate offers a method.", "This paper offers a method."],
+    ["PhD candidates could interview a job candidate.", "PhD candidates could interview a job candidate."],
+  ])("rewrites labels without changing subject-matter uses: %s", (before, after) => {
+    expect(fixCandidateLeak(before)).toBe(after);
+    expect(fixCandidateLeak(after)).toBe(after);
   });
 });
 
@@ -151,6 +184,8 @@ describe("already-done list, prompt and saved shape", () => {
     const prompt = buildIdeasPrompt({ works, done, candidates, basis: "sigdoc" });
     expect(prompt).toMatch(/only have this researcher's SIGDOC 2026 paper/);
     expect(prompt).toMatch(/method: focus groups/);
+    expect(prompt).toContain('refer to the recommended paper as "this paper" or by its first author\'s surname');
+    expect(prompt).toContain('Never refer to it by its number or as "the candidate"');
     expect(buildIdeasPrompt({ works, done: [], candidates, basis: "history" })).not.toMatch(/only have/);
   });
 
