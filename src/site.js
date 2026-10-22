@@ -61,7 +61,7 @@ const CSS = `
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 17px/26px var(--sans);border-top:3px solid var(--rule)}
-.wrap{max-width:1040px;margin:0 auto;padding:0 16px}
+.wrap{max-width:1040px;margin-inline:auto;padding-inline:16px}
 .col{max-width:640px}
 header{padding-top:16px}
 .wordmark{margin:0;font:600 19px/25px var(--serif)}
@@ -127,7 +127,7 @@ button.button:disabled{background:var(--pill);color:var(--muted);cursor:default;
 footer{margin-top:48px;padding-bottom:48px;font-size:15px;line-height:22px;color:var(--muted)}
 footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 @media (max-width:340px){.title{font-size:26px;line-height:32px}}
-@media (min-width:400px){.wrap{padding:0 24px}}
+@media (min-width:400px){.wrap{padding-inline:24px}}
 @media (min-width:600px){.button,.button:visited{display:inline-flex;width:auto}}
 @media (min-width:900px){.title{font-size:40px;line-height:46px}}
 `.trim();
