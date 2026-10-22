@@ -1,0 +1,217 @@
+# Design: the Afterword connector for Claude and ChatGPT
+
+Status: draft, 2026-10-21. Not approved. Nothing here is built except the local prototype listed under "What exists today".
+
+## Problem
+
+Afterword picks papers by what a reader *follows* and what they once *published*. It doesn't know what they are working on this week or where they are stuck, which is what decides whether a paper helps them move forward. We already ask "What are you working on now?" once at sign-up (`api/profile.js`). It is one sentence, written once and never updated, and no prompt uses it (plan doc, "Claims that must stay true").
+
+Researchers already describe their current problem, in detail and often, to Claude and ChatGPT. This design adds a remote MCP connector that a reader adds to their own assistant. While it helps them, the assistant saves short notes to their Afterword account about what they are working on and stuck on. Afterword then uses those notes to:
+
+1. find papers for a stuck point right inside the chat (`find_papers`), and
+2. rank their weekly briefing toward the problems they have open.
+
+## What exists today
+
+The local prototype from 2026-10-21 does this for one person on one machine:
+
+- `src/work.js`: item kinds (`working_on`, `stuck`, `question`), word caps, `focusAngles` (open stuck points, newest first) and `contextText`.
+- `src/rank.js` `pickRanked`: saves `focusSlots` of the picks for the papers closest to each open stuck point.
+- `mcp/server.js`: a stdio MCP server with `record_work`, `get_work_context`, `resolve_work` and `forget_work`, over a local SQLite file.
+- `scripts/sessions.js`: reads Claude Code, Cowork and Codex transcripts from disk and distills them.
+
+The hosted version keeps the item model, the tools and `pickRanked`. It changes three things: storage moves to Neon, the transport goes from stdio to HTTP with per-reader OAuth, and the server no longer reads transcripts. **The reader's assistant writes the notes itself**, so no conversation text ever reaches Afterword. ChatGPT gives a connector only the current chat, and no service can read a reader's Claude or ChatGPT history from outside, so this is also the only design that works across both.
+
+## Timing
+
+The plan doc holds new reader features until after the **Mon Nov 9 retention read**, and `open-signup.md` follows that. This design does too:
+
+- **Phase 0** (an authless `find_papers` connector with no accounts and no stored data) is small and safe to ship before Nov 9 if Golden wants an early signal.
+- **Phases 1 and 2** wait for the retention number. They also depend on the weekly send being automated (see `open-signup.md`, "Weekly briefings depend on work that isn't built").
+
+## How a reader connects
+
+1. On `/account`, a new "Connect your AI assistant" card shows the server URL **`https://afterword.fyi/mcp`** and three short guides:
+   - **Claude** (web, Desktop, mobile, Cowork): Settings → Connectors → Add custom connector → paste the URL.
+   - **Claude Code:** `claude mcp add --transport http afterword https://afterword.fyi/mcp`
+   - **ChatGPT:** Settings → Apps/Connectors → Developer mode → Create → paste the URL. Which plans may add a custom connector that *writes* is unclear (see Risks).
+2. The assistant gets a `401` from `/mcp`, discovers our OAuth server, and opens `https://afterword.fyi/oauth/authorize` in a browser.
+3. If the reader isn't signed in, they get the email-code sign-in we already have (`api/auth-email.js`, `api/verify.js`, `mode=signin`), which then returns them to the consent page.
+4. **Consent page:** "Claude (claude.ai) wants to connect to your Afterword account." The page shows the redirect hostname, as the MCP spec requires, and lists in plain words what the connection can do:
+   - save short notes about what you're working on and stuck on
+   - read and delete those notes
+   - search papers
+
+   It also says what it cannot do: read your chats, your email or your followed papers. Then the reader picks **Allow** or **Cancel**.
+5. Notes appear on `/account` under "What your assistant has saved", each with a delete button. Above the list there is one "Pause saving" switch and one "Disconnect" button per connection.
+
+## Auth: run our own small OAuth server on top of Neon Auth
+
+Both clients need OAuth 2.1 with PKCE (S256), RFC 9728 protected-resource metadata and RFC 8414 authorization-server metadata. Neither accepts a plain API key: ChatGPT doesn't support custom keys, and Claude's request-header option is an org-owner beta.
+
+**Neon Auth can't be the authorization server.** It exposes a fixed set of managed plugins (Email OTP, JWT, Admin and a few more) and doesn't let us add Better Auth's OAuth Provider or MCP plugin. So:
+
+**Recommended: a minimal authorization server in our own `api/` routes, using Neon Auth only to know who the reader is.**
+
+| Option | For | Against |
+|---|---|---|
+| **Own minimal AS on Neon Auth sessions** (recommended) | One identity store and one sign-in flow (the email code readers already use). No new processor on the privacy page. Tokens live in our Neon tables, so revoking and deleting an account is one `ON DELETE CASCADE`. | We own security-sensitive code: PKCE, redirect matching, refresh rotation, CIMD fetching. About 1.5 days with Claude Code, plus a careful review. |
+| Hosted OAuth provider (an auth vendor's MCP/OAuth product) | Their CIMD/DCR and consent screens are already tested against both clients. | A second identity system to sync with Neon Auth, a new processor on the privacy page, and per-user pricing. |
+| Self-hosted Better Auth with the MCP plugin | Same library as Neon Auth underneath. | We'd run two Better Auth instances against one user table, and accounts would split. |
+
+**What the minimal server does:**
+
+- **Discovery:**
+  - `GET /.well-known/oauth-protected-resource` returns `resource: "https://afterword.fyi/mcp"`, `authorization_servers: ["https://afterword.fyi"]` and `scopes_supported: ["work", "offline_access"]`.
+  - `GET /.well-known/oauth-authorization-server` returns:
+    - `issuer`, `authorization_endpoint`, `token_endpoint`, `registration_endpoint`
+    - `code_challenge_methods_supported: ["S256"]`
+    - `token_endpoint_auth_methods_supported: ["none"]`
+    - `client_id_metadata_document_supported: true`
+    - `authorization_response_iss_parameter_supported: true`
+  - `vercel.json` rewrites both paths to `api/oauth.js`.
+- **Client identity (CIMD first, DCR as fallback):**
+  - **CIMD:** the `client_id` is an HTTPS URL, such as ChatGPT's `https://chatgpt.com/oauth/client.json` or Claude Code's `https://claude.ai/oauth/claude-code-client-metadata`. We fetch it with a 3-second timeout and a 64 KB cap, only from an **allowlist of hosts** (`claude.ai`, `chatgpt.com` at launch), then cache it for 24 hours. The allowlist blocks SSRF and stops an arbitrary site from posing as a client on our consent page.
+  - **DCR:** `POST /oauth/register` accepts any client, rate-limited by IP. On the consent page, these clients are labelled "Unverified app" next to their redirect host. Claude falls back to DCR when CIMD isn't advertised. Codex and other MCP clients use it too.
+- **Redirect URIs:** the client's registered `redirect_uris` are matched exactly. The exception is loopback (`http://localhost` and `http://127.0.0.1`), where the port is ignored, as Claude Code needs. Known values today:
+  - Claude: `https://claude.ai/api/mcp/auth_callback`
+  - ChatGPT: `https://chatgpt.com/connector_platform_oauth_redirect`, or `https://chatgpt.com/connector/oauth/{callback_id}`
+- **Authorize:**
+  - **Request checks:** PKCE S256 is required. `resource` must equal `https://afterword.fyi/mcp`, and `scope` must be within `work offline_access`.
+  - **Code:** a one-time code that is valid for 60 seconds and stored hashed.
+  - **Redirect:** every response carries `iss`, error responses included, because ChatGPT rejects responses that leave it out.
+- **Token** (`application/x-www-form-urlencoded`, under 1 second, well inside Claude's 10-second limit):
+  - **Access tokens:** opaque, random 32 bytes, stored as SHA-256 hashes, valid for 1 hour.
+  - **Refresh tokens:** rotate on every use and last 30 days. Reusing an old refresh token revokes the whole token family. An invalid token returns `invalid_grant`.
+  - **Why opaque:** we are both the authorization server and the only resource server, so a database lookup is enough. JWTs and a JWKS endpoint would only add key management.
+- **Resource server** (`/mcp`): a missing, expired or wrong-audience token gets `401` with `WWW-Authenticate: Bearer resource_metadata="https://afterword.fyi/.well-known/oauth-protected-resource", scope="work"`.
+
+### New tables (`db/migrations/004_connector.sql`)
+
+All of these reference `neon_auth."user"` with `on delete cascade`, like `accounts` and `follows`.
+
+```sql
+oauth_clients (client_id text pk, kind text check (kind in ('cimd','dcr')), client_name text,
+               redirect_uris text[] not null, metadata jsonb, fetched_at timestamptz, created_at timestamptz)
+oauth_codes   (code_hash text pk, client_id text, user_id uuid, redirect_uri text, code_challenge text,
+               scope text, expires_at timestamptz, used_at timestamptz)
+oauth_tokens  (token_hash text pk, kind text check (kind in ('access','refresh')), family_id uuid,
+               client_id text, user_id uuid, scope text, expires_at timestamptz, revoked_at timestamptz,
+               last_used_at timestamptz, created_at timestamptz)
+work_items    (id bigint identity pk, user_id uuid, client_id text, kind text check (kind in ('working_on','stuck','question')),
+               summary text check (char_length(summary) <= 300), detail text check (char_length(detail) <= 800),
+               angle text check (char_length(angle) <= 300), keywords text[] check (cardinality(keywords) <= 8),
+               project text check (char_length(project) <= 100), status text check (status in ('open','resolved')),
+               observed_at timestamptz, expires_at timestamptz not null default now() + interval '90 days')
+accounts.work_paused boolean not null default false   -- the "Pause saving" switch
+```
+
+Rows past `expires_at` (notes) or past expiry by 7 days (codes and tokens) are deleted on the next request that touches each table, the same way `send_log` is cleaned today.
+
+## The MCP server (`api/mcp.js`)
+
+The server uses the SDK's `StreamableHTTPServerTransport` in **stateless mode** (`sessionIdGenerator: undefined`), with a new server per request and JSON responses. That fits Vercel functions and the existing `(req, res)` handlers. `mcp-handler` is an alternative, but it expects Web `Request` objects, and our routes use Node's.
+
+The tools keep the prototype's names and inputs:
+
+| Tool | Auth | What it does |
+|---|---|---|
+| `find_papers` | **none** (lazy auth) | Takes `about`, a stuck point in plain words, or an `item_id`. Runs an OpenAlex search over the last 3 years and ranks the top 25 by embedding similarity to the stuck point. Returns 5 papers with title, authors, year, DOI link and the first 60 words of the abstract. **No model writes anything on our side**; the assistant explains the fit. Read-only. |
+| `record_work` | `work` | Saves one note. Its description tells the assistant when to call it: the user states a goal, a problem comes back, or a question stays open. The assistant must tell the user in one line what it saved and never save secrets or other people's details. Refused while `work_paused` is on. Limits: 30 notes a day, 200 open notes per account. |
+| `get_work_context` | `work` | The reader's open notes, as `contextText` returns them, plus the angles their briefing ranks against. |
+| `resolve_work` | `work` | Marks a note solved, so papers stop being picked for it. |
+| `forget_work` | `work` | Deletes one note, or all of them. Marked `destructiveHint`. |
+
+For ChatGPT, each tool declares `securitySchemes`: `noauth` for `find_papers` and `oauth2` with `["work"]` for the rest. If a `work` tool is called without a token, the server returns a tool error with `_meta["mcp/www_authenticate"]`, which makes ChatGPT show its sign-in button. Claude handles the same case through the `401`.
+
+**Why `find_papers` needs no sign-in:** a reader can try it in one paste before creating an account, and it stores nothing. Rate limit: 20 calls an hour per IP, with the IP stored hashed, as in `send_log`.
+
+## Using the notes
+
+- **In the chat:** `find_papers` with an `item_id` searches on that note's angle and keywords.
+- **Weekly briefing:** when the per-reader weekly send exists, it calls `pickRanked` with `focus = focusAngles(open notes)` and `focusSlots = 1`. One of the three picks is chosen for the reader's top open stuck point, and the email says so in plain words: "Picked for what you told your assistant you're stuck on: *teacher trust in AI lesson plans*." The source is always named, so a pick never feels like it came from nowhere.
+- **Not used for:** anything shown to other readers, any public page, or any analytics beyond counts. Counts are notes saved per day, readers with at least one note, and `find_papers` calls.
+
+## Privacy and the "claims that must stay true"
+
+The privacy page currently says the model never sees a reader's "What are you working on now?" answer. These notes are a different thing that the reader chooses to send, but they will reach a model: the reader's own assistant writes them, and the weekly ranking embeds them. Changes:
+
+1. **Privacy page, "What an account stores":** add "Notes your AI assistant saves when you connect it: what you're working on, where you're stuck, open questions. Kept 90 days, deleted with your account, deletable one by one on `/account`."
+2. **Privacy page, "How these lists are made":** add "If you connect an assistant, one weekly pick is ranked against your open notes. The note text is embedded with OpenAI. No chat text is sent to us."
+3. **The existing claim stays true** for the sign-up answer: `accounts.working_on` still feeds no prompt. If we later want it in the ranking, that is a separate decision.
+4. **Prompt injection:** notes are written by a model and are untrusted. They are capped in length, stored as data, and only embedded. They are never pasted into a generation prompt as instructions. If a later briefing step quotes them in a prompt, it fences them as data, the way `src/recs.js` quotes abstracts.
+5. **Redaction on write:** `record_work` runs `redact()` from `src/work.js` before saving, which removes keys, tokens, connection strings and email addresses.
+6. **Pause saving and Disconnect** on `/account`. Disconnect revokes every token for that client at once.
+
+## Phases
+
+### Phase 0: authless `find_papers` (about half a day, can run before Nov 9)
+
+`api/mcp.js` with `find_papers` only, the IP rate limit, a "Use Afterword in Claude or ChatGPT" line on `/account` and on author pages, and logging of call counts. It answers one question: **will researchers use a paper finder from inside their assistant at all?** It needs no accounts, stores no reader data and makes no privacy-page change.
+
+**Continue to Phase 1 if:** at least 10 distinct IPs make 3 or more `find_papers` calls in the two weeks after launch.
+
+### Phase 1: accounts and notes (about 2.5 days with Claude Code)
+
+1. The `004_connector.sql` migration.
+2. `api/oauth.js`: discovery, register, authorize and consent, token. It reuses the `followForm.js` sign-in steps (`mode=signin`). Today `api/verify.js` always sends a signed-in reader to `/account`. It needs a new `return_to` field that accepts only same-origin `/oauth/authorize?…` paths, so it can't become an open redirect.
+3. The `work` tools in `api/mcp.js` and the `work_paused` check.
+4. The `/account` card: the connect guides, saved notes with delete, Pause saving, and a Disconnect button per client.
+5. The privacy-page changes above.
+6. Tests:
+   - **OAuth:** PKCE mismatch, wrong `resource`, a reused code, refresh rotation and family revoke on reuse, loopback port matching, a CIMD host off the allowlist, and `iss` on error redirects.
+   - **Tools:** auth, limits and paused state, following the handler-injection pattern in `test/accounts.test.js`.
+7. **Manual check against real clients:** claude.ai, Claude Desktop, Claude Code and ChatGPT developer mode, each doing connect, save, read, refresh after an hour and disconnect. Run it against a Vercel preview deployment with a preview Neon branch before production.
+
+### Phase 2: in the weekly briefing (about half a day, after the weekly send is automated)
+
+The per-reader `pickRanked` call with `focusSlots = 1`, the "Picked for…" line, and counting clicks on focus picks separately from other picks. That separate count shows whether picks made for a stuck point get opened more often than the rest, which is the real test of this whole design.
+
+### Later, only if Phase 2 shows focus picks win
+
+- **A Claude Code and Codex plugin** whose skill reminds the assistant to call `record_work` at the end of a long session. This makes saving reliable without anyone reading transcripts.
+- **`afterword sync`:** today's `scripts/sessions.js`, run on the reader's own machine with their own model key. It shows the distilled notes for approval and uploads only the approved ones.
+
+## Cost
+
+| Item | Per use | Notes |
+|---|---|---|
+| `record_work`, `get_work_context`, `resolve_work`, `forget_work` | about $0 | Database only. No model calls on our side. |
+| `find_papers` | about $0.001 to $0.002 | One OpenAlex search, plus about 8k embedding tokens (`text-embedding-3-small`, $0.02/M) for the stuck point and 25 abstracts. |
+| Weekly ranking against notes | about $0.0002 per reader-week | Embedding up to 5 angles. The candidates are already embedded for the normal pick. |
+| Vercel functions | negligible at hundreds of readers | Short calls of a few hundred ms. |
+
+**Cap:** 20 `find_papers` calls an hour per IP while there is no account, and 100 a day per account. At the cap, a heavy reader costs about $0.20 a day. Most readers will cost cents a month.
+
+## Risks
+
+1. **ChatGPT plan limits.** Third-party guides disagree on whether Plus and Pro users can add a custom connector that *writes*, or only Business, Enterprise and Edu workspaces with an admin's permission. If Plus and Pro are read-only, ChatGPT readers on those plans get `find_papers` and `get_work_context` but not `record_work`. **Check OpenAI's help center before Phase 1** and say so on the connect guide. Check Claude's plan limits for custom connectors at the same time; this design doesn't verify them.
+2. **Assistants may not call `record_work` unprompted.** Tool descriptions nudge but don't guarantee it. Phase 1 measures notes per connected reader per week. If it is near zero, add a one-line "Tell your assistant: *save what I'm stuck on to Afterword*" prompt to the connect guide, then the plugin from "Later".
+3. **It can feel like surveillance.** Mitigations: the reader starts the connection, every save is announced in the chat, everything is listed and deletable on `/account`, Pause saving, 90-day expiry, and the briefing names its source.
+4. **Our own auth code.** A bug here exposes notes or accounts. Run `/cso` and `/plan-eng-review` on Phase 1 before merging, and keep the CIMD host allowlist strict.
+5. **Spec movement.** CIMD is newer than DCR, and clients changed their preferences during 2026. Supporting both keeps us working if either client switches.
+
+## Open decisions
+
+1. **Ship Phase 0 before Nov 9?** [Yes. It is authless, stores nothing and gives a demand signal in two weeks.]
+2. **Our own OAuth server or a hosted provider?** [Our own, on Neon Auth sessions. Revisit if Phase 1 review finds more than a day of security fixes.]
+3. **CIMD host allowlist at launch?** [`claude.ai` and `chatgpt.com`. Everyone else goes through DCR as "Unverified app".]
+4. **Note retention?** [90 days, renewed each time a note is read or resolved.]
+5. **How many briefing picks go to stuck points?** [1 of 3, labelled.]
+6. **Use the sign-up "working on" answer as a starting note?** [No. It was collected under the promise that no model sees it. Ask again on the connect card instead.]
+
+## Not in scope
+
+- Reading a reader's Claude or ChatGPT history from our servers. Neither product allows it, and we don't want it.
+- Server-side distillation of transcripts.
+- Sharing notes between readers, or using them to match readers.
+- A ChatGPT plugin directory or Claude directory listing. Both need review, so wait until Phase 1 has run with real readers.
+- Payments.
+
+## Sources
+
+- Claude connector authentication requirements: https://claude.com/docs/connectors/building/authentication
+- ChatGPT (OpenAI) MCP authentication: https://developers.openai.com/plugins/build/auth
+- Neon Auth supported plugins: https://neon.com/docs/auth/guides/plugins
+- Better Auth MCP plugin (built on the OAuth Provider plugin): https://better-auth.com/docs/plugins/mcp
+- ChatGPT plan limits, conflicting third-party reports: https://peliqan.io/blog/chatgpt-mcp/, https://coworker.ai/blog/chatgpt-mcp

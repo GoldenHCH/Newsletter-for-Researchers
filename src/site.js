@@ -1,7 +1,10 @@
 import slugsData from "../slugs.json" with { type: "json" };
 import papersData from "../papers.json" with { type: "json" };
 import removedData from "../removed.json" with { type: "json" };
+import recsData from "../recs.json" with { type: "json" };
+import ideasData from "../ideas.json" with { type: "json" };
 import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
+import { openSignupEnabled } from "./openSignup.js";
 
 // Static author pages at afterword.fyi/a/<slug> (Design Spec Issue 2, DESIGN.md
 // "The Index Card"). Slugs come from the frozen slugs.json and never change.
@@ -10,7 +13,7 @@ import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
 
 export const CONTACT = "hello@afterword.fyi";
 export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
-export const DATA = { slugs: slugsData, papers: papersData, removed: removedData };
+export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData };
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -74,6 +77,17 @@ h1,h2,p,ul{margin:0}
 .jump a{display:inline-block;padding:11px 0}
 .pending{margin-top:12px;padding:20px 0 18px;border-top:1px solid var(--ruling);border-bottom:1px solid var(--ruling);color:var(--muted)}
 .papers+.pending{margin-top:0;border-top:0}
+.reading{margin-top:24px}
+.reading>h2{font:600 21px/27px var(--serif)}
+.picks{list-style:none;padding:0;margin-top:8px;border-bottom:1px solid var(--ruling)}
+.picks li{padding:18px 0;border-top:1px solid var(--ruling)}
+.picks h3{margin:0;font:600 19px/25px var(--serif);overflow-wrap:break-word}
+.picks p{margin-top:8px}
+.picks .reason{margin-top:8px;font-size:17px;line-height:26px}
+.picks .reason strong{color:var(--ink);font-weight:600}
+.picks .why{color:var(--muted);font-size:15px;line-height:22px}
+.picks .why strong{color:var(--text);font-weight:600}
+.picks .why+.why{margin-top:4px}
 .subscribe{margin-top:32px;padding:20px 16px;background:var(--surface);border-radius:3px}
 .subscribe h2{font:600 21px/27px var(--serif)}
 .subscribe p{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
@@ -119,14 +133,16 @@ footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 `.trim();
 
 // script: an optional same-origin path (the follow form uses /follow.js).
-export function layout({ title, body, footer = "", script = "" }) {
+// head: optional extra <head> markup (the /start pages and the private pages
+// made on request use it; every other page leaves it empty).
+export function layout({ title, body, footer = "", script = "", head = "" }) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(title)}</title>
+${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 ${script ? `<script src="${escapeHtml(script)}" defer></script>\n` : ""}</head>
@@ -141,35 +157,153 @@ ${footer}
 `;
 }
 
-function byline(paper) {
-  return `${paper.authors.map(escapeHtml).join(", ")} · SIGDOC 2026`;
+function byline(paper, label) {
+  const authors = paper.authors.map(escapeHtml).join(", ");
+  return label ? `${authors} · ${escapeHtml(label)}` : authors;
 }
 
-export function renderAuthorPage(entry, papers) {
+export const httpsOnly = (url) => (/^https:\/\//.test(url) ? url : "#");
+
+// The link around a recommended paper goes through /o/<slug>/<kind>/<n>
+// (api/open.js), which counts the open and redirects to the paper. n counts
+// from 1 down the page. It is a plain href, so it works with JavaScript off.
+// A paper without an https URL gets no link, as before.
+function openHref(slug, kind, n, url) {
+  return httpsOnly(url) === "#" ? "#" : `/o/${slug}/${kind}/${n}`;
+}
+
+// The paper URLs an author page links to, in page order: the study ideas when
+// the author has them, else the reading-list picks (across all papers shown,
+// in order). Rendering numbers the links the same way, so /o/<slug>/<kind>/<n>
+// always means link n on that page. Null when the page isn't live.
+export function pageLinks(slug, data = DATA) {
+  const result = authorStatus(slug, data);
+  if (result.status !== "live") return null;
+  const ideas = data.ideas?.[slug]?.ideas ?? [];
+  if (ideas.length) return { idea: ideas.map((i) => i.paper.url), pick: [] };
+  const recs = data.recs ?? {};
+  const complete = result.papers.every((p) => recs[p.doi]?.length);
+  return { idea: [], pick: complete ? result.papers.flatMap((p) => recs[p.doi].map((r) => r.url)) : [] };
+}
+
+// Where /o/<slug>/<kind>/<n> goes: the https URL of link n on that page, or
+// null if the page has no such link. The destination always comes from the
+// deployed data, never from the request.
+export function openTarget(slug, kind, position, data = DATA) {
+  if (kind !== "idea" && kind !== "pick") return null;
+  const url = pageLinks(slug, data)?.[kind][position - 1];
+  return typeof url === "string" && httpsOnly(url) !== "#" ? url : null;
+}
+
+function renderPicks(slug, picks, before) {
+  return `<ol class="picks">
+${picks
+  .map(
+    (r, i) => `<li><h3><a href="${escapeHtml(openHref(slug, "pick", before + i + 1, r.url))}">${escapeHtml(r.title)}</a></h3>
+<p class="meta">${r.authors.map(escapeHtml).join(", ")} · ${escapeHtml(r.date.slice(0, 4))}</p>
+<p class="reason"><strong>Why read it.</strong> ${escapeHtml(r.why)}</p>
+<p>${escapeHtml(r.summary)}</p>
+${r.future ? `<p class="why"><strong>For your next steps.</strong> ${escapeHtml(r.future)}</p>` : ""}</li>`,
+  )
+  .join("\n")}
+</ol>`;
+}
+
+// Three picks per paper from recs.json (keyed by DOI). Null until every
+// paper on the page has picks; the page then keeps the "on its way" note.
+function renderReading(slug, papers, recs, multi) {
+  if (!papers.every((p) => recs[p.doi]?.length)) return null;
+  let before = 0;
+  const sections = papers.map((p) => {
+    const html = `${multi ? `<h3 class="forpaper">For “${escapeHtml(p.title)}”</h3>\n` : ""}${renderPicks(slug, recs[p.doi], before)}`;
+    before += recs[p.doi].length;
+    return html;
+  });
+  return `<section class="reading" aria-labelledby="reading-heading">
+<h2 id="reading-heading">Three papers to read next</h2>
+${sections.join("\n")}
+</section>`;
+}
+
+// Three study ideas for the author from ideas.json (keyed by slug), or null.
+// The basis line says what the ideas were built from, so a one-paper author
+// knows they rest on the SIGDOC paper alone.
+// A private page made on request passes `papers` and `direct`: the basis
+// "anchor" names that paper, and the paper links go straight to the paper
+// (no /o/ click log) with no referrer, so the page's address isn't passed on.
+function renderIdeas(entry, ideas, { papers = [], direct = false } = {}) {
+  if (!ideas?.ideas?.length) return null;
+  const basis =
+    ideas.basis === "sigdoc"
+      ? "Based on your SIGDOC paper."
+      : ideas.basis === "anchor"
+        ? `Based on your paper, “${papers[0]?.title}”.`
+        : `Based on your ${ideas.worksUsed} most recent papers on OpenAlex, newest weighted most.`;
+  return `<section class="reading" aria-labelledby="ideas-heading">
+<h2 id="ideas-heading">Three ideas for your next study</h2>
+<p class="meta">${escapeHtml(basis)} Suggestions drawn from abstracts only, so check the papers before you plan around them.</p>
+<ol class="picks">
+${ideas.ideas
+  .map(
+    (idea, i) => `<li><h3>${escapeHtml(idea.headline)}</h3>
+<p class="reason"><strong>The study.</strong> ${escapeHtml(idea.study)}</p>
+${idea.youWrote ? `<p class="why"><strong>From your paper.</strong> “${escapeHtml(idea.youWrote.quote)}”${idea.youWrote.from === idea.builtOn ? "" : ` (in “${escapeHtml(idea.youWrote.from)}”)`}</p>\n` : ""}<p class="why"><strong>The paper behind it.</strong> <a href="${escapeHtml(direct ? httpsOnly(idea.paper.url) : openHref(entry.slug, "idea", i + 1, idea.paper.url))}"${direct ? ' rel="noreferrer"' : ""}>${escapeHtml(idea.paper.title)}</a>, ${idea.paper.authors.map(escapeHtml).join(", ")} · ${escapeHtml(String(idea.paper.date).slice(0, 4))}</p>
+<p class="why"><strong>Why now.</strong> ${escapeHtml(idea.because)}</p>
+<p class="why"><strong>Builds on.</strong> Your “${escapeHtml(idea.builtOn)}”</p></li>`,
+  )
+  .join("\n")}
+</ol>
+</section>`;
+}
+
+// options: label is where the paper appeared, in place of "SIGDOC 2026";
+// request ({ pageId }) makes it the private page of a reader outside SIGDOC
+// (src/requestPages.js): served at /r/<pageId>, no sign-up block, no click log;
+// openSignup adds the "Not at SIGDOC?" link to the footer.
+const NO_REFERRER = '<meta name="referrer" content="no-referrer">';
+
+export function renderAuthorPage(entry, papers, recs = {}, ideas = null, { label = "SIGDOC 2026", request = null, openSignup = false } = {}) {
   const multi = papers.length > 1;
-  const path = `/a/${entry.slug}`;
+  const path = request ? `/r/${request.pageId}` : `/a/${entry.slug}`;
   const heading = multi
     ? `<ul class="papers">
-${papers.map((p) => `<li><h2>${escapeHtml(p.title)}</h2><p class="meta">${byline(p)}</p></li>`).join("\n")}
+${papers.map((p) => `<li><h2>${escapeHtml(p.title)}</h2><p class="meta">${byline(p, label)}</p></li>`).join("\n")}
 </ul>`
     : `<h2 class="title">${escapeHtml(papers[0].title)}</h2>
-<p class="meta">${byline(papers[0])}</p>`;
+<p class="meta">${byline(papers[0], label)}</p>`;
   const pending = multi
-    ? "Your reading lists are on their way: five recent papers matched to each of your papers, with why each one matters and one thing to try. They will appear here."
-    : "Your reading list is on its way: five recent papers matched to this paper, each with why it matters and one thing to try. It will appear here.";
+    ? "Your reading lists are on their way: three recent papers matched to each of your papers, with why each one is worth reading and one thing to try. They will appear here."
+    : "Your reading list is on its way: three recent papers matched to this paper, each with why it is worth reading and one thing to try. It will appear here.";
   const removeHref = mailto(`Remove ${path}`, "Please take this page down.");
+  const ideasSection = renderIdeas(entry, ideas, request ? { papers, direct: true } : undefined);
+  const reading = ideasSection ?? renderReading(entry.slug, papers, recs, multi);
+  const weekly = ideasSection
+    ? "Three new ideas for your next study, each built on a paper published that week, every Monday at 8am Central, starting Nov 2."
+    : "Three new papers matched to your work, every Monday at 8am Central, starting Nov 2.";
 
-  const body = `<h1 class="greeting">Hi, ${escapeHtml(firstName(entry.name))}</h1>
-${heading}
-<p class="jump"><a href="#weekly">Get these weekly ↓</a></p>
-<p class="pending">${pending}</p>
+  // A page made on request has no sign-up block: the reader already has an
+  // account, and weekly picks for readers outside SIGDOC aren't built yet.
+  const jump = request ? "" : `<p class="jump"><a href="#weekly">Get these weekly ↓</a></p>\n`;
+  const subscribe = request
+    ? ""
+    : `
 <section class="subscribe" id="weekly" aria-labelledby="weekly-heading">
 <h2 id="weekly-heading">Get next week’s</h2>
-<p>Five new papers matched to your work, every Monday at 8am Central.</p>
+<p>${weekly}</p>
 ${renderFollowForm({ dois: papers.map((p) => p.doi) })}
 </section>`;
-  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. <a href="/privacy">Privacy</a></p></div></footer>`;
-  return layout({ title: `${entry.name} · Afterword`, body, footer, script: FOLLOW_SCRIPT });
+  const body = `<h1 class="greeting">Hi, ${escapeHtml(firstName(entry.name))}</h1>
+${heading}
+${jump}${reading ?? `<p class="pending">${pending}</p>`}${subscribe}`;
+  const start = openSignup ? `<a href="/start">Not at SIGDOC? Find your own paper</a>. ` : "";
+  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. ${start}<a href="/privacy">Privacy</a></p></div></footer>`;
+  return layout({
+    title: `${entry.name} · Afterword`,
+    body,
+    footer,
+    script: request ? "" : FOLLOW_SCRIPT,
+    head: request ? NO_REFERRER : "",
+  });
 }
 
 export const GONE_MESSAGE = "This page was taken down at the author’s request.";
@@ -187,13 +321,14 @@ export function renderNotFoundPage() {
 }
 
 // Every frozen slug → one built page or one taken-down entry.
-export function buildAuthorPages(data = DATA) {
+// openSignup: the "Not at SIGDOC?" footer link (OPEN_SIGNUP at build time).
+export function buildAuthorPages(data = DATA, { openSignup = openSignupEnabled() } = {}) {
   const pages = [];
   const gone = [];
   for (const entry of data.slugs) {
     const result = authorStatus(entry.slug, data);
     if (result.status === "live") {
-      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers) });
+      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, { openSignup }) });
     } else {
       gone.push(entry.slug);
     }

@@ -21,7 +21,7 @@ import { createHandler as authEmailHandler } from "../api/auth-email.js";
 import { codeEmail, verifyNeonWebhook } from "../src/authEmail.js";
 import { renderPrivacyPage, renderUnsubscribePage } from "../src/accountPages.js";
 import { codeStep, doneStep, emailStep, savedStep } from "../src/followForm.js";
-import { buildAuthorPages } from "../src/site.js";
+import { DATA, buildAuthorPages } from "../src/site.js";
 
 const DOI = papers[0].doi;
 const USER = "8f4e2c1a-0000-4000-8000-000000000001";
@@ -446,7 +446,8 @@ describe("copy", () => {
       renderUnsubscribePage({ state: "confirm", token: TOKEN }),
       renderUnsubscribePage({ state: "done" }),
       codeEmail({ code: "123456", expiresAt: "2026-10-23T15:05:00Z" }).text,
-      ...buildAuthorPages().pages.map((p) => p.html),
+      // Without ideas: paper titles are third-party text (see the site test).
+      ...buildAuthorPages({ ...DATA, ideas: {} }).pages.map((p) => p.html),
     ];
     for (const html of pages) expect(html).not.toMatch(/\bfree\b/i);
   });

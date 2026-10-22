@@ -1,10 +1,20 @@
 {
-  "categories": ["cs.LG", "cs.CL"],
+  "categories": [
+    "cs.LG",
+    "cs.CL"
+  ],
   "lookbackDays": 7,
   "topN": 8,
   "maxFetchPerCategory": 200,
   "embeddingModel": "text-embedding-3-small",
   "digestModel": "claude-sonnet-4-6",
   "arxivRequestDelayMs": 3500,
-  "openOnFinish": true
+  "openOnFinish": true,
+  "recsModel": "gpt-6.1-sol",
+  "focusSlots": 3,
+  "sessions": {
+    "sinceDays": 60,
+    "excludeProjects": [],
+    "minUserTurns": 1
+  }
 }

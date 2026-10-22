@@ -17,20 +17,45 @@ function buildProfileText({ interests, reference }) {
   return parts.join("\n\n");
 }
 
-export async function rankPapers({ papers, profile, model, topN, log = () => {} }) {
+// Up to focusSlots of the topN go to papers closest to what the researcher is
+// stuck on right now (profile.focus, from src/work.js focusAngles), taking the
+// angles in turn; the rest go by similarity to the written profile. A focus
+// pick carries `focus`, the angle it was picked for.
+export function pickRanked({ papers, profileSims, focusSims = [], focus = [], topN, focusSlots = 0 }) {
+  const picked = new Map();
+  const slots = Math.min(focusSlots, focus.length ? topN : 0);
+  const order = focus.map((_, f) => papers.map((_, i) => i).sort((a, b) => focusSims[f][b] - focusSims[f][a]));
+  for (let round = 0; picked.size < slots && round < papers.length; round += 1) {
+    for (let f = 0; f < focus.length && picked.size < slots; f += 1) {
+      const i = order[f].find((j) => !picked.has(j));
+      if (i !== undefined) picked.set(i, { ...papers[i], similarity: profileSims[i], focus: focus[f].angle, focusSimilarity: focusSims[f][i] });
+    }
+  }
+  const rest = papers
+    .map((_, i) => i)
+    .filter((i) => !picked.has(i))
+    .sort((a, b) => profileSims[b] - profileSims[a])
+    .slice(0, topN - picked.size)
+    .map((i) => ({ ...papers[i], similarity: profileSims[i] }));
+  return [...picked.values(), ...rest].slice(0, topN);
+}
+
+export async function rankPapers({ papers, profile, model, topN, focusSlots = 0, log = () => {} }) {
   if (papers.length === 0) return [];
 
   const profileText = buildProfileText(profile);
-  log(`  embedding profile + ${papers.length} papers (${model})`);
+  const focus = profile.focus ?? [];
+  log(`  embedding profile${focus.length ? ` + ${focus.length} focus angles` : ""} + ${papers.length} papers (${model})`);
 
-  const [profileVec] = await embedTexts([profileText], { model });
+  const [profileVec, ...focusVecs] = await embedTexts([profileText, ...focus.map((f) => f.text)], { model });
   const paperVecs = await embedTexts(papers.map(paperToText), { model });
 
-  const scored = papers.map((paper, idx) => ({
-    ...paper,
-    similarity: cosine(profileVec, paperVecs[idx]),
-  }));
-
-  scored.sort((a, b) => b.similarity - a.similarity);
-  return scored.slice(0, topN);
+  return pickRanked({
+    papers,
+    profileSims: paperVecs.map((v) => cosine(profileVec, v)),
+    focusSims: focusVecs.map((fv) => paperVecs.map((v) => cosine(fv, v))),
+    focus,
+    topN,
+    focusSlots,
+  });
 }

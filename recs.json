@@ -1,0 +1,41 @@
+{
+  "10.1145/3772063.3841694": [
+    {
+      "title": "Artificial Intelligence in Teaching: From the Experiences of High School Teachers",
+      "authors": [
+        "Emevie R. Pelicano-Abiero",
+        "Maedel Joy V. Escote -"
+      ],
+      "date": "2026-06-26",
+      "url": "https://doi.org/10.65138/ijresm.v9i6.3473",
+      "why": "Compare your focus-group findings with another high-school teacher study that names where AI helps, where verification burdens appear, and why teacher judgment and interaction remain central.",
+      "summary": "The study interviewed eight high school teachers in the Philippines about AI use. Teachers said AI helped generate activities, assessments, materials, and lesson plans, but they faced accuracy, curriculum alignment, technical, ethical, and overreliance concerns requiring verification, revision, and contextualization.",
+      "future": "Consider adding analysis of how teachers verify, revise, and contextualize AI-generated assignments, and whether those steps feel like meaningful agency or extra workload."
+    },
+    {
+      "title": "A multimodal social semiotic rethinking of agency in AI-assisted designs for language learning and assessment: Examples from Duolingo",
+      "authors": [
+        "Sophia Diamantopoulou",
+        "Sigrid Ørevik"
+      ],
+      "date": "2026-01-01",
+      "url": "https://doi.org/10.1590/1983-3652.2026.64269",
+      "why": "Use a different lens for agency: this paper treats AI-assisted educational design as distributing agency among designers, AI, and users, which can sharpen your interface analysis.",
+      "summary": "The article studies Duolingo speaking practice and assessment examples through multimodal social semiotics. It analyzes screenshots as multimodal texts-in-action, arguing the designs show designer agency, AI’s role, and user agency; AI is described as devolved agency acting for human designers.",
+      "future": "Try analyzing EduQuest screens or assignment workflows as multimodal texts-in-action, noting where teacher agency is made visible, constrained, or shifted to the system design."
+    },
+    {
+      "title": "Who Controls the Conversation? User Perspectives on Generative AI (LLM) System Prompts",
+      "authors": [
+        "Anna Neumann",
+        "Yulu Pi",
+        "Jatinder Singh"
+      ],
+      "date": "2026-04-13",
+      "url": "https://doi.org/10.1145/3772318.3791726",
+      "why": "Interrogate a hidden design layer that may shape teacher agency: system prompts can steer outputs and experiences while staying invisible to users.",
+      "summary": "The abstract argues that system prompts strongly influence generative AI behavior, outputs, and user experiences. It says these prompts define guidelines, personality, and guardrails, often take precedence over user inputs, and are generally not public, limiting transparency.",
+      "future": "Consider documenting or varying EduQuest’s system prompts, then studying whether teachers perceive more control when those instructions are visible and editable."
+    }
+  ]
+}

@@ -1,0 +1,517 @@
+{
+  "10.1145/3772063.3841647": {
+    "inputQuality": "abstract",
+    "abstract": "Wildfire risk is a wicked problem shaped by biological, material, and geographical conditions, of course, but in technical and professional communication, we also acknowledge the role of knowledge and language in the way wildfire risk is produced, shared, and acted upon across discourse communities as well as localized communities. This paper articulates wildfire risk as complicated by at least three knowledge spaces (research communities, applied sites, and regions and communities) that too often remain disconnected from one another. We report exploratory results from two studies that trace these disconnections empirically. The first applies activity theory to interviews with homeowners, firefighters, and land managers in Colorado wildland-urban interface communities, revealing that each stakeholder group constructs markedly different understandings of defensible space, a shared wildfire mitigation practice. The second uses bibliometric network analysis to compare the Web of Science and the National Technical Reports Library, showing that academic and applied wildfire research remain only thinly connected, bridged by a small set of overlapping authors whose collaborations skew heavily toward academia. This article demonstrates how network mapping methodologies illustrate the epistemic boundaries that constrain wildfire risk communication and reframe wildfires resilience itself as a communication problem requiring sustained, participatory design intervention, particularly in the eastern United States, where wildfire risk is rising but communication infrastructure remains under-resourced and under-developed.",
+    "keywords": [
+      "wildfire risk",
+      "wildland-urban interface",
+      "defensible space",
+      "activity theory",
+      "research-practice gap"
+    ]
+  },
+  "10.1145/3772063.3841648": {
+    "inputQuality": "abstract",
+    "abstract": "Communicating weather information that includes probabilities of certain impacts requires nuance: too much information can overwhelm audiences, and not enough sacrifices context. This problem, like many others related to risk, cannot be solved by one group of people, and requires the expertise and collaboration of multiple disciplines, communities, and partners. We discuss how our team of interdisciplinary researchers from technical communication, meteorology, science communication, and rhetoric sought institutional and public partnerships to improve how we communicate risk information about extreme weather. We provide an overview of current risk definitions and discuss the value of supplementing these viewpoints with an interdisciplinary model of collaboration that approaches risk communication from a broader perspective. Our project is grounded in a particular intervention in the way weather communication is shared: incorporating community risk thresholds (CRTs) into forecast visualizations. We discuss how our interdisciplinary framework and model of collaboration informed the tools we produced for our partners, including an overview of a step-by-step guide called the rhetorical CRIB (Collect, Review, Identify, Build) sheet. Ultimately, we argue that interdisciplinary collaboration enables taking a step beyond where traditional models and definitions stop, focusing on community-grounded communication strategies, and designing improved risk communication.",
+    "keywords": [
+      "extreme weather events",
+      "forecast visualization",
+      "interdisciplinary collaboration",
+      "meteorology"
+    ]
+  },
+  "10.1145/3772063.3841649": {
+    "inputQuality": "abstract",
+    "abstract": "This study investigates how color functions as a rhetorical tool in the digital annual reports of 12 companies across the finance, technology, and healthcare industries. Using concepts from design rhetoric, multimodal theory, and color psychology, this research examines how companies use colors as a rhetorical tool and how colors contribute to the corporate ethos across different report sections by hex values, extracted through Adobe Color and contextual interpretation, guided by theories of color psychology, visual rhetoric, and multimodal semiotics. Findings show that technology companies use bright colors and healthcare companies use more warm colors. Overall, blue and gray have been the dominant colors across all companies. Green is mostly used where companies address suitability and environmental concerns. The results show that color operates as a visual argument in digital reporting, shaping perception and reinforcing corporate identity through design.",
+    "keywords": [
+      "corporate communication",
+      "ESG reports",
+      "color psychology",
+      "visual rhetoric",
+      "multimodal semiotics"
+    ]
+  },
+  "10.1145/3772063.3841650": {
+    "inputQuality": "abstract",
+    "abstract": "This study develops an actor-object rhetorical ecology, combining Actor-Network Theory (ANT) and Object-Oriented Ontology (OOO), to analyze the gamified elements of Duolingo. Duolingo is a language-learning platform used by hundreds of millions of learners globally. Based on Edbauer Rice's idea of rhetorical ecologies, the framework shows how four platform features: the streak counter, the Duo and Lily mascots, push notifications, and the monetization layer, function as persuasive actants that drive users into behavioral patterns, translating motivation into obligation and distributing rhetorical power across human and nonhuman entities. This analysis also addresses Duolingo's 2025 AI-first strategy, which complicates questions of authorship and responsibility. The framework uses ANT to trace how these components, including AI-driven elements, maintain engagement rhythms, and OOO to uncover concealed features, including loss-aversion mechanics and algorithmic personalization, that enhance the platform's persuasive efficacy by remaining invisible. The paper concludes with four considerations for TPC educators, UX designers, and platform communication professionals.",
+    "keywords": [
+      "Duolingo",
+      "gamification",
+      "user engagement",
+      "actor-network theory",
+      "object-oriented ontology"
+    ]
+  },
+  "10.1145/3772063.3841651": {
+    "inputQuality": "abstract",
+    "abstract": "Community-engaged learning has long been a feature of technical and professional communication (TPC) pedagogy, while environmental communication has emerged as an increasingly important area of TPC scholarship. However, relatively little research examines how community-engaged projects focused on local environmental issues shape students’ learning and professional development. This article reports on an exploratory study of fourteen undergraduate students enrolled in a public and professional writing course who partnered with a local conservation and reclamation district to create public-facing environmental communication materials. Drawing on surveys, observations, student reflections, project documents, and field notes, the study traces students’ experiences across three stages of the semester. Findings indicate that students developed a deeper understanding of environmental systems as lived and infrastructural realities, viewed design as an ethical and knowledge-producing practice, and expanded their understanding of technical communication as a civic and professional endeavor. The article concludes with implications for environmentally focused, community-engaged TPC pedagogy.",
+    "keywords": [
+      "community-engaged learning",
+      "environmental communication",
+      "technical communication pedagogy",
+      "citizen participation",
+      "professional development"
+    ]
+  },
+  "10.1145/3772063.3841652": {
+    "inputQuality": "abstract",
+    "abstract": "Project management is conventionally understood as neutral organizational methods composed of tools and standardized processes. This framing obscures the relational and interpretive work required to sustain collaboration and achieve successful outcomes. Rather than functioning solely as a set of tools, project management operates as a rhetorical and relational practice that structures how meaning is made, how responsibilities are distributed, and how collaboration unfolds over time.",
+    "keywords": [
+      "care ethics",
+      "project management",
+      "relational practice",
+      "rhetoric",
+      "meaning-making"
+    ]
+  },
+  "10.1145/3772063.3841653": {
+    "inputQuality": "abstract",
+    "abstract": "Domestic violence safety technologies increasingly shape how survivors seek information, assess danger, and make safety-related decisions. Although these tools can provide discreet support, they also operate within digital environments shaped by browser histories, metadata, device monitoring, account access, personalization, and data persistence. This article analyzes myPlan, a digital safety-planning platform, as a safety-critical communication artifact situated within coercive control and infrastructural surveillance. Drawing on ecological rhetorical analysis and UX critique, I examine how myPlan's safety-interface mechanisms and its visible, communicative safety features organize relationships among care, visibility, agency, and responsibility. I argue that myPlan demonstrates thoughtful survivor-centered design while revealing a broader problem for crisis communication technologies: digital care often depends on practices that can increase survivor risk, including disclosure, categorization, personalization, and data persistence. This article contributes to technical and professional communication by reframing domestic violence safety technologies as safety-critical infrastructures and by identifying anti-surveillance design principles for crisis contexts.",
+    "keywords": [
+      "domestic violence",
+      "safety technology",
+      "crisis communication",
+      "safety planning",
+      "coercive control"
+    ]
+  },
+  "10.1145/3772063.3841654": {
+    "inputQuality": "abstract",
+    "abstract": "This conceptual paper proposes a theoretical framework for future studies on inclusive visual representation of the human body in Technical Communication. It establishes that despite the field's social justice turn, disciplinary research on this subject is rare and offers limited discussion of non-normativity. The paper addresses this gap by centering on body diversity, encompassing race and ethnicity, sex and gender, (dis)ability, physical and health conditions, the use of assistive technologies, body size, and the importance of intersectional identities. In doing so, the paper revisits and expands on Kostelnick's functional categories for human forms in technical communication [1] and draws on sociology, media, and disability studies frameworks to illustrate the issue of body normativity and stigma, and how inclusive representation may combat them in order to normalize diversity. Finally, the paper discusses four formal considerations to guide practitioners in creating meaningful inclusive representations of human bodies, namely context, intersectionality, globalization and localization, and generalizability and functionality.",
+    "keywords": [
+      "body diversity",
+      "stigma",
+      "intersectionality",
+      "disability",
+      "race and ethnicity"
+    ]
+  },
+  "10.1145/3772063.3841655": {
+    "inputQuality": "abstract",
+    "abstract": "Human trafficking awareness signage in U.S. airports is designed to promote recognition and reporting, yet these artifacts often presume users who can safely perceive, interpret, and act within highly surveilled transportation environments. Drawing on site-based rhetorical and visual analysis of signage from four U.S. airports, this paper examines how anti-trafficking communication constructs users, defines risk, and assigns responsibility for action. We center rhetorical positioning as the primary analytic focus, with visual hierarchy and linguistic accessibility treated as design mechanisms through which positioning occurs. We argue that these signs often privilege recognition over response, positioning travelers as bystander-observers, potential victims, and responsible agents while offering uneven support for safe and meaningful action. We introduce the concept of surveillant crisis design to describe a communicative logic in which users are embedded within systems of observation and reporting while the embodied conditions necessary for action remain underdeveloped. This analysis contributes to technical communication scholarship on crisis communication, embodiment, surveillance, and social justice by showing how public-facing safety messages can reproduce institutional logics even as they claim to intervene in crisis.",
+    "keywords": [
+      "airports",
+      "crisis communication",
+      "surveillance",
+      "visual hierarchy",
+      "language access"
+    ]
+  },
+  "10.1145/3772063.3841656": {
+    "inputQuality": "abstract",
+    "abstract": "This study argues that by inverting the audience's reality, social media provides a platform for tactical risk communication that expands public access to expert health information beyond institutional contexts by advancing the translation of health risks into intelligible and actionable knowledge. Drawing on Gabin's (1987) [1] structural theory of humor, we model a framework for studying humor in social media health content. We further employ multimodal discourse analysis as a qualitative method to analyze a purposively sampled corpus of Instagram videos created by self-identified medical professionals that address health risks, prevention, and misinformation through performative and skit-based formats. Findings reveal that by constructing their ethos and attending to the interaction of multimodal semiotic modes, health practitioners leverage the affordances of social media platforms and use inversion as humor to promote equitable access to health literacy. By modeling everyday risk scenarios, these professionals lower audience resistance through humor to counter misinformation and improve access to expert knowledge outside an institutional context.",
+    "keywords": [
+      "humor",
+      "health risk communication",
+      "Instagram video",
+      "medical professionals",
+      "health misinformation"
+    ]
+  },
+  "10.1145/3772063.3841657": {
+    "inputQuality": "abstract",
+    "abstract": "As generative AI becomes increasingly embedded in professional communication, technical and professional communication (TPC) instructors need pedagogical approaches that move beyond AI tool use toward developing students' professional judgment. This article introduces a Four-Domain Pedagogical Framework for AI literacy in TPC that integrates comparative AI evaluation, genre-based rhetorical prompting, cross-cultural communication, and ethical–technological reasoning. Implemented through three sequenced learning activities in an undergraduate engineering communication course, the framework was examined using qualitative content analysis of student artifacts. The findings suggest that students demonstrated evaluative, rhetorical, cross-cultural, and ethical reasoning in AI-mediated communication. The study contributes a coherent pedagogical framework for conceptualizing AI literacy as situated professional communication competence rather than tool proficiency alone.",
+    "keywords": [
+      "AI literacy",
+      "technical and professional communication",
+      "generative AI",
+      "pedagogical framework",
+      "AI evaluation"
+    ]
+  },
+  "10.1145/3772063.3841658": {
+    "inputQuality": "abstract",
+    "abstract": "Scholars now recognize that writing transfer is not a simple matter of applying fixed skills, experience, and knowledge in new contexts. We argue that negotiation emphasizes the active, adaptive nature of transfer for technical communication. Negotiation illuminates power dynamics, foregrounds active agency and legitimacy, captures the multiplicity of parties involved, emphasizes temporality and iteration, and reframes failure as productive. In this article, we describe the metaphorical value of negotiation, share preliminary results from a review of technical communication literature, and outline future empirical work that will deepen our understanding of transfer in technical communication.",
+    "keywords": [
+      "writing transfer",
+      "negotiation",
+      "technical communication",
+      "professional communication",
+      "power relations"
+    ]
+  },
+  "10.1145/3772063.3841659": {
+    "inputQuality": "abstract",
+    "abstract": "This paper examines how blind and low-vision (BLV) producers collectively negotiate accessibility within the domain of digital audio production. Drawing on a rhetorical analysis of discussions within the GitHub Issues forum for OSARA, an accessibility extension that enables screen reader interaction with the Reaper digital audio workstation, I examine how contributors interpret accessibility barriers, evaluate proposed solutions, and negotiate what accessibility should mean within a shared audio production environment. The analysis identifies three communicative practices through which this work occurs: navigating multiple convention systems, reasoning through values and production contexts, and sustaining collective sensemaking around complex issues. Prior work on BLV audio production has suggested that practitioner communities play a central role in negotiating accessibility. The present study extends this insight by illustrating the communicative practices through which accessibility is collectively negotiated. More broadly, the study contributes to Technical and Professional Communication scholarship by demonstrating how accessibility within specialized domains emerges through ongoing communication aimed at coordinating complex sociotechnical systems.",
+    "keywords": [
+      "blind and visually impaired users",
+      "accessibility",
+      "digital audio production",
+      "reaper",
+      "screen readers"
+    ]
+  },
+  "10.1145/3772063.3841660": {
+    "inputQuality": "abstract",
+    "abstract": "In late 2025 and early 2026, the Twin Cities (Minneapolis and St. Paul, Minnesota) was the target of Operation Metro Surge, the largest immigration operation in US history when over 3,000 Immigration and Custom Enforcement (ICE) agents were deployed to the area. This operation led to violent detainments, non-fatal shootings, and the murder of two US citizens. In response, organizers and citizens of the Twin Cities responded quickly and effectively to keep their neighbors safe. Some of these responses qualify as tactical technical communication (TTC), particularly tactical instructions for reporting ICE activity and using/making whistles, which we frame as community based rapid response. One key difference in these acts of TTC are the lack of personal narratives that often characterize TTC. Instead, these tactical instructions use poaching/bricolage and zines to fight back against federal overreach while maintaining the safety of community activists and responding quickly. We conclude by discussing these contributions to TTC as well as pedagogical applications and takeaways for future community rapid response to ICE.",
+    "keywords": [
+      "Immigration and Customs Enforcement",
+      "ICE raids",
+      "tactical instruction",
+      "zines",
+      "bricolage"
+    ]
+  },
+  "10.1145/3772063.3841661": {
+    "inputQuality": "abstract",
+    "abstract": "This paper examines kebersamaan (togetherness) as a foundational yet often overextended social infrastructure in health design communication for local communities. Drawing on design ethnographic fieldwork with Indigenous Dayak villagers in East Kalimantan, Indonesia, it explores how health communication is shaped not only through messages and media but also through relationships, participation, and everyday forms of coordination. The analysis focuses on three communicative situations: malaria fogging, Posyandu maternal and child health services, and visual aids in a local health clinic. Findings show that kebersamaan enables trust, participation, and care, while also compensating for systemic design gaps and representational mismatches. The paper contributes a relational perspective on health communication and offers implications for community-sovereign and culturally accountable health design practice.",
+    "keywords": [
+      "togetherness",
+      "health communication",
+      "local communities",
+      "East Kalimantan",
+      "Posyandu"
+    ]
+  },
+  "10.1145/3772063.3841663": {
+    "inputQuality": "abstract",
+    "abstract": "Our research team reviewed 1022 articles from TPC journals over a 10-year period (2016-2025). We wanted to gain insights into what types of research the field was doing based on the types of questions being asked. After following previous coding strategies for metasynthesis research, we found that published research could be broken down into 34% (n = 345) empirical; 21% (n = 217) pedagogical or programmatic; and 45% (n = 460) other, which were classified as textual research that primarily examining small textual data sets. However, less than half of this textual research had a clear, explicit research question or thesis, which leads to the implication for TPC scholars to write clear and direct research questions. Future calls for research include more details on the type of data sets analyzed and insights into how the questions work to build knowledge in the field.",
+    "keywords": [
+      "research questions",
+      "technical and professional communication",
+      "meta-synthesis",
+      "textual research",
+      "empirical research"
+    ]
+  },
+  "10.1145/3772063.3841664": {
+    "inputQuality": "abstract",
+    "abstract": "Social media platforms often operate on extractive security logics that prioritize frictionless data sharing, leaving users disempowered and prone to oversharing sensitive information, without fully recognizing the associated privacy implications. We present WAIT-A-SEC (Warnings About Information Transfer And Sharing: Encouraging Caution), hereafter referred to as WAITASEC, an interactive proof-of-concept prototype that delivers real-time privacy alerts while users compose posts to minimize instances of oversharing. Leveraging a synthetic dataset of 90 annotated examples of realistic user-generated content, our evaluations compare three separate models 1) a rule-based regular expressions (regex) and named entity recognition (NER) through spaCy, 2) a large language model (LLM) and 3) a hybrid model that combines the previous two models as well as incorporates a knowledge graph (KG) and retrieval augmented generation (RAG) to provide context. In this hybrid approach, regex and NER yield candidate classifications, which are then validated and expanded by the LLM, utilizing RAG to retrieve relevant context from the KG before sending feedback back to the user. This classifier achieves optimal performance (Macro-F1 = 0.897; Micro-F1 = 0.834), significantly reducing critical false negatives. Grounded in Technical and Professional Communication (TPC) and active learning principles, we advocate for a warning-first design that introduces intentional pedagogical friction. This tactical approach promotes user reflection and fosters enduring privacy literacy, restoring user agency rather than relying on passive, automated redaction. This paper concludes with deployment considerations and next steps for user studies.",
+    "keywords": [
+      "sensitive information detection",
+      "named entity recognition",
+      "large language models",
+      "retrieval-augmented generation",
+      "knowledge graphs"
+    ]
+  },
+  "10.1145/3772063.3841665": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report shares the scaffolded design of the GIVE program, which moves undergraduate and graduate students through sequenced community-engaged technical communication courses and internship opportunities toward post-graduate pathways. Utilizing dynamic mentoring tactics, the GIVE program supports students to slowly build up their skills and independence as they move from structured classroom assignments to self-directed project leadership, all done in partnership with local nonprofits to meet real-world communication needs. Co-authored by GIVE faculty and current/former GIVE students, this report addresses the evolution, methods, and impact of GIVE's approach from both faculty and student perspectives, including examples of student pathways through GIVE and dynamic tactics for developing experiential learning program infrastructure to meet diverse student, community, and programmatic needs.",
+    "keywords": [
+      "community-engaged learning",
+      "technical communication education",
+      "internships",
+      "undergraduate and graduate students",
+      "nonprofit partnerships"
+    ]
+  },
+  "10.1145/3772063.3841666": {
+    "inputQuality": "abstract",
+    "abstract": "Within the technical and professional communication classroom, students need opportunities to engage in complex situations to explore ethical decision-making, genre conventions, and workplace dynamics. Within the practice of user experience (UX), students can gain these experiences with community-engaged projects and experiences. However, students also need experiences that can precede and scaffold working with community partners. We argue that case studies, which have a long history in the TPC classroom, can be helpful ways to explore ethical issues and design concerns. In this experience report, we share and reflect on two case studies that can be used to help students explore ethical and methodological issues in design.",
+    "keywords": [
+      "case studies",
+      "ethical decision-making",
+      "responsible design",
+      "community partnerships",
+      "design methodology"
+    ]
+  },
+  "10.1145/3772063.3841667": {
+    "inputQuality": "abstract",
+    "abstract": "Cohort-based professional learning programs are common in both higher education and the broader nonprofit sector. These programs are complex communicative contexts: heterogeneous yet capable of developing a shared identity, goal-oriented yet focused on goals that are often of secondary concern to their members, and highly scripted by their designers yet also open to the innovation and agency of their members. Drawing on the author's experiences as both a researcher and designer of cohort-based professional learning programs, this experience report describes cohort programs as a communicative context and examines the texts and textual practices that have been important in one program, a cohort-based fellowship for university faculty and community partners.",
+    "keywords": [
+      "communication design",
+      "textual practices",
+      "shared identity",
+      "faculty fellowships"
+    ]
+  },
+  "10.1145/3772063.3841668": {
+    "inputQuality": "abstract",
+    "abstract": "This study examines dark mode as a contemporary interface design trend through the lens of critical interface analysis. While dark mode has been widely adopted across software and platforms and is often promoted for its usability benefits, existing research presents mixed findings regarding its effectiveness. To better understand user preferences, we conducted a cross-sectional survey of 71 design-oriented college students, collecting both quantitative and qualitative data on their physical and digital workspace preferences. Results indicate a general preference for dark digital interfaces alongside predominantly light physical work environments, with many users emphasizing the importance of context, task type, and personal comfort in shaping their choices. Qualitative responses further highlight the role of emotional, aesthetic, and workflow-related factors in interface use. These findings challenge the notion of dark mode as a universal design default and underscore the importance of flexibility and user agency in interface design. We argue that interface choices should be understood as contextual and rhetorical, reinforcing the need for adaptable systems that support diverse user needs and environments.",
+    "keywords": [
+      "dark mode",
+      "user preferences",
+      "interface design",
+      "user agency",
+      "context-sensitive design"
+    ]
+  },
+  "10.1145/3772063.3841669": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report describes the formation of Research in Editing and Publishing (REAP), a new academic organization for scholars, teachers, and practitioners of editing and publishing (E&P). Because E&P programs are scattered across many disciplines, opportunities to share research and develop a shared disciplinary community have been limited. This report presents the formation of REAP as a challenge in communication design, tracing its origins from a small research group to an expanding organization. The authors frame the organization of REAP by drawing from principles of infrastructure and looking at the example of the Corpus and Repository of Writing (Crow), and they explain the process of choosing a name, designing a logo, and building a website as an exercise in building sustainable, visible infrastructure. The article concludes with takeaways for other scholars who may be facing similar organizational design challenges.",
+    "keywords": [
+      "scholarly community building",
+      "organizational design",
+      "infrastructure",
+      "communication design",
+      "logo design"
+    ]
+  },
+  "10.1145/3772063.3841671": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report describes a process for mining existing institutional records to identify Artificial Intelligence (AI) expertise across the disciplines. This process transforms scattered data into usable information to support institutional decision making and interdisciplinary collaboration. Preliminary results show a rapid increase in research on AI in recent years, combined with a significant spread of research activity across the disciplines. The study also demonstrates the large number of faculty who are contributing to AI expertise. The report closes with a discussion of the process of creating a sustainable data dashboard to support faculty and administrators.",
+    "keywords": [
+      "data mining",
+      "data visualization",
+      "dashboards",
+      "faculty research",
+      "interdisciplinary collaboration"
+    ]
+  },
+  "10.1145/3772063.3841672": {
+    "inputQuality": "title-only",
+    "abstract": null,
+    "keywords": [
+      "design sprint",
+      "curriculum co-design",
+      "higher education curriculum development",
+      "design thinking education"
+    ]
+  },
+  "10.1145/3772063.3841673": {
+    "inputQuality": "abstract",
+    "abstract": "With the shift to electronic health records (EHR's), patients have gained increasing real-time access to their medical charts. This poses challenges for new providers, including adapting to broader audiences for their charting and attending to newly embedded AI inputs and alerts. However, health care curriculum has been slow to incorporate these new technologies into student training, especially training for interprofessional communication. This experience report will share findings from three focus groups with health science faculty. The focus group conversations investigated instructor perspectives on how emerging technologies—including patient documentation— are impacting clinical practice and how these technologies might best be integrated into curriculum. Next, I discuss how these findings have informed curriculum design in interprofessional communication, including how I revised a traditional telephone group activity to attend to multiple modes of communication. I end with recommendations for technical communication researchers to collaborate on charting pedagogies in the health sciences.",
+    "keywords": [
+      "electronic health records",
+      "patient access to medical records",
+      "interprofessional communication",
+      "health sciences curriculum",
+      "curriculum development"
+    ]
+  },
+  "10.1145/3772063.3841674": {
+    "inputQuality": "abstract",
+    "abstract": "In this experience report, I share a case study of late work policies that demonstrates the need for technical communication interventions for course policies. While late work policies impact learning experiences, these policies may be developed without fully attending to student needs or without interrogating how these policies intersect with systems of oppression. In this report, I share my experience and development of a “just-enough” late work policy, which provides flexibility for students to submit work past the deadline without penalty while still maintaining some boundaries. My approaches were developed within my specific and context and informed by the needs of the students in my courses. I then examine how we can apply Walton, Moore, and Jones's 4Rs (recognize, reveal, reject, and replace) to course policies and consider how we might communicate policies to students to create more inclusive and socially just classrooms. Future work should examine these policies more robustly to use technical communication tools to intervene and support student success.",
+    "keywords": [
+      "course policies",
+      "social justice",
+      "inclusive classrooms",
+      "4Rs framework",
+      "policy communication"
+    ]
+  },
+  "10.1145/3772063.3841675": {
+    "inputQuality": "title-only",
+    "abstract": null,
+    "keywords": [
+      "graduate education",
+      "communication design",
+      "student perceptions"
+    ]
+  },
+  "10.1145/3772063.3841676": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report offers insights on applying equilibriUX, or user-experience methods that aim to balance diverse user and designer perspectives, to a technical and professional communication (TPC) graduate teaching assistant (GTA) training course. The course applied equilibriUX to position GTAs as collaborative co-designers of the course and a revised TPC curriculum. This report details how equilibriUX might be integrated into GTA training and reflects on equilibriUX's implications in training and curriculum design through analysis of GTA reflections and course deliverables. Preliminary findings suggest that equilibriUX can help TPC instructors and administrators to expand curricular possibilities by 1) localizing TPC curriculum, 2) challenging dominant TPC norms, and 3) amplifying diverse user and designer positionalities in ways aligned with the field's broader social justice goals.",
+    "keywords": [
+      "user experience design",
+      "technical and professional communication",
+      "curriculum development",
+      "co-design",
+      "social justice"
+    ]
+  },
+  "10.1145/3772063.3841677": {
+    "inputQuality": "abstract",
+    "abstract": "In this industry perspectives paper, four practitioners in a civic tech non-profit describe how they combine trauma-informed and multilingual research in their work. Code for America partners with government agencies to improve how communities access benefits such as SNAP, WIC, TANF, Medicaid, and more. The authors recommend establishing cross-disciplinary collaborations, developing and sharing transcreation resources, practicing trauma-informed research in online research environments, and leveraging creative recruitment strategies to engage multilingual participants.",
+    "keywords": [
+      "trauma-informed research",
+      "multilingual research",
+      "civic technology",
+      "transcreation",
+      "participant recruitment"
+    ]
+  },
+  "10.1145/3772063.3841678": {
+    "inputQuality": "abstract",
+    "abstract": "Résumé writing pedagogy is increasingly challenged by the rapid evolution of hiring technologies and generative artificial intelligence, which disrupt traditional assumptions about the résumé as a stable, standardized genre. Rather than emphasizing formatting conventions, our experience report argues for teaching résumés as dynamic acts of communication design. Drawing on rhetorical genre theory and technical rhetorics, we present three adaptable teaching suggestions for teaching the résumé genre. Our suggestions aim to shift résumé instruction from mastering typified forms to understanding how résumés function as rhetorical artifacts that are implicated in rhetorical, social, and technological contexts.",
+    "keywords": [
+      "resume writing",
+      "communication design",
+      "rhetorical genre theory",
+      "generative AI"
+    ]
+  },
+  "10.1145/3772063.3841679": {
+    "inputQuality": "abstract",
+    "abstract": "Team Communication Platforms (TCPs), increasingly popular in workplaces, create unique digital spaces for academic research, socialization, and collaboration. TCPs can make learning and mentoring more visible for early-career researchers through community building. Further, TCPs such as Slack, Basecamp, or Discord support collaboration across timezones and move critical activities like asking and answering questions into public forums, increasing not only efficiency but transparency. We bring these workplace tools and their benefits to scholarship on research groups, particularly for collaboration and graduate mentorship.",
+    "keywords": [
+      "early-career researchers",
+      "research collaboration",
+      "professionalization",
+      "graduate mentorship",
+      "community building"
+    ]
+  },
+  "10.1145/3772063.3841680": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report examines how style guide pedagogy can be designed as an entry point into content strategy, global communication, rhetorical awareness, and cross-disciplinary learning. Focusing on two course implementations—an upper-division content strategy course in a technical communication program and an asynchronous engineering communication course—the paper analyzes the design, pedagogical reasoning, and adaptation of style guide assignments across distinct disciplinary contexts. The assignments positioned style guides as systems that govern terminology, tone, clarity, visual design, and localization across global audiences and workflows. The report highlights how instructional decisions, course structure, and disciplinary expectations shape style guide pedagogy. It offers practical insights into developing scalable, practice-based assignments that bridge theory and application, and demonstrates how such approaches can support workplace preparation for globally distributed and interdisciplinary communication environments.",
+    "keywords": [
+      "style guides",
+      "content strategy",
+      "technical communication education",
+      "engineering communication",
+      "cross-disciplinary learning"
+    ]
+  },
+  "10.1145/3772063.3841682": {
+    "inputQuality": "abstract",
+    "abstract": "Given the interdisciplinarity and emergent nature of technical and professional communication (TPC), the field's professional organizations reflect and often drive its engagement and responses to sociopolitical, technological, and institutional change. Especially for organizations like the Society for Technical Communication (STC) and the Association for Computing Machinery's Special Interest Group on Design of Communication (ACM SIGDOC) less fully tethered to the classroom or academic institutions, the need to sustain engagement and develop dual, overlapping audiences of industry and the academy presents challenges and opportunities that meaningfully reflect the field's inherent tensions and demand unique forms of leadership and strategic planning. In this extended abstract of a keynote presentation, five authors who served in leadership positions in SIGDOC (including three past chairs) in its modern era share the history of SIGDOC and the crucial pivot to rename and reposition the organization. The authors share some of the challenges that threatened the organization's existence and the strategies and tactics used to respond to them, and look to the future to consider how it can continue to serve the field and its members.",
+    "keywords": [
+      "professional associations",
+      "technical and professional communication",
+      "organizational resilience",
+      "organizational identity",
+      "organizational leadership"
+    ]
+  },
+  "10.1145/3772063.3841683": {
+    "inputQuality": "abstract",
+    "abstract": "This research explores how safety information organizes social and professional activity through a comparative rhetorical analysis of risk communication in LRAD manuals from official and grassroots sources, defined as police departments and LRAD manufacturers like Genasys or civilian non-specialists. This work adds to an ongoing conversation about ethics in technical communication, the marketing of defense technology, and the documentation of risk management strategies. Results point to a need for embodied experiences in safety communication and new methods for knowledge-production in military, government, and private manufacturing circles, but also identify the adaptations already taking place as an opportunity for improved information development.",
+    "keywords": [
+      "safety communication",
+      "risk communication",
+      "technical documentation",
+      "user manual",
+      "risk management"
+    ]
+  },
+  "10.1145/3772063.3841684": {
+    "inputQuality": "abstract",
+    "abstract": "This extended abstract summarizes a research poster that presents a map of the sociotechnical network of scientific computing, in particular for the exascale supercomputer Aurora located at Argonne Leadership Computing Facility (ALCF). Mapping the sociotechnical network of Aurora makes visible for audiences outside of supercomputing, including federal funders and taxpayers, how central discursive infrastructures, such as software and its documentation, are to the advancement of exascale scientific computing. This centrality may be a surprise given the prevalence and beauty of media photos of the material cyberinfrastructures of supercomputing, such as warehouse-sized machine hardware. It also foregrounds the value of investment in software development and documentation, in particular given the case of the code porting tool Kokkos, as essential infrastructures for scientific computing at the exascale.",
+    "keywords": [
+      "exascale computing",
+      "sociotechnical networks",
+      "software documentation",
+      "software infrastructure",
+      "Kokkos"
+    ]
+  },
+  "10.1145/3772063.3841685": {
+    "inputQuality": "abstract",
+    "abstract": "As workplaces have become increasingly dependent on hybrid collaboration and digital communication tools like Microsoft Teams, this study explores the impact of Teams digital status signals (e.g. Available, Do not disturb, Out of office) on academic workplace communication. Using a survey, this study explored how members of Michigan State University perceive and interact with digital status signals on Teams. This research provides designers and researchers with evidence-based insights into how users interpret availability cues.",
+    "keywords": [
+      "Microsoft Teams",
+      "workplace communication",
+      "hybrid collaboration",
+      "user perception"
+    ]
+  },
+  "10.1145/3772063.3841686": {
+    "inputQuality": "abstract",
+    "abstract": "This research utilizes critical technocultural discourse analysis (CTDA) [4] to analyze institutional admissions webpages of four U.S. universities. Drawing on an intersectional feminist design framework [6], I examine the biographical and citizenship information sections of admission webpages and how their language, structure, categorization, and interface features shape how prospective students identify themselves.",
+    "keywords": [
+      "international students",
+      "sense of belonging",
+      "categorization",
+      "prospective students"
+    ]
+  },
+  "10.1145/3772063.3841687": {
+    "inputQuality": "title-only",
+    "abstract": null,
+    "keywords": [
+      "design thinking",
+      "community-based research",
+      "user experience research",
+      "technical communication",
+      "community participation"
+    ]
+  },
+  "10.1145/3772063.3841688": {
+    "inputQuality": "abstract",
+    "abstract": "Using content analysis and a dataset of digital humanities maps, this project investigates map projections and their associated no-code digital tools and JavaScript libraries. It identifies the prevalence of the Mercator projection and mapping strategies that are currently being used in digital humanities projects that could be useful for technical and professional communication.",
+    "keywords": [
+      "map projections",
+      "Mercator projection",
+      "technical communication",
+      "professional communication"
+    ]
+  },
+  "10.1145/3772063.3841689": {
+    "inputQuality": "abstract",
+    "abstract": "Digital learning environments challenge student attention, as notifications and low engagement cause students to drift from tasks, often without awareness. We present a system using real-time gaze tracking and screenshot analysis to detect distraction during digital exams and deliver timely, non-disruptive interventions via an on-screen character (\"screenmate\"). The system generates a continuous focus score by correlating where students look with what is displayed on their screen, and uses this score to trigger nudges when attention lapses are detected. We evaluated the system in a user study with 77 undergraduate students completing a 30-minute exam; results suggest that the gaze-derived focus score broadly tracks with students' subjective attention levels, though consistency varies across participants. Intervention analysis revealed a tension between effectiveness and intrusiveness — strong nudges successfully redirected focus but felt disruptive, while subtler cues preserved flow but were easier to ignore — pointing toward future work on richer behavioral signals and more adaptive, user-controlled interventions.",
+    "keywords": [
+      "student distraction",
+      "attention detection",
+      "gaze tracking",
+      "screenshot analysis",
+      "nudging"
+    ]
+  },
+  "10.1145/3772063.3841690": {
+    "inputQuality": "abstract",
+    "abstract": "This paper presents a study of how narrative versus factual AI-generated feedback shapes college students’ comprehension of financial literacy concepts within an interactive “what-if” decision simulation. Twenty participants used one of two versions of the system, with each delivering identical underlying information through a different explanation style. While no significant difference was observed in the quantitative learning gains between the two conditions, a qualitative pattern emerged, in which participants in the factual condition were less likely to characterize financial concepts as “common sense”. This suggests that explanation style shapes learners’ epistemic positioning toward the content, such as being aware of financial complexity. We discuss what these findings suggest for technical communicators and designers working with AI-generated feedback in educational tools.",
+    "keywords": [
+      "AI-generated feedback",
+      "explanation styles",
+      "financial literacy",
+      "educational simulation",
+      "epistemic positioning"
+    ]
+  },
+  "10.1145/3772063.3841691": {
+    "inputQuality": "abstract",
+    "abstract": "Generative Artificial Intelligence (GAI) systems increasingly function as communicative agents, raising questions about how credibility is constructed in them. Drawing on Aristotle's concept of ethos, this study examines how credibility is performed through interface‑level cues in large language model (LLM) chatbots: ChatGPT and Copilot. Using a rhetorical interface analysis, the study identifies recurring design patterns such as disclaimer banners and interaction affordances that signal practical competence, ethical restraint, and goodwill. The findings contribute a rhetorical framework for analyzing AI‑mediated credibility as interface‑enacted ethos and highlight the growing importance of communication design in automated persuasive systems.",
+    "keywords": [
+      "ethos",
+      "generative AI",
+      "AI-mediated communication",
+      "credibility",
+      "large language model chatbots"
+    ]
+  },
+  "10.1145/3772063.3841692": {
+    "inputQuality": "abstract",
+    "abstract": "This extended abstract explores Jmail, an interactive archive of the Epstein files designed to look like a Gmail inbox. Situated within tactical technical communication scholarship, I examine how Jmail's poaching of both its content and interface design works as an accessible and activist-oriented archive. I argue that this combined poaching constitutes tactical (re)design, wherein the (re)design of the archive is a form of tactical resistance against the Trump administration's obfuscation of the Epstein files.",
+    "keywords": [
+      "interface design",
+      "poaching",
+      "activism",
+      "Trump administration",
+      "obfuscation"
+    ]
+  },
+  "10.1145/3772063.3841693": {
+    "inputQuality": "abstract",
+    "abstract": "This research investigates the perceptions of and experiences with science communication of students at a polytechnic university. Using a qualitative, interview-based approach, students were asked to describe their understanding of, experiences with, and questions about science communication. This data provides insight into student experiences with, misconceptions of, and interest in science communication, which can be used to inform the design of curriculum and resources for undergraduate students.",
+    "keywords": [
+      "science communication",
+      "student perceptions",
+      "misconceptions",
+      "student experience",
+      "polytechnics"
+    ]
+  },
+  "10.1145/3772063.3841694": {
+    "inputQuality": "abstract",
+    "abstract": "When AI generates instructional content, questions of teacher voice and professional judgment shift onto interface and workflow design. This paper examines that problem through EduQuest, an LLM-powered framework that generates personalized, curriculum-aligned weekly assignments, designed to keep teachers in the loop. In a formative focus group with ten high school teachers, we find that even within a system designed around teacher input, participants consistently pushed back on full automation, drawing clear lines around the relational dimensions of their work. These findings suggest that augmentation is harder to achieve in practice than in principle.",
+    "keywords": [
+      "teacher agency",
+      "large language models",
+      "teacher voice",
+      "professional judgment",
+      "secondary school teachers"
+    ]
+  },
+  "10.1145/3772063.3841715": {
+    "inputQuality": "abstract",
+    "abstract": "In this research paper, we analyze food sensitivity product pages from three major direct-to-consumer wellness test companies (Everlywell, Viome, TinyHealth), examining information architecture, design, and user interaction. We use content analysis to understand how health information is organized and structured within the interface, especially how interactive elements (help features, tooltips, expandable content), and patterns of language present health information. Preliminary findings reveal interfaces that may simultaneously promise personalized insights while declaring “this is not a diagnostic test,” creating interpretive burdens users must navigate independently. This research aims to contribute to both theoretical conversations about technical communication in healthcare and practical frameworks for preparing UX professionals. By examining how these technologies are designed and used, we can work toward more equitable approaches to healthcare technology design.",
+    "keywords": [
+      "information architecture",
+      "health information design",
+      "user interface design"
+    ]
+  },
+  "10.1145/3772063.3841716": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report presents the Critical Race Trauma-Informed Ethic (CRTIE) as a methodological and design framework for technical communication. Developed through a study of BLAIWOC participants in white-dominant online recovery spaces, CRTIE translates ethical commitments into concrete design practices. I show how CRTIE guided my research design and analysis, and how it can help technical communicators recognize racial trauma, center marginalized voices and build accountability into digital systems. The report offers a practical method for technical communicators working in high-stakes digital environments.",
+    "keywords": [
+      "racial trauma",
+      "design framework",
+      "marginalized voices"
+    ]
+  },
+  "10.1145/3772063.3841717": {
+    "inputQuality": "abstract",
+    "abstract": "This experience report explores transmodality in Generative AI (GenAI)-assisted User Experience (UX) wireframing using the PRINT (People, Religion, Information Networks, and Travel) digital humanities project as a case study. Drawing on transmodality theory, I examine how meaning moves across linguistic, structural, visual, and symbolic modes during website design, and how GenAI participates in these transitions through semiotic modulation. Using a design case study and reflective practice approach, I demonstrate how Figma Make (AI tool) accelerates ideation and visual production while introducing the possibility of semantic drift, where generated outputs shift emphasis away from original design intentions. By analyzing traditional sketch-based wireframing with GenAI-assisted iterations, I identify how design meaning is preserved, amplified, or transformed across stages. This study positions GenAI-assisted wireframing as part of a continuous transmodal process and offers a framework for evaluating AI-mediated design decisions in UX practice.",
+    "keywords": [
+      "transmodality",
+      "generative AI",
+      "semantic drift",
+      "sketch-based design",
+      "web design"
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
-import { paperTitle } from "./accounts.js";
+import { isProceedingsDoi, paperTitle } from "./accounts.js";
 import { FOLLOW_SCRIPT, emailStep } from "./followForm.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
@@ -20,27 +20,51 @@ ${emailStep({ mode: "signin" })}
   return layout({ title: "Sign in · Afterword", body, footer, script: FOLLOW_SCRIPT });
 }
 
-export function renderAccountPage({ email, account, follows, next }) {
+// Where a page made on request stands, for the account page (OPEN_SIGNUP on).
+function requestNote(request, email) {
+  if (!request) return "";
+  if (!request.doi) return `You’re on the list: we’ll write to ${escapeHtml(email)} when we can start from your topics.`;
+  if (request.status === "ready") {
+    return `Your page is ready: <a href="/r/${escapeHtml(request.page_id)}">open it</a>. Anyone with the link can read it, so keep it to yourself.`;
+  }
+  if (request.status === "failed") {
+    return `We couldn’t make your page. Write to <a href="mailto:${CONTACT}">${CONTACT}</a> and we’ll sort it out.`;
+  }
+  return `Your page is being made. We’ll email ${escapeHtml(email)} when it’s ready, usually within a day.`;
+}
+
+// The page request status line and, until a paper is on file, the way in.
+function openSignupBlock(request, email) {
+  const note = requestNote(request, email);
+  const start = request?.doi ? "" : `<p class="next"><a href="/start">Not at SIGDOC? Find your own paper</a></p>\n`;
+  return `${note ? `<p class="next">${note}</p>\n` : ""}${start}`;
+}
+
+// openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
+export function renderAccountPage({ email, account, follows, next, openSignup = false, request = null }) {
   const list = follows.length
     ? `<ul class="papers">
 ${follows
-  .map(
-    (f) =>
-      `<li><h2>${escapeHtml(paperTitle(f.doi))}</h2><p class="meta">${f.is_author ? "You’re an author · " : ""}SIGDOC 2026</p></li>`
+  .map((f) =>
+    isProceedingsDoi(f.doi)
+      ? `<li><h2>${escapeHtml(paperTitle(f.doi))}</h2><p class="meta">${f.is_author ? "You’re an author · " : ""}SIGDOC 2026</p></li>`
+      : `<li><h2>${escapeHtml(f.doi)}</h2><p class="meta">${f.is_author ? "You’re an author · " : ""}Your paper</p></li>`
   )
   .join("\n")}
 </ul>`
     : `<p class="pending">You don’t follow any papers yet. Scan a card or open an author page and tap “Get next week’s”.</p>`;
+  // A paper outside the proceedings (a page made on request) gets no weekly
+  // briefing yet, so only SIGDOC follows promise one.
   const schedule = account?.unsubscribed_at
     ? `Weekly emails are off. Tap “Get next week’s” on any paper to turn them back on.`
-    : follows.length
+    : follows.some((f) => isProceedingsDoi(f.doi))
       ? `Next briefing: ${escapeHtml(next.label)}, 8am Central, to ${escapeHtml(email)}.`
       : "";
   const body = `<h1 class="greeting">Signed in as ${escapeHtml(email)}</h1>
 <h2 class="title">Papers you follow</h2>
 ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
-<form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
+${openSignup ? openSignupBlock(request, email) : ""}<form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });
 }
@@ -58,32 +82,50 @@ export function renderUnsubscribePage({ state, token = "" }) {
   return layout({ title: "Unsubscribe · Afterword", body: bodies[state], footer });
 }
 
-export function renderPrivacyPage() {
+// openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
+// made on request for readers outside SIGDOC.
+export function renderPrivacyPage({ openSignup = false } = {}) {
   const body = `<h1 class="title">Privacy</h1>
 <section class="prose">
 <h2>Who runs Afterword</h2>
 <p>Golden Huang builds and runs Afterword. Write to <a href="mailto:${CONTACT}">${CONTACT}</a> about anything on this page.</p>
 
-<h2>Where the reading lists come from</h2>
-<p>Public ACM proceedings metadata for SIGDOC 2026 (titles, authors and abstracts), via OpenAlex.</p>
-
+<h2>How these lists are made</h2>
+<p>Every page starts from public records: the SIGDOC 2026 proceedings (titles, authors and abstracts) and, for each author, their recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on the SIGDOC paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
+<p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. They never see your email address, the papers you follow or your answer to “What are you working on now?”.</p>
+<p>Before a page is published, a program checks it:</p>
+<ul>
+<li>every quote must appear word for word in the abstract or section it is credited to;</li>
+<li>a page never recommends your own paper;</li>
+<li>an idea can’t repeat something you have already done;</li>
+<li>no field is left empty.</li>
+</ul>
+<p>The model works from abstracts, so a suggestion can miss what a paper really does, or repeat something you did elsewhere. Read the paper before you plan around it. If a pick or an idea is wrong, write to <a href="mailto:${CONTACT}">${CONTACT}</a> with the page address and we will correct it or take it down.</p>
+${
+  openSignup
+    ? `<p>If you ask for a page about your own paper at afterword.fyi/start, the words you type to find it are sent to OpenAlex, which lists the paper and its authors. We build your page the same way, from the author you pick on that paper. It is private: it lives at a link only you get by email, it is not listed or indexed, and opens from it are not counted.</p>
+`
+    : ""
+}
 <h2>What an account stores</h2>
 <p>When you tap “Get next week’s” and type the code we email you, Afterword creates an account. It stores:</p>
 <ul>
 <li>your email address, and that you proved it by typing the code;</li>
 <li>sign-in sessions: a cookie on your device and a matching session record on our side, so you stay signed in;</li>
 <li>the papers you follow, with an “I’m an author” flag on each;</li>
-<li>your answer to “What are you working on now?”, if you give one;</li>
+${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one;</li>
 <li>a random unsubscribe token, so the link in each weekly email works without signing in.</li>
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day.</p>
 
 <h2>Click tracking</h2>
-<p>Links in the weekly emails are tracked per reader, so we can tell whether a briefing was read. Opens are not tracked.</p>
+<p>Links in the weekly emails are tracked per reader, so we can tell whether a briefing was read. Email opens are not tracked.</p>
+<p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
 <h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database and runs sign-in (accounts, sessions and codes).</li>
+<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. It receives no reader data.</li>
 <li><strong>Resend</strong> sends sign-in codes and weekly emails, and handles click tracking.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>

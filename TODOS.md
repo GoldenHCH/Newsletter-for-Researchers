@@ -151,3 +151,113 @@
 **Effort:** S (human ~3h / CC ~30min)
 **Priority:** P2
 **Depends on:** Reader accounts live
+
+## Author pages and idea-first (2026-10-21)
+
+### Log clicks on picks and ideas
+
+**What:** Log each click from an author page to a recommended paper (slug, position, idea or pick id, time) through a redirect route like `/c/`. Store no IP or user agent.
+
+**Why:** Card scans are logged, but nothing shows whether the "Why read it" reasons or the ideas make anyone open a paper. That is the core signal for the idea-first bet.
+
+**Context:** Measurement gap named in the design doc section "Author pages only, then idea-first pages from publication history". Built 2026-10-21: links go through `/o/<slug>/<kind>/<n>` (`api/open.js`, rewrite in `vercel.json`), the `clicks` table is live on the Neon `production` branch (`db/migrations/003_clicks.sql`), and the privacy page has a "Click tracking" line. Not deployed yet, so tick this off once it ships and one real open shows up in `clicks`. Counts are opens, not people; `robots.txt` (written by `npm run build`) has `Disallow: /o/`, so crawlers that honor it don't inflate them.
+
+**Effort:** S
+**Priority:** P1 (built, awaiting deploy)
+**Depends on:** The idea or pick pages being live
+
+### "Already doing this / Not useful" on each idea
+
+**What:** Two small buttons under each idea that record which ideas missed, for example because the author has already done it or it doesn't fit.
+
+**Why:** Ideas come from abstracts only, so some will be naive or already done. The misses tell us how good the ideas are and what to filter out.
+
+**Context:** Raised in the 2026-10-21 wedge discussion. Reuses the feedback receipt design (eng re-review R8) if built.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** Idea-first pages
+
+### "Also at SIGDOC" people matching
+
+**What:** One plain line on each author page naming SIGDOC authors whose papers connect to theirs, with a reason, using only the 48 abstracts already held.
+
+**Why:** It's the version of the wedge that only works at the event: conference apps list attendees but don't match on research content.
+
+**Context:** Option recorded in the 2026-10-21 wedge discussion, not decided. Too late for Oct 23 unless it fits as a single line.
+
+**Effort:** S to M
+**Priority:** P3
+**Depends on:** A decision to test it
+
+### Use ACM CCS concepts as tags
+
+**What:** Check whether ACM exposes the Computing Classification System concepts of SIGDOC papers in a machine-readable form, within its terms of use. If it does, add them to author profiles next to OpenAlex topics.
+
+**Why:** CCS concepts are chosen by the authors themselves, so they may mark a niche better than OpenAlex's machine-assigned topics.
+
+**Context:** Raised 2026-10-21. Not checked yet. Don't scrape ACM pages without checking the terms.
+
+**Effort:** S (check) / M (use)
+**Priority:** P3
+**Depends on:** None
+
+### Full text for better ideas
+
+**What:** Use open-access full text (OpenAlex lists OA locations) in place of abstracts when generating ideas and building "already done" lists.
+
+**Why:** Abstracts leave out methods and limitations, which is where most next-study ideas come from.
+
+**Context:** Deferred 2026-10-21 for cost and licensing care. Keep the quote checks: each quote must appear in the text it cites. Raised to P2 the same day: Golden asked for more emphasis on limitations and future work, and the pipeline already reads them (`scripts/fulltext.js`, `fulltext.json`, the `open` items in `src/ideas.js`). What is missing is the text: none of the 48 SIGDOC papers has a PDF saved (ACM blocks scripts; save them by hand from `papers/pdf-list.md`), and only 35 earlier open-access PDFs are on disk. Then re-run `npm run fulltext` and `npm run ideas`, and make `renderIdeas` lead with the author's own words. See "Model and limitations emphasis" in the plan doc.
+
+**Effort:** S (save PDFs, re-run) / S (page lead-in)
+**Priority:** P2
+**Depends on:** The SIGDOC PDFs being saved (online from Oct 23)
+
+### Posts on X and Bluesky as a source
+
+**What:** Surface author "new paper" threads and discussions of a recommended paper.
+
+**Why:** Researchers find papers through people they follow. A post can add context that an abstract lacks.
+
+**Context:** Deferred 2026-10-21: the X API is paid and rate-limited, posts are noisy, and they're a weaker reason to read than the paper itself.
+
+**Effort:** M
+**Priority:** P4
+**Depends on:** Evidence that readers want it
+
+### Keep the privacy page's claims true
+
+**What:** Re-check three claims in "How these lists are made" whenever the pipeline changes: "Papers to read next come from OpenAlex and arXiv" (drop "and arXiv" if `scripts/pool.js` stops searching it); "They never see... your answer to 'What are you working on now?'" (false once that answer feeds any prompt); and the sentence about limitations and future-work sections (tied to the licensing question on sending ACM-sourced sections to OpenAI).
+
+**Why:** The page now says how the text is made, and skeptical readers will check. A claim that quietly goes false is worse than no claim.
+
+**Context:** Added 2026-10-21 from the AlphaSignal teardown (`docs/designs/alphasignal-teardown.md`). AlphaSignal's About page says "no human in the editorial loop" while its team page lists a human editor; this is the failure to avoid. Decision record: plan doc, "Privacy page: how the lists are made".
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** Any change to `scripts/pool.js`, `scripts/ideas.js`, or any use of the "working on now" answer
+
+### Show a provenance label on author pages
+
+**What:** Render DESIGN.md's provenance pill ("Checked by Golden Huang", "Not yet checked", "Title only") on author pages, then add one sentence to "How these lists are made" saying what each label means.
+
+**Why:** DESIGN.md names the human check as the trust signal, but the author page renders no pill today. The privacy page says nothing about human review, because there was no label to point to when it was written.
+
+**Context:** The pill has a "Not yet checked" state, so it stays honest on pages not read by hand. The plan has the builder hand-review 3 pages.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** A decision on which pages get a hand check
+
+### Reconcile DESIGN.md with the shipped author page
+
+**What:** Decide, then either log in DESIGN.md's Decisions Log or fix the code: (1) `src/site.js:86` colors the non-interactive "Why read it." label in ink, and DESIGN.md allows ink only for things you can act on; (2) the pick anatomy shipped as "Why read it." and "For your next steps." with no margin hang and no "Not relevant", while DESIGN.md says "Why:", "→ Try:", a 72px margin hang and "Not relevant"; (3) the meta line shows authors and year, while DESIGN.md says authors, venue and year, and picks carry no venue field.
+
+**Why:** DESIGN.md says to ask before departing from it, and the Oct 20-21 plan decisions departed without a log entry.
+
+**Context:** Found while mapping AlphaSignal patterns against DESIGN.md on 2026-10-21. Items (1) and (2) match the plan's "this section wins" rule; they only need recording.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None

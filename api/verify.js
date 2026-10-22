@@ -12,11 +12,15 @@ import {
   sessionCookie,
   wantsJson,
 } from "../src/accounts.js";
-import { codeStep, doneStep, emailStep, renderStepPage } from "../src/followForm.js";
+import { codeStep, doneStep, emailStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 
 // POST /api/verify: check the 6-digit code. A good code verifies the email,
 // creates or signs in the Neon Auth account, follows the papers and sets the
 // session cookie, all in one step. Then the optional profile question shows.
+// With OPEN_SIGNUP on, a post from /start also carries a page request (the DOI
+// and OpenAlex author ID, or later=1): it is saved as a page_requests row, one
+// per account, and the reader follows that paper. Without the flag it is ignored.
 
 const CODE_ERRORS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS"]);
 
@@ -28,43 +32,48 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
     const body = readBody(req);
     const email = normalizeEmail(body.email);
     const code = String(body.code ?? "").replace(/\D/g, "");
-    const dois = pickDois(body.doi);
-    const author = isChecked(body.author);
     const mode = body.mode === "signin" ? "signin" : "follow";
+    const request = openSignupEnabled() && mode === "follow" ? pickRequest(body) : null;
+    const dois = pickDois(body.doi, undefined, request?.doi);
+    const author = isChecked(body.author);
     const json = wantsJson(req);
     const reply = (status, fragment, error, headers) =>
       json
         ? send(res, status, { json: { ok: !error, error, html: fragment }, headers })
-        : send(res, status, { html: renderStepPage({ fragment }), headers });
+        : send(res, status, { html: renderStepPage({ ...requestStepPage(request), fragment }), headers });
 
     if (!isEmail(email)) {
-      return reply(400, emailStep({ dois, author, mode, error: "invalid_email" }), "invalid_email");
+      return reply(400, emailStep({ dois, author, mode, request, error: "invalid_email" }), "invalid_email");
     }
     if (code.length !== 6) {
-      return reply(400, codeStep({ email, dois, author, mode, error: "invalid_code" }), "invalid_code");
+      return reply(400, codeStep({ email, dois, author, mode, request, error: "invalid_code" }), "invalid_code");
     }
 
     let session;
+    let created = true;
     try {
       const result = await auth().signIn(email, code);
       if (!result.ok && CODE_ERRORS.has(result.data?.code)) {
-        return reply(400, codeStep({ email, dois, author, mode, error: "invalid_code" }), "invalid_code");
+        return reply(400, codeStep({ email, dois, author, mode, request, error: "invalid_code" }), "invalid_code");
       }
       const userId = result.data?.user?.id;
       if (!result.ok || !result.data?.token || !userId) {
         throw new Error(`Neon Auth ${result.status}: ${result.data?.code ?? "no session"}`);
       }
-      await store().follow(userId, dois, author);
+      // Picking their name on the paper's author list is the author claim.
+      await store().follow(userId, dois, author || Boolean(request?.authorId));
+      if (request) created = Boolean(await store().createPageRequest(userId, request));
       session = result.data;
     } catch (err) {
       console.error(`[verify] ${err.message}`);
-      return reply(502, codeStep({ email, dois, author, mode, error: "send_failed" }), "send_failed");
+      return reply(502, codeStep({ email, dois, author, mode, request, error: "send_failed" }), "send_failed");
     }
 
     const cookie = { "Set-Cookie": sessionCookie(session.token, session.session?.expiresAt) };
     if (mode === "signin") {
       return json ? send(res, 200, { json: { ok: true, redirect: "/account" }, headers: cookie }) : redirect(res, "/account", cookie);
     }
+    if (request) return reply(200, requestedStep({ later: request.later, created }), undefined, cookie);
     return reply(200, doneStep({ next: nextBriefing(now()) }), undefined, cookie);
   };
 }
