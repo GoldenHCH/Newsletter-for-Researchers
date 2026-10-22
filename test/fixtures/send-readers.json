@@ -1,0 +1,38 @@
+[
+  {
+    "id": "reader-author-now",
+    "email": "ann.author@example.edu",
+    "unsubscribe_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "follows": [{ "doi": "10.1145/3772063.3841651", "is_author": true }],
+    "working_on": "I moved on from risk maps. Now I study how county emergency managers write evacuation text alerts for Spanish-speaking residents during fast-moving wildfires.",
+    "working_on_saved_at": "2026-10-25T14:00:00Z",
+    "working_on_cleared_at": null
+  },
+  {
+    "id": "reader-author-history",
+    "email": "ben.author@example.edu",
+    "unsubscribe_token": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    "follows": [{ "doi": "10.1145/3772063.3841659", "is_author": true }],
+    "working_on": "Old answer typed under the old privacy wording about secret archive projects.",
+    "working_on_saved_at": null,
+    "working_on_cleared_at": null
+  },
+  {
+    "id": "reader-now",
+    "email": "cy.reader@example.org",
+    "unsubscribe_token": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+    "follows": [{ "doi": "10.1145/3772063.3841654", "is_author": false }],
+    "working_on": "Plain language consent forms for clinical trials",
+    "working_on_saved_at": "2026-10-10T00:00:00Z",
+    "working_on_cleared_at": "2026-10-30T00:00:00Z"
+  },
+  {
+    "id": "reader-two-papers",
+    "email": "dee.reader@example.org",
+    "unsubscribe_token": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+    "follows": [
+      { "doi": "10.1145/3772063.3841647", "is_author": false, "created_at": "2026-10-24T10:00:00Z" },
+      { "doi": "10.1145/3772063.3841687", "is_author": false, "created_at": "2026-10-25T10:00:00Z" }
+    ]
+  }
+]

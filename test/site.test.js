@@ -223,7 +223,7 @@ describe("deploy config", () => {
       await writeRobotsTxt(out);
       const robots = readFileSync(path.join(out, "robots.txt"), "utf8");
       expect(robots).toBe(ROBOTS_TXT);
-      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/"]);
+      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/"]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

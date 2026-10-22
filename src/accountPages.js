@@ -93,6 +93,7 @@ export function renderPrivacyPage({ openSignup = false } = {}) {
 <h2>How these lists are made</h2>
 <p>Every page starts from public records: the SIGDOC 2026 proceedings (titles, authors and abstracts) and, for each author, their recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on the SIGDOC paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
+<p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -119,14 +120,15 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day.</p>
 
 <h2>Click tracking</h2>
-<p>Links in the weekly emails are tracked per reader, so we can tell whether a briefing was read. Email opens are not tracked.</p>
+<p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
 <h2>Processors</h2>
 <ul>
-<li><strong>Neon</strong> hosts the database and runs sign-in (accounts, sessions and codes).</li>
+<li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.</li>
-<li><strong>Resend</strong> sends sign-in codes and weekly emails, and handles click tracking.</li>
+<li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
+<li><strong>Resend</strong> sends the weekly emails.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
 

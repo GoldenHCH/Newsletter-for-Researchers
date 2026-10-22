@@ -17,7 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // /o/ links log a row in `clicks` before redirecting (api/open.js), so
 // crawlers stay out of them. Author pages stay crawlable: their noindex
 // meta only works if bots can fetch them.
-export const ROBOTS_TXT = "User-agent: *\nDisallow: /o/\n";
+export const ROBOTS_TXT = "User-agent: *\nDisallow: /o/\nDisallow: /e/\n";
 
 export async function writeRobotsTxt(outDir = path.join(ROOT, "public")) {
   await writeFile(path.join(outDir, "robots.txt"), ROBOTS_TXT, "utf8");
