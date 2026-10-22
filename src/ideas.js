@@ -172,7 +172,7 @@ export function buildIdeasPrompt({ works, done, open = [], candidates, basis, an
       : "",
     "",
     "Rules:",
-    "- In headline, study and because, refer to the recommended paper as \"this paper\" or by its first author's surname; use the surname when needed to distinguish it from the researcher's own paper. Never refer to it by its number or as \"the candidate\".",
+    "- In headline, study and because, name the recommended paper by its first author’s surname, for example \"Sun’s study\", so it cannot be read as the researcher's own paper. Never call it \"this paper\", \"the paper\", by its number or \"the candidate\".",
     "- Use only what the abstracts say. Do not exaggerate results, do not promise outcomes, and do not invent details. Where a link between the papers is a guess, say so plainly (\"may\", \"could\").",
     "- Never claim to know the researcher's argument beyond what their abstracts say.",
     "- Do not suggest anything on the ALREADY DONE list again.",

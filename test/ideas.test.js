@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { buildIdeasPrompt, checkIdeas, checkNotes, dropCited, orderIdeas, repeats, shortlist, toIdea } from "../src/ideas.js";
 import { doiFromFile, futureSections } from "../scripts/fulltext.js";
-import { fixCandidateLeak } from "../scripts/fix-candidate-leak.js";
+import { fixCandidateLeak, fixIdeasFile, surnameOf } from "../scripts/fix-candidate-leak.js";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const works = [
   { title: "Teacher agency in AI-generated instruction", abstract: "We ran focus groups with secondary school teachers and found that teachers pushed back on full automation of their work.", date: "2026-10-16" },
@@ -16,7 +19,7 @@ const done = [{ kind: "method", text: "focus groups with secondary school teache
 const idea = (candidate, candidate_quote, extra = {}) => ({
   headline: "Log how teachers revise AI drafts",
   study: "You could log revisions that teachers make to AI drafts over a term.",
-  because: "This paper shows teachers keep the final call.",
+  because: "B’s paper shows teachers keep the final call.",
   new_element: "revision logs over a term",
   candidate,
   candidate_quote,
@@ -93,16 +96,79 @@ describe("checkIdeas", () => {
 
 describe("fixCandidateLeak", () => {
   it.each([
-    ["Candidate 0 makes a case.", "This paper makes a case."],
-    ["candidate [13] makes a case.", "This paper makes a case."],
-    ["You could adapt Candidate 10’s framework.", "You could adapt this paper’s framework."],
-    ["Candidate 0's method helps. Candidate [2] adds context.", "This paper's method helps. This paper adds context."],
-    ["The candidate paper maps a problem; the candidate adds context.", "The paper maps a problem; the paper adds context."],
-    ["Candidate offers a method.", "This paper offers a method."],
+    ["Candidate 0 makes a case.", "Sun’s paper makes a case."],
+    ["candidate [13] makes a case.", "Sun’s paper makes a case."],
+    ["You could adapt Candidate 10’s framework.", "You could adapt Sun’s framework."],
+    ["Candidate 0's method helps. Candidate [2] adds context.", "Sun’s method helps. Sun’s paper adds context."],
+    ["The candidate paper maps a problem; the candidate adds context.", "Sun’s paper maps a problem; Sun’s paper adds context."],
+    ["Candidate offers a method.", "Sun’s paper offers a method."],
+    ["The candidate abstract studies how teams learn.", "Sun’s abstract studies how teams learn."],
+    ["Candidate 4 says teams learn.", "Sun’s abstract says teams learn."],
+    ["Candidate 4 found that teams learn.", "Sun’s study found that teams learn."],
+    ["The candidate paper’s model fits.", "Sun’s paper’s model fits."],
     ["PhD candidates could interview a job candidate.", "PhD candidates could interview a job candidate."],
-  ])("rewrites labels without changing subject-matter uses: %s", (before, after) => {
-    expect(fixCandidateLeak(before)).toBe(after);
-    expect(fixCandidateLeak(after)).toBe(after);
+  ])("names the recommended paper by its first author: %s", (before, after) => {
+    expect(fixCandidateLeak(before, "Sun")).toBe(after);
+    expect(fixCandidateLeak(after, "Sun")).toBe(after);
+  });
+
+  it("needs a surname when a label is there", () => {
+    expect(() => fixCandidateLeak("Candidate 0 adds context.")).toThrow(/surname/);
+    expect(fixCandidateLeak("PhD candidates adapt.")).toBe("PhD candidates adapt.");
+  });
+});
+
+describe("surnameOf", () => {
+  it.each([
+    ["Xinzhu Sun", "Sun"],
+    ["Kellie M. Gray", "Gray"],
+    ["Ladislava Zbiejczuk Suchá", "Zbiejczuk Suchá"],
+    ["Maimoona Al Abri", "Al Abri"],
+    ["Pieter van der Berg", "van der Berg"],
+    ["Daniel Gaspar-Figueiredo", "Gaspar-Figueiredo"],
+    ["Elif Büşra KOCALAN", "Kocalan"],
+    ["JOSEFA P. DAMPILAG", "Dampilag"],
+    ["Rathiulung Elias KC", "KC"],
+    ["Kiruthik Kumar J", "Kumar"],
+    ["Snehal .", "Snehal"],
+    ["Vyshak. R", "Vyshak"],
+    ["Елена Викторовна Тихонова", "Tikhonova"],
+  ])("%s", (author, surname) => {
+    expect(surnameOf(author)).toBe(surname);
+  });
+});
+
+describe("fixIdeasFile", () => {
+  const entry = (because, study = "You could run a study.") => ({
+    ideas: [{ headline: "An idea", study, because, paper: { authors: ["Xinzhu Sun", "Lee Wu"] } }],
+  });
+
+  it("rewrites labels with the first author once, and a second run changes nothing", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "ideas-")), "ideas.json");
+    await writeFile(file, JSON.stringify({ a: entry("Candidate 3 shows teachers keep the final call.") }, null, 2) + "\n");
+    const log = console.log;
+    console.log = () => {};
+    try {
+      expect(await fixIdeasFile(file)).toBe(1);
+      const once = await readFile(file, "utf8");
+      expect(JSON.parse(once).a.ideas[0].because).toBe("Sun’s paper shows teachers keep the final call.");
+      expect(await fixIdeasFile(file)).toBe(0);
+      expect(await readFile(file, "utf8")).toBe(once);
+    } finally {
+      console.log = log;
+    }
+  });
+
+  it("leaves no label or bare 'the paper' in the saved ideas", async () => {
+    const saved = JSON.parse(await readFile(new URL("../ideas.json", import.meta.url), "utf8"));
+    for (const [slug, { ideas: list }] of Object.entries(saved)) {
+      list.forEach((i, n) => {
+        for (const field of ["headline", "study", "because"]) {
+          expect(i[field], `${slug} idea ${n} ${field}`).not.toMatch(/\bcandidate\s*\[?\d|\bthe candidate\b/i);
+        }
+        expect(i.because, `${slug} idea ${n} because`).not.toMatch(/^(?:the|this) paper\b/i);
+      });
+    }
   });
 });
 
@@ -184,8 +250,8 @@ describe("already-done list, prompt and saved shape", () => {
     const prompt = buildIdeasPrompt({ works, done, candidates, basis: "sigdoc" });
     expect(prompt).toMatch(/only have this researcher's SIGDOC 2026 paper/);
     expect(prompt).toMatch(/method: focus groups/);
-    expect(prompt).toContain('refer to the recommended paper as "this paper" or by its first author\'s surname');
-    expect(prompt).toContain('Never refer to it by its number or as "the candidate"');
+    expect(prompt).toContain('name the recommended paper by its first author’s surname, for example "Sun’s study"');
+    expect(prompt).toContain('Never call it "this paper", "the paper", by its number or "the candidate"');
     expect(buildIdeasPrompt({ works, done: [], candidates, basis: "history" })).not.toMatch(/only have/);
   });
 
