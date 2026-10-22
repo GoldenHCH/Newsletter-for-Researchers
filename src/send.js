@@ -184,6 +184,8 @@ export function keepCandidates(list, { window, ownDois = [], authorId = null, us
   const out = new Map();
   for (const c of list) {
     if (!c.date || c.date < window.from || c.date > window.to) continue;
+    // Every email link must lead to the paper, so no URL (or a non-https one) means no candidate.
+    if (typeof c.url !== "string" || !/^https:\/\//.test(c.url)) continue;
     if (!c.title || c.title.split(" ").length < 3 || words(c.abstract) < 60) continue;
     if (c.doi?.startsWith(PROCEEDINGS_DOI_PREFIX)) continue;
     if (c.doi && own.has(c.doi)) continue;
@@ -354,7 +356,8 @@ export function buildNowPrompt({ answer, n, candidates, done = [] }) {
     `- Evidence: give \`candidate\`, the candidate's number, and \`candidate_quote\`, an exact phrase (6 to 25 words) copied from its abstract; give \`now_quote\`, an exact phrase of at least ${MIN_NOW_QUOTE} words copied from their answer that shows what the idea builds on (the whole answer if it has fewer than ${MIN_NOW_QUOTE} words).`,
     "",
     "WHAT THEY ARE WORKING ON NOW",
-    `"""${answer}"""`,
+    // The answer sits between triple quotes, so it can never close them itself.
+    `"""${String(answer).replace(/"{3,}/g, "")}"""`,
     ...(done.length ? ["", "ALREADY DONE", ...done.map((d) => `- ${d.kind}: ${d.text}`)] : []),
     "",
     "CANDIDATES",
@@ -754,6 +757,7 @@ export function renderReview({ date, window, entries, generatedAt }) {
     `Candidate papers published ${window.from} to ${window.to}.`,
     "",
     "Before sending: commit and deploy email-links.json so the /e/ links resolve. Redo one slot with `npm run send -- --date " + date + " --redo <readerId>:<slot>`.",
+    "Apply migration 006 (email_clicks) before deploying email-links.json, and never re-run a full send for a date whose emails are already out (use --only or --redo).",
   ];
   for (const e of entries) {
     const r = e.reader;
