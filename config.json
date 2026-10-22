@@ -12,6 +12,7 @@
   "openOnFinish": true,
   "recsModel": "gpt-6.1-sol",
   "focusSlots": 3,
+  "privacyV2At": null,
   "sessions": {
     "sinceDays": 60,
     "excludeProjects": [],

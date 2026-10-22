@@ -216,7 +216,7 @@ describe("POST /api/verify (type the code)", () => {
     expect(res.headers["set-cookie"]).toMatch(/^aw_session=sess-token;/);
     expect(res.json.html).toContain("You’re in.");
     expect(res.json.html).toContain("Monday, Nov 2");
-    expect(res.json.html).toContain("What are you working on now? (a sentence or two)");
+    expect(res.json.html).toContain("What are you working on now? Your weekly ideas will start there.");
   });
 
   it("a wrong or expired code shows an inline error with Resend", async () => {
@@ -270,7 +270,7 @@ describe("POST /api/profile (What are you working on now?)", () => {
     );
     expect(store.sessionUser).toHaveBeenCalledWith("sess-token");
     expect(store.saveWorkingOn).toHaveBeenCalledWith(USER, "Plain-language risk maps.");
-    expect(res.json.html).toContain("Thanks, that helps us pick for you.");
+    expect(res.json.html).toContain("Thanks. Your briefing on Monday, Nov 2 will start from this.");
   });
 
   it("skip is one tap and saves nothing", async () => {
@@ -459,6 +459,47 @@ describe("copy", () => {
     expect(page).toContain('<script src="/follow.js" defer></script>');
     expect(page).toContain('href="/privacy"');
     expect(page).not.toContain("Email me to get these weekly");
+  });
+
+  it("the privacy page says the model reads the followed papers and the answer", () => {
+    const html = renderPrivacyPage();
+    expect(html).toContain(
+      "When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address."
+    );
+    expect(html).not.toContain("never see your email address, the papers you follow");
+    expect(html).not.toContain("receives no reader data");
+    expect(html).toContain("with the time you saved it");
+  });
+
+  it("the sign-up box asks what the reader is working on now", () => {
+    const entry = Object.keys(DATA.ideas)[0];
+    const page = buildAuthorPages(DATA).pages.find((p) => p.slug === entry).html;
+    expect(page).toContain(
+      "This page is built from published papers. Sign up and tell us what you’re working on now, and from Nov 2 your three ideas each Monday at 8am Central will start there."
+    );
+  });
+
+  it("the profile step asks first, skips for now, and dates the next ideas", () => {
+    const next = { iso: "2026-11-02", label: "Monday, Nov 2" };
+    const done = doneStep({ next });
+    expect(done).toContain("What are you working on now? Your weekly ideas will start there.");
+    expect(done).toContain(">Skip for now</button>");
+    expect(savedStep({ next, saved: true })).toContain("Thanks. Your briefing on Monday, Nov 2 will start from this.");
+    const later = { iso: "2026-11-09", label: "Monday, Nov 9" };
+    expect(savedStep({ next: later, saved: true })).toContain("Monday, Nov 9 will start from this");
+    expect(savedStep({ next, saved: false })).not.toContain("will start from this");
+  });
+
+  it("saving the answer records when it was saved", async () => {
+    const calls = [];
+    const sql = async (strings, ...values) => {
+      calls.push({ text: strings.join("?").replace(/\s+/g, " ").trim(), values });
+      return [];
+    };
+    await createStore(sql).saveWorkingOn(USER, "Risk maps.");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).toContain("set working_on = ?, working_on_saved_at = now()");
+    expect(calls[0].values).toEqual(["Risk maps.", USER]);
   });
 
   it("the privacy page names Neon and Resend and explains deletion", () => {
