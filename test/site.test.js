@@ -9,8 +9,11 @@ import {
   buildAuthorPages,
   escapeHtml,
   firstName,
+  contentHash,
+  pageContent,
   renderAuthorPage,
 } from "../src/site.js";
+import { labels, mark } from "../scripts/review.js";
 import { ROBOTS_TXT, writeAuthorPages, writeRobotsTxt } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
@@ -206,6 +209,70 @@ describe("author page content", () => {
     for (const [slug, entry] of Object.entries(DATA.ideas)) {
       for (const idea of entry.ideas) expect(`${idea.headline} ${idea.study} ${idea.because}`, slug).not.toMatch(/\bfree\b/i);
     }
+  });
+});
+
+describe("provenance label (DESIGN.md, plan D22)", () => {
+  const entry = { name: "Ann Lee", slug: "ann-lee", dois: ["10.1145/x.1"] };
+  const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
+  const idea = (n) => ({
+    headline: `Idea ${n}`,
+    study: "You could log revisions.",
+    because: "It shows teachers keep the final call.",
+    paper: { title: "Teachers and automation", authors: ["A B"], date: "2026-05-01", url: "https://doi.org/10.2/1" },
+    builtOn: "My paper",
+  });
+  const ideas = { basis: "history", worksUsed: 4, ideas: [idea(1), idea(2), idea(3)] };
+  const data = (extra = {}) => ({ ...DATA, abstracts: {}, reviewed: {}, ...extra });
+  const pill = (html) => html.match(/<span class="pill">([^<]*)<\/span>/)?.[1];
+
+  it("says not yet checked until the page is read by hand", () => {
+    const html = renderAuthorPage(entry, papers, {}, ideas, { data: data() });
+    expect(pill(html)).toBe("Not yet checked");
+    expect(html).toContain("Ideas from your abstracts");
+    expect(html).toContain("<summary>Details</summary>");
+    expect(html).toContain("Your papers: your 4 most recent on OpenAlex");
+    expect(html).toContain('href="/privacy#how"');
+  });
+
+  it("says checked only while the text matches what was read", () => {
+    const reviewed = { "ann-lee": contentHash(pageContent(papers, {}, ideas)) };
+    expect(pill(renderAuthorPage(entry, papers, {}, ideas, { data: data({ reviewed }) }))).toBe("Checked by Golden Huang");
+    const rewritten = { ...ideas, ideas: [idea(1), idea(2), { ...idea(3), study: "You could survey editors." }] };
+    expect(pill(renderAuthorPage(entry, papers, {}, rewritten, { data: data({ reviewed }) }))).toBe("Not yet checked");
+  });
+
+  it("says title only when the ideas rest on a paper with no abstract", () => {
+    const abstracts = { "10.1145/x.1": { inputQuality: "title-only" } };
+    const thin = { basis: "sigdoc", worksUsed: 1, ideas: [idea(1)] };
+    const reviewed = { "ann-lee": contentHash(pageContent(papers, {}, thin)) };
+    const html = renderAuthorPage(entry, papers, {}, thin, { data: data({ abstracts, reviewed }) });
+    expect(pill(html)).toBe("Title only");
+    expect(html).toContain("Ideas from your title");
+    expect(html).toContain("It has no abstract, so only the title was used.");
+    expect(html).toContain("Suggestions drawn from your paper’s title only");
+    expect(html).not.toContain("drawn from abstracts");
+    // History-based ideas read other abstracts, so the label stays honest about that.
+    expect(pill(renderAuthorPage(entry, papers, {}, ideas, { data: data({ abstracts }) }))).toBe("Not yet checked");
+  });
+
+  it("shows no label while the page has nothing to check", () => {
+    expect(renderAuthorPage(entry, papers, {}, null, { data: data() })).not.toContain('class="pill"');
+  });
+
+  it("puts a label on every built page, gray in every state", () => {
+    for (const { html } of buildAuthorPages().pages) expect(pill(html)).toMatch(/^(Not yet checked|Checked by Golden Huang|Title only)$/);
+    expect(labels().filter((l) => l.state === "title").map((l) => l.slug).sort()).toEqual(
+      ["cleopatra-ntombezinhle-mabaso", "durga-bhusal", "iria-lopez", "rofiat-olaitan-bello"],
+    );
+  });
+
+  it("npm run review marks and unmarks a page by its current text", () => {
+    const slug = DATA.slugs.find((e) => DATA.ideas[e.slug]).slug;
+    const marked = mark({}, [slug]);
+    expect(labels({ ...DATA, reviewed: marked }).find((l) => l.slug === slug).state).toBe("checked");
+    expect(mark(marked, [slug], { unmark: true })).toEqual({});
+    expect(() => mark({}, ["no-such-author"])).toThrow(/no live author page/);
   });
 });
 

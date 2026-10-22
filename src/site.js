@@ -3,6 +3,9 @@ import papersData from "../papers.json" with { type: "json" };
 import removedData from "../removed.json" with { type: "json" };
 import recsData from "../recs.json" with { type: "json" };
 import ideasData from "../ideas.json" with { type: "json" };
+import abstractsData from "../abstracts.json" with { type: "json" };
+import reviewedData from "../reviewed.json" with { type: "json" };
+import { createHash } from "node:crypto";
 import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
 import { openSignupEnabled } from "./openSignup.js";
 
@@ -10,10 +13,13 @@ import { openSignupEnabled } from "./openSignup.js";
 // "The Index Card"). Slugs come from the frozen slugs.json and never change.
 // removed.json takes a page down: list the author's slug, or the DOIs of
 // their papers. An author with no papers left gets the 410 page.
+// reviewed.json records the pages read by hand (slug → hash of the text read);
+// scripts/review.js writes it.
 
 export const CONTACT = "hello@afterword.fyi";
 export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
-export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData };
+export const REVIEWER = "Golden Huang";
+export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData };
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -56,8 +62,8 @@ export function authorStatus(slug, { slugs = slugsData, papers = papersData, rem
 
 const CSS = `
 @font-face{font-family:"Source Serif 4";font-style:normal;font-weight:600;font-display:swap;src:url(${FONT_PATH}) format("woff2")}
-:root{color-scheme:light dark;--bg:#FAFBFC;--surface:#F1F3F6;--text:#1A1F27;--muted:#556070;--ink:#1C3A8E;--ink-hover:#142C6E;--on-ink:#FFFFFF;--visited:#5A3A86;--border:#6A7C96;--ruling:#C7D5EA;--rule:#C4343F;--pill:#E8EBEF;--error:#A12A33;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#11161D;--surface:#18202A;--text:#E7EAEF;--muted:#9BA6B5;--ink:#93B2FF;--ink-hover:#B0C6FF;--on-ink:#0B1020;--visited:#C3A6F0;--border:#5E6E84;--ruling:#26324A;--rule:#E06670;--pill:#1E2632;--error:#F2A0A6}}
+:root{color-scheme:light dark;--bg:#FAFBFC;--surface:#F1F3F6;--text:#1A1F27;--muted:#556070;--ink:#1C3A8E;--ink-hover:#142C6E;--on-ink:#FFFFFF;--visited:#5A3A86;--border:#6A7C96;--ruling:#C7D5EA;--rule:#C4343F;--pill:#E8EBEF;--on-pill:#3B4451;--error:#A12A33;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#11161D;--surface:#18202A;--text:#E7EAEF;--muted:#9BA6B5;--ink:#93B2FF;--ink-hover:#B0C6FF;--on-ink:#0B1020;--visited:#C3A6F0;--border:#5E6E84;--ruling:#26324A;--rule:#E06670;--pill:#1E2632;--on-pill:#C6CDD7;--error:#F2A0A6}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 17px/26px var(--sans);border-top:3px solid var(--rule)}
@@ -73,6 +79,14 @@ h1,h2,p,ul{margin:0}
 .papers li{padding:20px 0 18px;border-top:1px solid var(--ruling)}
 .papers h2{font:600 21px/27px var(--serif);overflow-wrap:break-word}
 .meta{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
+.provenance{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
+.pill{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--pill);color:var(--on-pill);font-size:14px;line-height:20px}
+.provenance summary{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;list-style:none}
+.provenance summary::-webkit-details-marker{display:none}
+.provenance summary:hover{text-decoration-thickness:2px}
+.provenance details[open]{flex-basis:100%}
+.provenance ul{margin:0 0 8px;padding-left:20px}
+.provenance li+li{margin-top:4px}
 .jump{font-size:15px;line-height:22px}
 .jump a{display:inline-block;padding:11px 0}
 .pending{margin-top:12px;padding:20px 0 18px;border-top:1px solid var(--ruling);border-bottom:1px solid var(--ruling);color:var(--muted)}
@@ -233,7 +247,8 @@ ${sections.join("\n")}
 // A private page made on request passes `papers` and `direct`: the basis
 // "anchor" names that paper, and the paper links go straight to the paper
 // (no /o/ click log) with no referrer, so the page's address isn't passed on.
-function renderIdeas(entry, ideas, { papers = [], direct = false } = {}) {
+// fromTitle: the ideas rest on a title alone, so the basis line says so.
+function renderIdeas(entry, ideas, { papers = [], direct = false, fromTitle = false } = {}) {
   if (!ideas?.ideas?.length) return null;
   const basis =
     ideas.basis === "sigdoc"
@@ -243,7 +258,7 @@ function renderIdeas(entry, ideas, { papers = [], direct = false } = {}) {
         : `Based on your ${ideas.worksUsed} most recent papers on OpenAlex, newest weighted most.`;
   return `<section class="reading" aria-labelledby="ideas-heading">
 <h2 id="ideas-heading">Three ideas for your next study</h2>
-<p class="meta">${escapeHtml(basis)} Suggestions drawn from abstracts only, so check the papers before you plan around them.</p>
+<p class="meta">${escapeHtml(basis)} Suggestions drawn from ${fromTitle ? "your paper’s title" : "abstracts"} only, so check the papers before you plan around them.</p>
 <ol class="picks">
 ${ideas.ideas
   .map(
@@ -258,13 +273,64 @@ ${idea.youWrote ? `<p class="why"><strong>From your paper.</strong> “${escapeH
 </section>`;
 }
 
+// What a person can check by hand on the page: the ideas, or else the picks
+// for each paper. Null while the page has neither.
+export function pageContent(papers, recs = {}, ideas = null) {
+  if (ideas?.ideas?.length) return { basis: ideas.basis, worksUsed: ideas.worksUsed, ideas: ideas.ideas };
+  if (papers.length && papers.every((p) => recs[p.doi]?.length)) return { picks: papers.map((p) => recs[p.doi]) };
+  return null;
+}
+
+export const contentHash = (content) => createHash("sha256").update(JSON.stringify(content)).digest("hex");
+
+// The provenance pill (DESIGN.md "Provenance line"; plan decision D22): the
+// page says it was checked only while its text hashes to the text that was
+// read, so any rewrite puts it back to "Not yet checked". Ideas built from the
+// SIGDOC paper alone, when that paper has no abstract, say "Title only".
+export function provenanceOf(entry, papers, recs = {}, ideas = null, data = DATA) {
+  const content = pageContent(papers, recs, ideas);
+  if (!content) return null;
+  const fromTitle =
+    (!ideas || ideas.basis === "sigdoc") && papers.every((p) => data.abstracts?.[p.doi]?.inputQuality === "title-only");
+  const state = fromTitle ? "title" : data.reviewed?.[entry.slug] === contentHash(content) ? "checked" : "unchecked";
+  return { state, fromTitle };
+}
+
+const PILL = { checked: `Checked by ${REVIEWER}`, unchecked: "Not yet checked", title: "Title only" };
+
+function renderProvenance(prov, papers, ideas) {
+  const several = ideas ? ideas.basis === "history" : papers.length > 1;
+  const source = `${prov.fromTitle ? "title" : "abstract"}${several ? "s" : ""}`;
+  const yours = !ideas
+    ? `${several ? "Your papers: their" : "Your paper: its"} SIGDOC 2026 proceedings record${several ? "s" : ""}.`
+    : ideas.basis === "history"
+      ? `Your papers: your ${ideas.worksUsed} most recent on OpenAlex, found through the author ID on your SIGDOC paper.`
+      : ideas.basis === "anchor"
+        ? "Your paper: its OpenAlex record."
+        : "Your paper: its SIGDOC 2026 proceedings record.";
+  const lines = [
+    `${yours}${prov.fromTitle ? ` It has no abstract, so only the title was used.` : ""}`,
+    `${ideas ? "The papers behind the ideas" : "The picks"}: recent papers found on OpenAlex and arXiv.`,
+    "An OpenAI model wrote the text, and a program checked it before the page went up.",
+  ];
+  return `<div class="provenance">
+<p>${ideas ? "Ideas" : "Picks"} from your ${source} <span aria-hidden="true">·</span> <span class="pill">${escapeHtml(PILL[prov.state])}</span></p>
+<details><summary>Details</summary><ul>
+${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("\n")}
+<li><a href="/privacy#how">How these pages are made</a></li>
+</ul></details>
+</div>
+`;
+}
+
 // options: label is where the paper appeared, in place of "SIGDOC 2026";
 // request ({ pageId }) makes it the private page of a reader outside SIGDOC
 // (src/requestPages.js): served at /r/<pageId>, no sign-up block, no click log;
 // openSignup adds the "Not at SIGDOC?" link to the footer.
 const NO_REFERRER = '<meta name="referrer" content="no-referrer">';
 
-export function renderAuthorPage(entry, papers, recs = {}, ideas = null, { label = "SIGDOC 2026", request = null, openSignup = false } = {}) {
+// data supplies the abstracts and the hand-review record for the label.
+export function renderAuthorPage(entry, papers, recs = {}, ideas = null, { label = "SIGDOC 2026", request = null, openSignup = false, data = DATA } = {}) {
   const multi = papers.length > 1;
   const path = request ? `/r/${request.pageId}` : `/a/${entry.slug}`;
   const heading = multi
@@ -277,7 +343,8 @@ ${papers.map((p) => `<li><h2>${escapeHtml(p.title)}</h2><p class="meta">${byline
     ? "Your reading lists are on their way: three recent papers matched to each of your papers, with why each one is worth reading and one thing to try. They will appear here."
     : "Your reading list is on its way: three recent papers matched to this paper, each with why it is worth reading and one thing to try. It will appear here.";
   const removeHref = mailto(`Remove ${path}`, "Please take this page down.");
-  const ideasSection = renderIdeas(entry, ideas, request ? { papers, direct: true } : undefined);
+  const prov = provenanceOf(entry, papers, recs, ideas, data);
+  const ideasSection = renderIdeas(entry, ideas, { papers, direct: Boolean(request), fromTitle: Boolean(prov?.fromTitle) });
   const reading = ideasSection ?? renderReading(entry.slug, papers, recs, multi);
   const weekly = ideasSection
     ? "This page is built from published papers. Sign up and tell us what you’re working on now, and from Nov 2 your three ideas each Monday at 8am Central will start there."
@@ -296,7 +363,7 @@ ${renderFollowForm({ dois: papers.map((p) => p.doi) })}
 </section>`;
   const body = `<h1 class="greeting">Hi, ${escapeHtml(firstName(entry.name))}</h1>
 ${heading}
-${jump}${reading ?? `<p class="pending">${pending}</p>`}${subscribe}`;
+${prov ? renderProvenance(prov, papers, ideas) : ""}${jump}${reading ?? `<p class="pending">${pending}</p>`}${subscribe}`;
   const start = openSignup ? `<a href="/start">Not at SIGDOC? Find your own paper</a>. ` : "";
   const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. ${start}<a href="/privacy">Privacy</a></p></div></footer>`;
   return layout({
@@ -330,7 +397,7 @@ export function buildAuthorPages(data = DATA, { openSignup = openSignupEnabled()
   for (const entry of data.slugs) {
     const result = authorStatus(entry.slug, data);
     if (result.status === "live") {
-      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, { openSignup }) });
+      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, { openSignup, data }) });
     } else {
       gone.push(entry.slug);
     }

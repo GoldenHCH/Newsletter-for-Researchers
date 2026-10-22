@@ -90,7 +90,7 @@ export function renderPrivacyPage({ openSignup = false } = {}) {
 <h2>Who runs Afterword</h2>
 <p>Golden Huang builds and runs Afterword. Write to <a href="mailto:${CONTACT}">${CONTACT}</a> about anything on this page.</p>
 
-<h2>How these lists are made</h2>
+<h2 id="how">How these lists are made</h2>
 <p>Every page starts from public records: the SIGDOC 2026 proceedings (titles, authors and abstracts) and, for each author, their recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on the SIGDOC paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>Before a page is published, a program checks it:</p>
@@ -100,6 +100,7 @@ export function renderPrivacyPage({ openSignup = false } = {}) {
 <li>an idea can’t repeat something you have already done;</li>
 <li>no field is left empty.</li>
 </ul>
+<p>Each author page carries a gray label. “Checked by Golden Huang” means Golden read that exact text by hand. If the text is rewritten, the label goes back to “Not yet checked” until it is read again. “Title only” means the paper had no abstract, so the ideas start from its title alone.</p>
 <p>The model works from abstracts, so a suggestion can miss what a paper really does, or repeat something you did elsewhere. Read the paper before you plan around it. If a pick or an idea is wrong, write to <a href="mailto:${CONTACT}">${CONTACT}</a> with the page address and we will correct it or take it down.</p>
 ${
   openSignup

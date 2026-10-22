@@ -240,6 +240,7 @@ How this wedge compares with AlphaSignal (distribution-led, breadth-first) and O
 - arXiv stays in the sources sentence, because `scripts/pool.js` still searches it. Drop it from the copy if that search is removed (Pipeline redesign, open decision 5).
 - The full-text sentence stays neutral ("for some authors, the limitations and future-work sections of their papers"). It does not say "open-access", because the SIGDOC PDFs are saved by hand from ACM. Whether to send ACM-sourced sections to OpenAI is still an open licensing call.
 - No sentence about hand review. DESIGN.md names the human check as the trust signal, but author pages render no provenance label yet, so there is nothing to point to (see TODOS).
+  - Superseded 2026-10-22: author pages now carry the provenance label, so the section has one sentence on what “Checked by Golden Huang”, “Not yet checked” and “Title only” mean. “Checked” holds only while the page text matches the hash in `reviewed.json` (D22).
 - The correction promise has no timeframe ("we will correct it or take it down"), unlike the 24-hour removal promise.
 
 **Claims that must stay true.** The page says the model never sees a reader's email address. (Revised 2026-10-21, see "Current work at sign-up": from the new privacy sentence on, the model reads the followed papers and the "What are you working on now?" answer, and only answers eligible under the `PRIVACY_V2_AT` cutoff may enter a prompt.) The old claim, that the answer is used by no generation script, held only until that change.
