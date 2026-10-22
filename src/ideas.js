@@ -189,7 +189,7 @@ export function buildIdeasPrompt({ works, done, open = [], candidates, basis, an
     ...(open.length ? open.map((o, i) => `[O${i}] ${o.kind}: ${o.text} (W${o.work})`) : ["- (nothing listed)"]),
     "",
     "CANDIDATES",
-    ...candidates.map((c, i) => `[${i}] ${workText(c)}`),
+    ...candidates.map((c, i) => `[${i}] ${c.authors?.[0] ? `First author: ${c.authors[0]}\n` : ""}${workText(c)}`),
   ]
     .filter((line, i, all) => line !== "" || all[i - 1] !== "")
     .join("\n");

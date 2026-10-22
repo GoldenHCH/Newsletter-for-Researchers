@@ -250,6 +250,9 @@ describe("already-done list, prompt and saved shape", () => {
     const prompt = buildIdeasPrompt({ works, done, candidates, basis: "sigdoc" });
     expect(prompt).toMatch(/only have this researcher's SIGDOC 2026 paper/);
     expect(prompt).toMatch(/method: focus groups/);
+    expect(prompt).toContain("[0] First author: A B\nTitle: Teachers and automation");
+    expect(prompt).toContain("[2] First author: E F\nTitle: Math visuals");
+    expect(prompt).not.toMatch(/\[W\d+\][^\n]*\nFirst author/);
     expect(prompt).toContain('name the recommended paper by its first author’s surname, for example "Sun’s study"');
     expect(prompt).toContain('Never call it "this paper", "the paper", by its number or "the candidate"');
     expect(buildIdeasPrompt({ works, done: [], candidates, basis: "history" })).not.toMatch(/only have/);
