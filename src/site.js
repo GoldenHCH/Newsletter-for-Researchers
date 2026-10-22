@@ -82,6 +82,7 @@ h1,h2,p,ul{margin:0}
 .picks{list-style:none;padding:0;margin-top:8px;border-bottom:1px solid var(--ruling)}
 .picks li{padding:18px 0;border-top:1px solid var(--ruling)}
 .picks h3{margin:0;font:600 19px/25px var(--serif);overflow-wrap:break-word}
+.title,.papers h2,.picks h3{text-wrap:balance}
 .picks p{margin-top:8px}
 .picks .reason{margin-top:8px;font-size:17px;line-height:26px}
 .picks .reason strong{font-weight:600}
