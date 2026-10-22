@@ -42,7 +42,29 @@ async function loadProfile() {
   return {
     interests: stripPlaceholder(interests),
     reference: stripPlaceholder(reference),
+    ...(await loadWork()),
   };
+}
+
+// What the researcher is working on and stuck on, from work.db
+// (npm run sessions -- --distill, or the MCP server). Optional: the digest
+// runs on the written profile alone when there is no work log.
+async function loadWork() {
+  if (!existsSync(join(ROOT, "work.db")) && !process.env.WORK_DB) return {};
+  try {
+    const { openWorkDb, recentItems } = await import("./workDb.js");
+    const { contextText, focusAngles, focusText } = await import("./work.js");
+    const db = openWorkDb();
+    const items = recentItems(db, { days: 30 });
+    db.close();
+    return {
+      work: contextText(items),
+      focus: focusAngles(items).map((f) => ({ ...f, text: focusText(f) })),
+    };
+  } catch (err) {
+    log(`work log skipped: ${err.message}`);
+    return {};
+  }
 }
 
 async function main() {
@@ -94,12 +116,13 @@ async function main() {
     profile,
     model: config.embeddingModel,
     topN: config.topN,
+    focusSlots: config.focusSlots ?? 3,
     log,
   });
 
   log(`top ${ranked.length}:`);
   ranked.forEach((p, i) => {
-    log(`  ${String(i + 1).padStart(2, " ")}. ${p.similarity.toFixed(3)}  ${p.title}`);
+    log(`  ${String(i + 1).padStart(2, " ")}. ${p.similarity.toFixed(3)}  ${p.title}${p.focus ? `  (for: ${p.focus})` : ""}`);
   });
 
   log("summarizing with Claude");

@@ -1,0 +1,4 @@
+{
+  "_note": "Works a person checked by hand and found to belong to someone else with the same name. slug -> OpenAlex work IDs. Applied by src/profile.js before anything else.",
+  "jordan-smith": ["W4410528734"]
+}

@@ -11,7 +11,7 @@ import {
   firstName,
   renderAuthorPage,
 } from "../src/site.js";
-import { writeAuthorPages } from "../scripts/build-site.js";
+import { ROBOTS_TXT, writeAuthorPages, writeRobotsTxt } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
 
@@ -37,6 +37,8 @@ function request(slug, data) {
 }
 
 const page = (slug) => buildAuthorPages().pages.find((p) => p.slug === slug).html;
+// The page as it reads before an author's ideas exist (every author has them now).
+const pageWithoutIdeas = (slug) => buildAuthorPages({ ...DATA, ideas: {} }).pages.find((p) => p.slug === slug).html;
 
 // One removal case built from the real data: Kristen Moore's first paper
 // is removed (its three single-paper coauthors lose their only paper),
@@ -139,7 +141,7 @@ describe("author page content", () => {
   });
 
   it("a single-paper author gets the paper title as the page title", () => {
-    const html = page("april-l-obrien");
+    const html = pageWithoutIdeas("april-l-obrien");
     expect(html).toContain(
       '<h2 class="title">Designing for Place: Community Engagement and Environmental Technical Communication</h2>'
     );
@@ -147,7 +149,7 @@ describe("author page content", () => {
   });
 
   it("Kristen Moore's page lists all 3 papers", () => {
-    const html = page("kristen-moore");
+    const html = pageWithoutIdeas("kristen-moore");
     expect(html.match(/<li><h2>/g)).toHaveLength(3);
     expect(html).toContain("<h1 class=\"greeting\">Hi, Kristen</h1>");
     expect(html).toContain("Your reading lists are on their way");
@@ -169,11 +171,40 @@ describe("author page content", () => {
     expect(html).toContain(escapeHtml(`A "Quoted" <script>alert(1)</script> Title`));
   });
 
+  it("shows study ideas keyed by slug, with what they are based on", () => {
+    const entry = { name: "Ann Lee", slug: "ann-lee" };
+    const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
+    const idea = {
+      headline: "Log <how> teachers revise",
+      study: "You could log revisions.",
+      because: "It shows teachers keep the final call.",
+      paper: { title: "Teachers and automation", authors: ["A B"], date: "2026-05-01", url: "javascript:alert(1)" },
+      builtOn: "My paper",
+    };
+    const thin = renderAuthorPage(entry, papers, {}, { basis: "sigdoc", worksUsed: 1, ideas: [idea, idea, idea] });
+    expect(thin).toContain("Three ideas for your next study");
+    expect(thin).toContain("Based on your SIGDOC paper.");
+    expect(thin).toContain("tell us what you’re working on now");
+    expect(thin).toContain("Log &lt;how&gt; teachers revise");
+    expect(thin).not.toContain("javascript:");
+    const full = renderAuthorPage(entry, papers, {}, { basis: "history", worksUsed: 7, ideas: [idea] });
+    expect(full).toContain("Based on your 7 most recent papers on OpenAlex");
+    const none = renderAuthorPage(entry, papers, {}, null);
+    expect(none).not.toContain("Three ideas");
+    expect(none).toContain("Three new papers matched to your work");
+  });
+
   it("is noindex, self-hosts the serif and never says free", () => {
     for (const { html } of buildAuthorPages().pages) {
       expect(html).toContain('<meta name="robots" content="noindex">');
       expect(html).toContain('href="/fonts/SourceSerif4-Semibold-latin.woff2"');
-      expect(html).not.toMatch(/\bfree\b/i);
+    }
+    // Paper titles are other people's words ("free text comments" is a research
+    // term), so the page copy is checked without ideas and the generated idea
+    // text is checked on its own.
+    for (const { html } of buildAuthorPages({ ...DATA, ideas: {} }).pages) expect(html).not.toMatch(/\bfree\b/i);
+    for (const [slug, entry] of Object.entries(DATA.ideas)) {
+      for (const idea of entry.ideas) expect(`${idea.headline} ${idea.study} ${idea.because}`, slug).not.toMatch(/\bfree\b/i);
     }
   });
 });
@@ -184,6 +215,19 @@ describe("deploy config", () => {
   it("serves only public/ and builds the pages first", () => {
     expect(vercel.outputDirectory).toBe("public");
     expect(vercel.buildCommand).toBe("npm run build");
+  });
+
+  it("emits robots.txt that keeps crawlers off the /o/ click-logging redirects and nothing else", async () => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
+    try {
+      await writeRobotsTxt(out);
+      const robots = readFileSync(path.join(out, "robots.txt"), "utf8");
+      expect(robots).toBe(ROBOTS_TXT);
+      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/"]);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+    expect(vercel.rewrites.some((r) => r.source.startsWith("/o/") && r.destination.startsWith("/api/open"))).toBe(true);
   });
 
   it("ships the unmodified font with its license", () => {

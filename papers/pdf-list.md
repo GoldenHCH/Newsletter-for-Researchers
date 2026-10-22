@@ -1,0 +1,52 @@
+# SIGDOC 2026 PDFs to download
+
+Open each link in your browser, save the PDF into papers/pdf/ under the file name shown, then run: npm run fulltext
+
+- [ ] [Beyond Crisis Communication: Mapping and Improving Communication Networks for Pr](https://dl.acm.org/doi/pdf/10.1145/3772063.3841647) → `10.1145_3772063.3841647.pdf`
+- [ ] [Building a Model of Collaboration: How an Interdisciplinary Team Developed a Too](https://dl.acm.org/doi/pdf/10.1145/3772063.3841648) → `10.1145_3772063.3841648.pdf`
+- [ ] [Color as Corporate Communication: Use of Color in Digital CRS and ESG Reports ac](https://dl.acm.org/doi/pdf/10.1145/3772063.3841649) → `10.1145_3772063.3841649.pdf`
+- [ ] [Designing Engagement: Visual Rhetoric and Agency in Duolingo](https://dl.acm.org/doi/pdf/10.1145/3772063.3841650) → `10.1145_3772063.3841650.pdf`
+- [ ] [Designing for Place: Community Engagement and Environmental Technical Communicat](https://dl.acm.org/doi/pdf/10.1145/3772063.3841651) → `10.1145_3772063.3841651.pdf`
+- [ ] [Ethics of Care and Project Management Studies](https://dl.acm.org/doi/pdf/10.1145/3772063.3841652) → `10.1145_3772063.3841652.pdf`
+- [ ] [From Monitoring to Care: Rethinking Infrastructural Surveillance in Domestic Vio](https://dl.acm.org/doi/pdf/10.1145/3772063.3841653) → `10.1145_3772063.3841653.pdf`
+- [ ] [Human Forms Revisited: Visual Representations of Diverse Human Bodies in Technic](https://dl.acm.org/doi/pdf/10.1145/3772063.3841654) → `10.1145_3772063.3841654.pdf`
+- [ ] [Human Trafficking Awareness Signage as Surveillant Crisis Design](https://dl.acm.org/doi/pdf/10.1145/3772063.3841655) → `10.1145_3772063.3841655.pdf`
+- [ ] [Humoring Health Risks: Social Media Skits as Tactical Risk Communication](https://dl.acm.org/doi/pdf/10.1145/3772063.3841656) → `10.1145_3772063.3841656.pdf`
+- [ ] [Increasing AI Literacy through Rhetorical, Evaluative, Critical, and Cross-Cultu](https://dl.acm.org/doi/pdf/10.1145/3772063.3841657) → `10.1145_3772063.3841657.pdf`
+- [ ] [Metaphors We Transfer By: Negotiating Knowledge in Technical and Professional Co](https://dl.acm.org/doi/pdf/10.1145/3772063.3841658) → `10.1145_3772063.3841658.pdf`
+- [ ] [Negotiating Access in Technical and Creative Domains: How Blind and Low-Vision A](https://dl.acm.org/doi/pdf/10.1145/3772063.3841659) → `10.1145_3772063.3841659.pdf`
+- [ ] [Rapid Community Documentation: The Twin Cities’ Use of Tactical Technical Commun](https://dl.acm.org/doi/pdf/10.1145/3772063.3841660) → `10.1145_3772063.3841660.pdf`
+- [ ] [Rethinking Kebersamaan (Togetherness) in Health Design Communication for Local C](https://dl.acm.org/doi/pdf/10.1145/3772063.3841661) → `10.1145_3772063.3841661.pdf`
+- [ ] [Troubling Questions: A Meta-Synthesis of Research Questions in Technical and Pro](https://dl.acm.org/doi/pdf/10.1145/3772063.3841663) → `10.1145_3772063.3841663.pdf`
+- [ ] [WAIT-A-SEC: A Human-Centered Design Approach to Privacy Communication for Social](https://dl.acm.org/doi/pdf/10.1145/3772063.3841664) → `10.1145_3772063.3841664.pdf`
+- [ ] [Building a Pipeline for Socially-Just Technical Communicators: Scaffolded Mentor](https://dl.acm.org/doi/pdf/10.1145/3772063.3841665) → `10.1145_3772063.3841665.pdf`
+- [ ] [Case Studies for Complexity: Bridging Authentic Learning and Responsible Decisio](https://dl.acm.org/doi/pdf/10.1145/3772063.3841666) → `10.1145_3772063.3841666.pdf`
+- [ ] [Communication Design for Cohort-based Professional Learning Programs](https://dl.acm.org/doi/pdf/10.1145/3772063.3841667) → `10.1145_3772063.3841667.pdf`
+- [ ] [Designer Perspectives on the User Experience of Light vs Dark Mode Interfaces](https://dl.acm.org/doi/pdf/10.1145/3772063.3841668) → `10.1145_3772063.3841668.pdf`
+- [ ] [Designing a Community for Editing and Publishing Research, Pedagogy, and Practic](https://dl.acm.org/doi/pdf/10.1145/3772063.3841669) → `10.1145_3772063.3841669.pdf`
+- [ ] [From Hidden Data to Visible Infrastructure: A Data Mining and Visualization Appr](https://dl.acm.org/doi/pdf/10.1145/3772063.3841671) → `10.1145_3772063.3841671.pdf`
+- [ ] [From Silicon Valley to Higher Education: Implementing Design Sprint Methodologie](https://dl.acm.org/doi/pdf/10.1145/3772063.3841672) → `10.1145_3772063.3841672.pdf`
+- [ ] [How Charting is Changing: Insights for Interprofessional Communication Curriculu](https://dl.acm.org/doi/pdf/10.1145/3772063.3841673) → `10.1145_3772063.3841673.pdf`
+- [ ] [Late Policies and Student User Experience: Social Justice-Informed Course Commun](https://dl.acm.org/doi/pdf/10.1145/3772063.3841674) → `10.1145_3772063.3841674.pdf`
+- [ ] [Living the Redesign: Graduate Student Perspectives on PhD Curriculum Change as C](https://dl.acm.org/doi/pdf/10.1145/3772063.3841675) → `10.1145_3772063.3841675.pdf`
+- [ ] [Localized Curricular Coalition: Engaging EquilibriUX in Technical and Profession](https://dl.acm.org/doi/pdf/10.1145/3772063.3841676) → `10.1145_3772063.3841676.pdf`
+- [ ] [Multilingual, Trauma Informed Research in Civic Technology](https://dl.acm.org/doi/pdf/10.1145/3772063.3841677) → `10.1145_3772063.3841677.pdf`
+- [ ] [Résumés in Motion](https://dl.acm.org/doi/pdf/10.1145/3772063.3841678) → `10.1145_3772063.3841678.pdf`
+- [ ] [Socializing Our Research: Using Team Communication Platforms to Build Collaborat](https://dl.acm.org/doi/pdf/10.1145/3772063.3841679) → `10.1145_3772063.3841679.pdf`
+- [ ] [Teaching Style Guides as Content Strategy Across Disciplines: An Experience Repo](https://dl.acm.org/doi/pdf/10.1145/3772063.3841680) → `10.1145_3772063.3841680.pdf`
+- [ ] [The Resilient Identity of ACM SIGDOC](https://dl.acm.org/doi/pdf/10.1145/3772063.3841682) → `10.1145_3772063.3841682.pdf`
+- [ ] [Risk Minimization and Safety Communication in Long-Range Acoustic Device Manuals](https://dl.acm.org/doi/pdf/10.1145/3772063.3841683) → `10.1145_3772063.3841683.pdf`
+- [ ] [Too Big to Fail: Mapping How Software and Documentation are Key Discursive Infra](https://dl.acm.org/doi/pdf/10.1145/3772063.3841684) → `10.1145_3772063.3841684.pdf`
+- [ ] [Assessing the User Perceptions of Microsoft Teams Digital Status Signals in Work](https://dl.acm.org/doi/pdf/10.1145/3772063.3841685) → `10.1145_3772063.3841685.pdf`
+- [ ] [Belonging by Design: How Institutional Communication Design Constructs Internati](https://dl.acm.org/doi/pdf/10.1145/3772063.3841686) → `10.1145_3772063.3841686.pdf`
+- [ ] [Bridging Borders: A Design Thinking Approach to Community-Centered UX Research i](https://dl.acm.org/doi/pdf/10.1145/3772063.3841687) → `10.1145_3772063.3841687.pdf`
+- [ ] [A Content Analysis of Map Projections in Digital Humanities Projects](https://dl.acm.org/doi/pdf/10.1145/3772063.3841688) → `10.1145_3772063.3841688.pdf`
+- [ ] [Focus Pocus: Redirecting Technologically Distracted Students via Artificially In](https://dl.acm.org/doi/pdf/10.1145/3772063.3841689) → `10.1145_3772063.3841689.pdf`
+- [ ] [Framing Financial Feedback: Narrative vs. Factual AI Explanation in an Education](https://dl.acm.org/doi/pdf/10.1145/3772063.3841690) → `10.1145_3772063.3841690.pdf`
+- [ ] [From Human Speakers to Algorithmic Interfaces: Rethinking Ethos in AI-Mediated C](https://dl.acm.org/doi/pdf/10.1145/3772063.3841691) → `10.1145_3772063.3841691.pdf`
+- [ ] [“Hi, Jeffrey!”: Jmail's Archiving of the Epstein Files as Tactical (Re)design](https://dl.acm.org/doi/pdf/10.1145/3772063.3841692) → `10.1145_3772063.3841692.pdf`
+- [ ] [Investigating Undergraduate Science Majors' Perceptions of Science Communication](https://dl.acm.org/doi/pdf/10.1145/3772063.3841693) → `10.1145_3772063.3841693.pdf`
+- [ ] [Quest-ioning Teacher Agency in AI-Generated Instruction](https://dl.acm.org/doi/pdf/10.1145/3772063.3841694) → `10.1145_3772063.3841694.pdf`
+- [ ] [Structuring Wellness Knowledge: A Content Analysis of Information Architecture i](https://dl.acm.org/doi/pdf/10.1145/3772063.3841715) → `10.1145_3772063.3841715.pdf`
+- [ ] [From Ethic to Interface: Designing with the Critical Race, Trauma-Informed Ethic](https://dl.acm.org/doi/pdf/10.1145/3772063.3841716) → `10.1145_3772063.3841716.pdf`
+- [ ] [Transmodality in GenAI-Assisted UX Wireframing Design](https://dl.acm.org/doi/pdf/10.1145/3772063.3841717) → `10.1145_3772063.3841717.pdf`

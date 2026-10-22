@@ -43,10 +43,20 @@ export function maskEmail(email) {
   return `${local.slice(0, 1)}•••@${domain}`;
 }
 
-// Only DOIs of real proceedings papers can be followed.
-export function pickDois(value, known = KNOWN_DOIS) {
+export function isProceedingsDoi(doi) {
+  return KNOWN_DOIS.has(doi);
+}
+
+// Only DOIs of real proceedings papers can be followed, plus the one paper a
+// reader asked for a page about (`requested`, from pickRequest in
+// src/openSignup.js; a lowercase DOI). Nothing else, so a request can't be
+// used to follow an arbitrary DOI.
+export function pickDois(value, known = KNOWN_DOIS, requested = null) {
   const list = [value].flat().filter((v) => v != null).map((v) => String(v).trim());
-  return [...new Set(list)].filter((doi) => known.has(doi)).slice(0, MAX_DOIS);
+  const allowed = (doi) => known.has(doi) || (requested != null && doi.toLowerCase() === requested);
+  return [...new Set(list.map((doi) => (requested != null && doi.toLowerCase() === requested ? requested : doi)))]
+    .filter(allowed)
+    .slice(0, MAX_DOIS);
 }
 
 export function isChecked(value) {
@@ -59,6 +69,11 @@ export function hash(value) {
 }
 
 export function newUnsubscribeToken() {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
+// The unguessable address of a page made on request: /r/<page_id>.
+export function newPageId() {
   return crypto.randomBytes(24).toString("base64url");
 }
 
@@ -197,7 +212,9 @@ export function createStore(sql) {
     },
 
     async saveWorkingOn(userId, text) {
-      await sql`update accounts set working_on = ${text} where user_id = ${userId}`;
+      await sql`
+        update accounts set working_on = ${text}, working_on_saved_at = now()
+        where user_id = ${userId}`;
     },
 
     async tokenExists(token) {
@@ -209,6 +226,43 @@ export function createStore(sql) {
       const [row] = await sql`
         update accounts set unsubscribed_at = coalesce(unsubscribed_at, now())
         where unsubscribe_token = ${token} returning user_id`;
+      return Boolean(row);
+    },
+
+    // --- Pages made on request (db/migrations/004_page_requests.sql) ---
+
+    // One request per account. A reader who only left an email for later (no
+    // doi) can still ask for a page afterwards; any other second request does
+    // nothing and returns null.
+    async createPageRequest(userId, { doi = null, authorId = null, pageId = newPageId() } = {}) {
+      const [row] = await sql`
+        insert into page_requests (user_id, doi, openalex_author_id, page_id)
+        values (${userId}, ${doi}, ${authorId}, ${pageId})
+        on conflict (user_id) do update
+          set doi = excluded.doi, openalex_author_id = excluded.openalex_author_id, status = 'queued'
+          where page_requests.doi is null and excluded.doi is not null
+        returning id, status`;
+      return row ?? null;
+    },
+
+    // The signed-in reader's own request, for /account.
+    async pageRequest(userId) {
+      const [row] = await sql`
+        select id, doi, status, page_id from page_requests where user_id = ${userId}`;
+      return row ?? null;
+    },
+
+    // For the builder's commands: a request with the reader's address.
+    async requestById(id) {
+      const [row] = await sql`
+        select r.id, r.doi, r.openalex_author_id, r.status, r.page_id, r.created_at, u.email
+        from page_requests r join neon_auth."user" u on u.id = r.user_id
+        where r.id = ${id}`;
+      return row ?? null;
+    },
+
+    async setRequestStatus(id, status) {
+      const [row] = await sql`update page_requests set status = ${status} where id = ${id} returning id`;
       return Boolean(row);
     },
   };

@@ -8,4 +8,15 @@ scripts/out/
 .env*
 !.env.example
 public/a/
+public/r/
 public/privacy.html
+public/robots.txt
+pool.json
+.cache/
+.env
+idea-pool.json
+history.json
+papers/pdf/
+fulltext.json
+work.db
+work.db-*

@@ -10,16 +10,29 @@
     "test": "vitest run",
     "authors": "node src/authors.js",
     "papers": "node scripts/papers.js",
-    "cards": "node scripts/cards.js"
+    "cards": "node scripts/cards.js",
+    "abstracts": "node scripts/abstracts.js",
+    "pool": "node scripts/pool.js",
+    "recs": "node scripts/recs.js",
+    "history": "node scripts/history.js",
+    "candidates": "node scripts/candidates.js",
+    "ideas": "node scripts/ideas.js",
+    "fulltext": "node scripts/fulltext.js",
+    "sessions": "node scripts/sessions.js",
+    "request": "node scripts/request.js",
+    "request:ready": "node scripts/request-ready.js",
+    "mcp": "node mcp/server.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@neondatabase/serverless": "^1.2.0",
     "dotenv": "^16.4.5",
     "fast-xml-parser": "^4.5.0",
     "openai": "^4.67.0",
     "pdfkit": "^0.17.2",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "zod": "^3.25.76"
   },
   "engines": {
     "node": ">=20"

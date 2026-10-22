@@ -10,8 +10,16 @@
       "destination": "/api/scan?slug=:slug"
     },
     {
+      "source": "/o/:slug/:kind/:n",
+      "destination": "/api/open?slug=:slug&kind=:kind&n=:n"
+    },
+    {
       "source": "/a/:slug",
       "destination": "/api/author?slug=:slug"
+    },
+    {
+      "source": "/start",
+      "destination": "/api/start"
     },
     {
       "source": "/account",
@@ -20,6 +28,15 @@
     {
       "source": "/unsubscribe",
       "destination": "/api/unsubscribe"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/r/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
     }
   ]
 }
