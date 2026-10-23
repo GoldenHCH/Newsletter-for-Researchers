@@ -7,7 +7,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // OpenAlex answers 429 when called quickly or when the daily budget is spent:
 // back off and retry, then give up loudly. The error carries `status`.
-export async function getJson(url, { tries = 5, fetchImpl = fetch } = {}) {
+// maxWaitMs caps one wait: a reader in a chat can't sit through the minute
+// OpenAlex sometimes asks for, while a batch script can.
+export async function getJson(url, { tries = 5, fetchImpl = fetch, maxWaitMs = Infinity } = {}) {
   const key = process.env.OPENALEX_API_KEY;
   const full = key ? `${url}${url.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(key)}` : url;
   for (let attempt = 1; ; attempt += 1) {
@@ -16,6 +18,6 @@ export async function getJson(url, { tries = 5, fetchImpl = fetch } = {}) {
     if (res.status !== 429 || attempt === tries) {
       throw Object.assign(new Error(`OpenAlex ${res.status} ${res.statusText} for ${url}`), { status: res.status });
     }
-    await sleep(Number(res.headers?.get?.("retry-after")) * 1000 || 2000 * attempt);
+    await sleep(Math.min(Number(res.headers?.get?.("retry-after")) * 1000 || 2000 * attempt, maxWaitMs));
   }
 }

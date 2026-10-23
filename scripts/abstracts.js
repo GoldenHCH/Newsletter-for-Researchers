@@ -12,11 +12,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ABSTRACTS_PATH = path.join(ROOT, "abstracts.json");
 const ENDPOINT = "https://api.openalex.org/works";
 
+// No abstract runs to thousands of words: a position past MAX_POSITION is bad
+// data, and honouring it would make the array below that long.
+export const MAX_POSITION = 20_000;
+
 export function rebuildAbstract(index) {
   if (!index) return null;
   const words = [];
   for (const [word, positions] of Object.entries(index)) {
-    for (const pos of positions) words[pos] = word;
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      if (Number.isInteger(pos) && pos >= 0 && pos <= MAX_POSITION) words[pos] = word;
+    }
   }
   const text = words.filter((w) => w !== undefined).join(" ").trim();
   return text || null;

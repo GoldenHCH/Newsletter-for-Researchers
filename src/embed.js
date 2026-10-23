@@ -11,18 +11,28 @@ function getClient() {
   return client;
 }
 
-export async function embedTexts(texts, { model }) {
+// timeoutMs and maxRetries are per request; left out, the OpenAI client's
+// defaults apply (10 minutes, 2 retries), which suit the batch scripts. The
+// connector sets both so a slow call stops costing tokens once it's given up on.
+export async function embedTexts(texts, { model, timeoutMs, maxRetries }) {
   if (texts.length === 0) return [];
   const openai = getClient();
   const vectors = new Array(texts.length);
   const batchSize = 64;
+  const options = {
+    ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
+    ...(maxRetries !== undefined ? { maxRetries } : {}),
+  };
 
   for (let i = 0; i < texts.length; i += batchSize) {
     const batch = texts.slice(i, i + batchSize);
-    const response = await openai.embeddings.create({
-      model,
-      input: batch,
-    });
+    const response = await openai.embeddings.create(
+      {
+        model,
+        input: batch,
+      },
+      options,
+    );
     response.data.forEach((row, idx) => {
       vectors[i + idx] = row.embedding;
     });

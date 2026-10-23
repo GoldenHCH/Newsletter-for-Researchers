@@ -1,24 +1,37 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { FIND_PAPERS, callerOf, createHandler } from "../api/mcp.js";
+import { FIND_PAPERS, LIMITED, UNAVAILABLE, createHandler } from "../api/mcp.js";
+import { ANTHROPIC_RANGES, ASSISTANT_CALLS_PER_HOUR, RANGES_RETRY_MS, RANGES_TTL_MS, blockList, createRangeSource, identify, inRanges, parseRanges } from "../src/callers.js";
 import {
   ABOUT_MAX,
   CALLS_PER_HOUR,
+  EMBED_TIMEOUT_MS,
+  PURGE_EVERY,
   checkAbout,
   createCallLog,
+  defaultCallLog,
+  defaultEmbed,
   findPapers,
   firstWords,
+  formatPapers,
   searchUrl,
   searchWords,
   sinceDate,
   toPaper,
+  withTimeout,
 } from "../src/connector.js";
+import { getJson } from "../src/openalex.js";
+import { MAX_POSITION, rebuildAbstract } from "../scripts/abstracts.js";
 import { hash, nextBriefing } from "../src/accounts.js";
 import { renderAccountPage, renderPrivacyPage } from "../src/accountPages.js";
 import { CONNECTOR_NOTE, DATA, buildAuthorPages } from "../src/site.js";
 
 const IP = "198.51.100.7";
+const OPENAI_IP = "203.0.113.5"; // in the test "OpenAI" range below
+const ANTHROPIC_IP = "160.79.105.1"; // in 160.79.104.0/21
+const RANGES = { openai: blockList(["203.0.113.0/24"]), anthropic: blockList(ANTHROPIC_RANGES) };
+const ranges = async () => RANGES;
 const ABOUT = "intercoder reliability in qualitative thematic analysis of interviews";
 const TODAY = new Date("2026-10-22T12:00:00Z");
 const LONG_ABSTRACT = Array.from({ length: 80 }, (_, i) => `w${i + 1}`).join(" ");
@@ -66,7 +79,12 @@ beforeEach(() => {
   quiet = vi.spyOn(console, "error").mockImplementation(() => {});
   embed.mockClear();
 });
-afterEach(() => quiet.mockRestore());
+afterEach(() => {
+  quiet.mockRestore();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+const logged = () => quiet.mock.calls.flat().join(" ");
 
 describe("find_papers search", () => {
   it("sends OpenAlex up to ten content words, never the whole text, and keeps acronyms", () => {
@@ -111,12 +129,25 @@ describe("find_papers search", () => {
     expect(toPaper(work(2, { authorships: authors.slice(0, 3) })).authors).toBe("Ann Lee, Bo Chen, Cy Diaz");
   });
 
+  it("encodes DOI characters a URL path can't carry, and lowercases the DOI", () => {
+    const paper = toPaper(work(1, { doi: "https://doi.org/10.1000/ABC<def>;x#y(1)" }));
+    expect(paper.url).toBe("https://doi.org/10.1000/abc%3Cdef%3E%3Bx%23y(1)");
+  });
+
   it("skips a paper with no DOI link, and figures or tables listed as works", () => {
     expect(toPaper(work(1, { doi: null }))).toBeNull();
     expect(toPaper(work(2, { doi: "" }))).toBeNull();
     expect(toPaper(work(3, { doi: "https://example.org/not-a-doi" }))).toBeNull();
     expect(toPaper(work(4, { title: "Figure 2 from Coding agreement in teams" }))).toBeNull();
-    expect(toPaper(work(5, { title: "" }))).toBeNull();
+    expect(toPaper(work(5, { title: "Table S1 from Coding agreement in teams" }))).toBeNull();
+    expect(toPaper(work(6, { title: "Supplementary material from Coding agreement in teams" }))).toBeNull();
+    expect(toPaper(work(7, { title: "" }))).toBeNull();
+  });
+
+  it("keeps real papers whose titles start with Table, Figure or Data", () => {
+    expect(toPaper(work(1, { title: "Table-based reasoning from scratch" }))).not.toBeNull();
+    expect(toPaper(work(2, { title: "Data from the field: a survey" }))).not.toBeNull();
+    expect(toPaper(work(3, { title: "Figure skating injuries from 2010 to 2020" }))).not.toBeNull();
   });
 
   it("trims an abstract to its first 60 words", () => {
@@ -156,6 +187,20 @@ describe("find_papers search", () => {
     ]);
   });
 
+  it("falls back to OpenAlex's order when the re-rank hangs, and withTimeout clears its timer", async () => {
+    vi.useFakeTimers();
+    const hung = vi.fn(() => new Promise(() => {}));
+    const pending = findPapers(ABOUT, { fetchJson: openalex(works(30)), embed: hung, today: TODAY });
+    await vi.advanceTimersByTimeAsync(EMBED_TIMEOUT_MS);
+    expect(titles(await pending)).toEqual(["Paper 1", "Paper 2", "Paper 3", "Paper 4", "Paper 5"]);
+    expect(logged()).toContain(`re-rank timed out after ${EMBED_TIMEOUT_MS}ms`);
+    await expect(withTimeout(Promise.resolve("ok"), 8000, "x")).resolves.toBe("ok");
+    expect(vi.getTimerCount()).toBe(0);
+    const slow = withTimeout(new Promise(() => {}), 10, "slow thing").then(null, (err) => err.code);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await slow).toBe("TIMEOUT");
+  });
+
   it("drops papers without a DOI and repeated titles before ranking", async () => {
     const results = [work(1, { doi: null }), work(2), work(3, { title: "Paper 2" }), ...works(4, 4)];
     const papers = await findPapers(ABOUT, { fetchJson: openalex(results), embed: null, today: TODAY });
@@ -171,6 +216,62 @@ describe("find_papers search", () => {
     expect(new URL(fetchJson.mock.calls[1][0]).searchParams.get("search")).toBe("intercoder OR reliability OR qualitative OR thematic OR analysis OR interviews");
     expect(titles(papers)).toEqual(["Paper 1", "Paper 2", "Paper 10", "Paper 11", "Paper 12"]);
   });
+
+  it("keeps the first search's papers when the wider search fails", async () => {
+    const fetchJson = vi.fn().mockResolvedValueOnce({ results: works(2) }).mockRejectedValueOnce(Object.assign(new Error("OpenAlex 503"), { status: 503 }));
+    const papers = await findPapers(ABOUT, { fetchJson, embed: null, today: TODAY });
+    expect(titles(papers)).toEqual(["Paper 1", "Paper 2"]);
+    expect(logged()).toContain("widening skipped: 503");
+  });
+
+  it("does not widen a one-word search", async () => {
+    const fetchJson = openalex(works(2));
+    const papers = await findPapers("ethnography", { fetchJson, embed: null, today: TODAY });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(titles(papers)).toEqual(["Paper 1", "Paper 2"]);
+  });
+
+  it("the default OpenAlex fetch goes to api.openalex.org with a timeout signal", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ results: works(6) }) });
+    vi.stubGlobal("fetch", fetchImpl);
+    expect(titles(await findPapers(ABOUT, { embed: null, today: TODAY }))).toEqual(["Paper 1", "Paper 2", "Paper 3", "Paper 4", "Paper 5"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(new URL(fetchImpl.mock.calls[0][0]).origin).toBe("https://api.openalex.org");
+    expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("caps one 429 wait at maxWaitMs, however long OpenAlex asks for", async () => {
+    vi.useFakeTimers();
+    const res = (status, body = {}) => ({ ok: status === 200, status, statusText: "x", headers: { get: () => "60" }, json: async () => body });
+    const fetchImpl = vi.fn().mockResolvedValueOnce(res(429)).mockResolvedValueOnce(res(200, { ok: 1 }));
+    const pending = getJson("https://api.openalex.org/works?search=x", { tries: 2, maxWaitMs: 3000, fetchImpl });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toEqual({ ok: 1 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const failing = getJson("https://api.openalex.org/works?search=x", { tries: 2, maxWaitMs: 3000, fetchImpl: vi.fn().mockResolvedValue(res(429)) });
+    const assertion = expect(failing).rejects.toMatchObject({ status: 429 });
+    await vi.advanceTimersByTimeAsync(3000);
+    await assertion;
+  });
+
+  it("re-ranks only with OPENAI_API_KEY, and the call log needs DATABASE_URL", () => {
+    expect(defaultEmbed({})).toBeNull();
+    expect(typeof defaultEmbed({ OPENAI_API_KEY: "k" })).toBe("function");
+    expect(() => defaultCallLog({})).toThrow("DATABASE_URL is not set");
+    expect(typeof defaultCallLog({ DATABASE_URL: "postgres://u:p@h.example/db" }).logCall).toBe("function");
+  });
+
+  it("formats one paper, and a paper with no year or abstract", () => {
+    const text = formatPapers([{ title: "T", authors: "", year: null, url: "https://doi.org/10.1/x", abstract: null }]);
+    expect(text.startsWith("1 paper from OpenAlex, published in the last three years:")).toBe(true);
+    expect(text).toContain("1. T\n   \n   https://doi.org/10.1/x\n   No abstract on OpenAlex.");
+  });
+
+  it("rebuilds an abstract and ignores positions that can't be real", () => {
+    expect(rebuildAbstract({ a: [0], b: [1] })).toBe("a b");
+    expect(rebuildAbstract({ a: [0], b: [1], zzz: [1e9, -1, 1.5, MAX_POSITION + 1], nope: "x" })).toBe("a b");
+    expect(rebuildAbstract(null)).toBeNull();
+  });
 });
 
 describe("input", () => {
@@ -182,6 +283,60 @@ describe("input", () => {
     expect(checkAbout("ab").error).toBe("Say what the user is stuck on or asking about, in at least 3 characters.");
     expect(checkAbout("x".repeat(ABOUT_MAX + 1)).error).toBe("That is 501 characters. Keep it to 500: the problem in a sentence or two.");
     expect(checkAbout("how is the work").error).toBe("Name the topic, the method or the question in a few more words.");
+  });
+});
+
+describe("who is calling", () => {
+  it("reads OpenAI's list and matches addresses against it", () => {
+    const cidrs = parseRanges({ creationTime: "t", prefixes: [{ ipv4Prefix: "1.2.3.0/24" }, { ipv6Prefix: "2001:db8::/32" }, { other: 1 }, null] });
+    expect(cidrs).toEqual(["1.2.3.0/24", "2001:db8::/32"]);
+    const list = blockList([...cidrs, "garbage", "9.9.9.9"]);
+    expect(inRanges(list, "1.2.3.4")).toBe(true);
+    expect(inRanges(list, "1.2.4.4")).toBe(false);
+    expect(inRanges(list, "2001:db8::1")).toBe(true);
+    expect(inRanges(list, "9.9.9.9")).toBe(true);
+    expect(inRanges(list, "not an ip")).toBe(false);
+    expect(inRanges(list, "unknown")).toBe(false);
+  });
+
+  it("fetches OpenAI's list once a day, keeps the last good one, and trusts no address while it has none", async () => {
+    let t = 0;
+    const json = { prefixes: [{ ipv4Prefix: "203.0.113.0/24" }] };
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => json });
+    const source = createRangeSource({ fetchImpl, now: () => t });
+    expect(inRanges(await source(), OPENAI_IP)).toBe(true);
+    t = RANGES_TTL_MS - 1;
+    await source();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toBe("https://openai.com/chatgpt-connectors.json");
+    expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    t = RANGES_TTL_MS;
+    fetchImpl.mockRejectedValueOnce(new Error("offline"));
+    expect(inRanges(await source(), OPENAI_IP)).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(logged()).toContain("OpenAI IP list unavailable (Error); ChatGPT ids use the last list");
+    t += RANGES_RETRY_MS - 1;
+    await source();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    t += 1;
+    await source();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    const empty = createRangeSource({ fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 503 }), now: () => 0 });
+    expect(inRanges(await empty(), OPENAI_IP)).toBe(false);
+    expect(logged()).toContain("OpenAI IP list unavailable (503); ChatGPT ids are not trusted");
+  });
+
+  it("counts a ChatGPT id only from OpenAI's addresses, and caps shared assistant addresses higher", () => {
+    const meta = { "openai/subject": "v1/8gLzXq0rTdbA3nKp2" };
+    expect(identify(meta, OPENAI_IP, RANGES)).toEqual({ caller: "openai:v1/8gLzXq0rTdbA3nKp2", ip: OPENAI_IP, assistant: "openai", callerLimit: CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+    expect(identify(meta, IP, RANGES)).toEqual({ caller: IP, ip: IP, assistant: null, callerLimit: CALLS_PER_HOUR, ipLimit: CALLS_PER_HOUR });
+    expect(identify(undefined, OPENAI_IP, RANGES)).toMatchObject({ caller: OPENAI_IP, callerLimit: ASSISTANT_CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+    expect(identify({}, ANTHROPIC_IP, RANGES)).toEqual({ caller: ANTHROPIC_IP, ip: ANTHROPIC_IP, assistant: "anthropic", callerLimit: ASSISTANT_CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+    for (const bad of ["", "has space", "x".repeat(201), 42, ["a"], { id: "a" }]) {
+      expect(identify({ "openai/subject": bad }, OPENAI_IP, RANGES).caller).toBe(OPENAI_IP);
+    }
+    expect(identify({ "openai/session": "s-1" }, OPENAI_IP, RANGES).caller).toBe(OPENAI_IP);
   });
 });
 
@@ -201,26 +356,27 @@ async function serve(handler) {
   return { url: `http://127.0.0.1:${server.address().port}/mcp`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-async function rpc(deps, method, params) {
-  const { url, close } = await serve(createHandler(deps));
+const HEADERS = { "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": IP };
+const withHeaders = (overrides) => Object.fromEntries(Object.entries({ ...HEADERS, ...overrides }).filter(([, v]) => v !== undefined));
+
+async function post(deps, payload, headers = {}) {
+  const { url, close } = await serve(createHandler({ ranges, ...deps }));
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": IP },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    });
+    const res = await fetch(url, { method: "POST", headers: withHeaders(headers), body: JSON.stringify(payload) });
     return { status: res.status, type: res.headers.get("content-type"), body: await res.json() };
   } finally {
     await close();
   }
 }
 
-const callFind = (deps, args, meta) => rpc(deps, "tools/call", { name: "find_papers", arguments: args, ...(meta ? { _meta: meta } : {}) });
+const rpc = (deps, method, params, headers) => post(deps, { jsonrpc: "2.0", id: 1, method, params }, headers);
+const callFind = (deps, args, meta, headers) => rpc(deps, "tools/call", { name: "find_papers", arguments: args, ...(meta ? { _meta: meta } : {}) }, headers);
 const SUBJECT = "v1/8gLzXq0rTdbA3nKp2";
 const okLog = () => {
   const logCall = vi.fn().mockResolvedValue({ limited: false });
   return { logCall, log: () => ({ logCall }) };
 };
+const identity = (over = {}) => ({ tool: "find_papers", caller: IP, ip: IP, assistant: null, callerLimit: CALLS_PER_HOUR, ipLimit: CALLS_PER_HOUR, ...over });
 
 describe("/mcp", () => {
   it("lists find_papers: read-only, no sign-in, and `about` of 3 to 500 characters", async () => {
@@ -265,25 +421,36 @@ describe("/mcp", () => {
     expect(text).toContain("1. Paper 26\n   Author 26 · 2025\n   https://doi.org/10.1234/paper.26\n   Abstract of paper 26 on coding agreement.");
     expect(text).toContain(`2. Paper 25\n   Author 25 · 2025\n   https://doi.org/10.1234/paper.25\n   ${LONG_ABSTRACT.split(" ").slice(0, 60).join(" ")}…`);
     expect(text).not.toContain("Paper 1\n");
-    expect(logCall).toHaveBeenCalledWith({ tool: "find_papers", caller: IP });
-    expect(Object.keys(logCall.mock.calls[0][0]).sort()).toEqual(["caller", "tool"]);
+    expect(logCall).toHaveBeenCalledWith(identity());
+    expect(Object.keys(logCall.mock.calls[0][0]).sort()).toEqual(["assistant", "caller", "callerLimit", "ip", "ipLimit", "tool"]);
   });
 
-  it("counts a ChatGPT call by its anonymized user id, not OpenAI's IP", async () => {
+  it("counts a ChatGPT call by its anonymized user id when it comes from OpenAI's addresses", async () => {
     const { logCall, log } = okLog();
     const meta = { "openai/subject": SUBJECT, "openai/locale": "en-US", "openai/userAgent": "ChatGPT" };
-    await callFind({ log, find: vi.fn().mockResolvedValue([]) }, { about: ABOUT }, meta);
-    expect(logCall).toHaveBeenCalledWith({ tool: "find_papers", caller: `openai:${SUBJECT}` });
+    await callFind({ log, find: vi.fn().mockResolvedValue([]) }, { about: ABOUT }, meta, { "x-real-ip": OPENAI_IP });
+    expect(logCall).toHaveBeenCalledWith(identity({ caller: `openai:${SUBJECT}`, ip: OPENAI_IP, assistant: "openai", ipLimit: ASSISTANT_CALLS_PER_HOUR }));
   });
 
-  it("falls back to the IP when there is no usable user id", () => {
-    expect(callerOf(undefined, IP)).toBe(IP);
-    expect(callerOf({}, IP)).toBe(IP);
-    expect(callerOf({ "openai/session": "s-1" }, IP)).toBe(IP);
-    for (const bad of ["", "has space", "x".repeat(201), 42, ["a"], { id: "a" }]) {
-      expect(callerOf({ "openai/subject": bad }, IP)).toBe(IP);
-    }
-    expect(callerOf({ "openai/subject": SUBJECT }, IP)).toBe(`openai:${SUBJECT}`);
+  it("ignores a user id sent from an address that isn't OpenAI's", async () => {
+    const { logCall, log } = okLog();
+    await callFind({ log, find: vi.fn().mockResolvedValue([]) }, { about: ABOUT }, { "openai/subject": "made-up-1" });
+    expect(logCall).toHaveBeenCalledWith(identity());
+  });
+
+  it("gives Anthropic's shared addresses the higher cap", async () => {
+    const { logCall, log } = okLog();
+    await callFind({ log, find: vi.fn().mockResolvedValue([]) }, { about: ABOUT }, undefined, { "x-real-ip": ANTHROPIC_IP });
+    expect(logCall).toHaveBeenCalledWith(identity({ caller: ANTHROPIC_IP, ip: ANTHROPIC_IP, assistant: "anthropic", callerLimit: ASSISTANT_CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR }));
+  });
+
+  it("counts by the first x-forwarded-for hop, then the socket, when x-real-ip is absent", async () => {
+    const { logCall, log } = okLog();
+    const find = vi.fn().mockResolvedValue([]);
+    await callFind({ log, find }, { about: ABOUT }, undefined, { "x-real-ip": undefined, "x-forwarded-for": "192.0.2.9, 10.0.0.1" });
+    expect(logCall).toHaveBeenLastCalledWith(identity({ caller: "192.0.2.9", ip: "192.0.2.9" }));
+    await callFind({ log, find }, { about: ABOUT }, undefined, { "x-real-ip": undefined });
+    expect(logCall).toHaveBeenLastCalledWith(identity({ caller: "127.0.0.1", ip: "127.0.0.1" }));
   });
 
   it("says so in plain words when nothing matches", async () => {
@@ -301,18 +468,37 @@ describe("/mcp", () => {
     const { status, body } = await callFind({ log: () => ({ logCall }), find }, { about: ABOUT });
     expect(status).toBe(200);
     expect(body.result.isError).toBe(true);
-    expect(body.result.content[0].text).toBe(
-      "Afterword answers 20 paper searches an hour from one user or network address, and this one has used them. Try again in an hour.",
-    );
+    expect(body.result.content[0].text).toBe(LIMITED);
+    expect(LIMITED).toBe("Afterword answers 20 paper searches an hour from one user or network address, and this one has used them. Try again in an hour.");
     expect(find).not.toHaveBeenCalled();
   });
 
-  it("still searches when the call log fails", async () => {
-    const logCall = vi.fn().mockRejectedValue(new Error("neon down"));
+  it("still searches when the call log is slow", async () => {
+    const logCall = vi.fn(() => new Promise(() => {}));
     const find = vi.fn().mockResolvedValue([]);
-    const { body } = await callFind({ log: () => ({ logCall }), find }, { about: ABOUT });
+    const { body } = await callFind({ log: () => ({ logCall }), find, logTimeoutMs: 20 }, { about: ABOUT });
     expect(find).toHaveBeenCalledWith(ABOUT);
     expect(body.result.isError).toBeUndefined();
+    expect(logged()).toContain("call log timed out after 20ms");
+  });
+
+  it("does not search when the call log is broken: no table, no DATABASE_URL, a failed query", async () => {
+    const cases = [
+      () => ({ logCall: vi.fn().mockRejectedValue(Object.assign(new Error('relation "mcp_calls" does not exist'), { code: "42P01" })) }),
+      () => {
+        throw new Error("DATABASE_URL is not set");
+      },
+      () => ({ logCall: vi.fn().mockRejectedValue(new Error("neon down")) }),
+    ];
+    for (const log of cases) {
+      const find = vi.fn();
+      const { status, body } = await callFind({ log, find }, { about: ABOUT });
+      expect(status).toBe(200);
+      expect(body.result).toEqual({ content: [{ type: "text", text: UNAVAILABLE }], isError: true });
+      expect(find).not.toHaveBeenCalled();
+    }
+    expect(logged()).toContain("DATABASE_URL is not set");
+    expect(logged()).toContain("does not exist");
   });
 
   it("refuses bad input as a tool error, before logging or searching", async () => {
@@ -338,9 +524,8 @@ describe("/mcp", () => {
     const error = Object.assign(new Error(`OpenAlex 503 Service Unavailable for ${searchUrl(ABOUT)}`), { status: 503 });
     const { body } = await callFind({ log: okLog().log, find: vi.fn().mockRejectedValue(error) }, { about: ABOUT });
     expect(body.result).toEqual({ content: [{ type: "text", text: "The paper search didn't answer just now. Try again in a minute." }], isError: true });
-    const logged = quiet.mock.calls.flat().join(" ");
-    expect(logged).toContain("503");
-    expect(logged).not.toMatch(/intercoder|reliability/);
+    expect(logged()).toContain("503");
+    expect(logged()).not.toMatch(/intercoder|reliability/);
   });
 
   it("answers an unknown tool with a JSON-RPC error", async () => {
@@ -349,9 +534,47 @@ describe("/mcp", () => {
     expect(body.error.message).toContain("Unknown tool: record_work");
   });
 
+  it("refuses a batch of messages with 400, before any search", async () => {
+    const { logCall, log } = okLog();
+    const find = vi.fn();
+    const call = { jsonrpc: "2.0", method: "tools/call", params: { name: "find_papers", arguments: { about: ABOUT } } };
+    const { status, body } = await post({ log, find }, [{ ...call, id: 1 }, { ...call, id: 2 }]);
+    expect(status).toBe(400);
+    expect(body).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "Invalid Request: send one JSON-RPC message per request, not a batch." }, id: null });
+    expect(logCall).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 Parse error when Vercel's body getter throws on invalid JSON", async () => {
+    const handler = createHandler({ log: okLog().log, find: vi.fn(), ranges });
+    const server = http.createServer((req, res) => {
+      Object.defineProperty(req, "body", {
+        get() {
+          throw new Error("Invalid JSON");
+        },
+      });
+      handler(req, res);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/mcp`, { method: "POST", headers: withHeaders({}), body: "{not json" });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("logs a client the transport turns away, such as one that accepts only JSON", async () => {
+    const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { accept: "application/json" });
+    expect(status).toBe(406);
+    expect(body.error.message).toContain("Not Acceptable");
+    expect(logged()).toContain("[mcp] protocol: Not Acceptable");
+  });
+
   it("refuses GET and every other method with 405, and logs nothing", async () => {
     const { logCall, log } = okLog();
-    const { url, close } = await serve(createHandler({ log, find: vi.fn() }));
+    const { url, close } = await serve(createHandler({ log, find: vi.fn(), ranges }));
     try {
       for (const method of ["GET", "DELETE", "PUT"]) {
         const res = await fetch(url, { method, headers: { accept: "text/event-stream" } });
@@ -368,39 +591,50 @@ describe("/mcp", () => {
 });
 
 describe("call log in Postgres", () => {
-  function fakeSql(calls = 0) {
+  function fakeSql({ caller = 0, ip = 0 } = {}) {
     const queries = [];
     const sql = async (strings, ...values) => {
       const text = strings.join("?").replace(/\s+/g, " ").trim();
       queries.push({ text, values });
-      return text.startsWith("select") ? [{ calls }] : [];
+      return text.startsWith("select") ? [{ caller, ip }] : [];
     };
     return { sql, queries };
   }
+  const SELECT =
+    "select count(*) filter (where caller_hash = ?)::int as caller, count(*) filter (where ip_hash = ?)::int as ip from mcp_calls where ts > now() - interval '1 hour' and (caller_hash = ? or ip_hash = ?)";
 
-  it("deletes rows older than 15 days, counts the last hour for this caller's hash, then logs the call", async () => {
-    const { sql, queries } = fakeSql(3);
-    expect(await createCallLog(sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: false });
-    expect(queries.map((q) => q.text)).toEqual([
-      "delete from mcp_calls where ts < now() - interval '15 days'",
-      "select count(*)::int as calls from mcp_calls where caller_hash = ? and ts > now() - interval '1 hour'",
-      "insert into mcp_calls (tool, caller_hash) values (?, ?)",
-    ]);
-    expect(queries[1].values).toEqual([hash(IP)]);
-    expect(queries[2].values).toEqual(["find_papers", hash(IP)]);
+  it("purges rows older than 15 days on one call in twenty, counts the last hour for the caller and the address, then logs the call", async () => {
+    const { sql, queries } = fakeSql({ caller: 3, ip: 3 });
+    expect(await createCallLog(sql, { random: () => 0 }).logCall(identity())).toEqual({ limited: false });
+    expect(queries.map((q) => q.text)).toEqual(["delete from mcp_calls where ts < now() - interval '15 days'", SELECT, "insert into mcp_calls (tool, caller_hash, ip_hash) values (?, ?, ?)"]);
+    expect(queries[1].values).toEqual([hash(IP), hash(IP), hash(IP), hash(IP)]);
+    expect(queries[2].values).toEqual(["find_papers", hash(IP), hash(IP)]);
     expect(JSON.stringify(queries)).not.toContain(IP);
+
+    const skip = fakeSql();
+    await createCallLog(skip.sql, { random: () => 1 / PURGE_EVERY }).logCall(identity());
+    expect(skip.queries.map((q) => q.text)).toEqual([SELECT, "insert into mcp_calls (tool, caller_hash, ip_hash) values (?, ?, ?)"]);
   });
 
-  it("stores a ChatGPT user id only as a hash", async () => {
-    const { sql, queries } = fakeSql(0);
-    await createCallLog(sql).logCall({ tool: "find_papers", caller: `openai:${SUBJECT}` });
-    expect(queries[2].values).toEqual(["find_papers", hash(`openai:${SUBJECT}`)]);
+  it("stores a ChatGPT user id and OpenAI's address only as hashes", async () => {
+    const { sql, queries } = fakeSql();
+    await createCallLog(sql, { random: () => 1 }).logCall(identity({ caller: `openai:${SUBJECT}`, ip: OPENAI_IP }));
+    expect(queries[1].values).toEqual(["find_papers", hash(`openai:${SUBJECT}`), hash(OPENAI_IP)]);
     expect(JSON.stringify(queries)).not.toContain(SUBJECT);
+    expect(JSON.stringify(queries)).not.toContain(OPENAI_IP);
   });
 
-  it(`limits from the ${CALLS_PER_HOUR + 1}st call in an hour`, async () => {
-    expect(await createCallLog(fakeSql(CALLS_PER_HOUR - 1).sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: false });
-    expect(await createCallLog(fakeSql(CALLS_PER_HOUR).sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: true });
+  it(`limits from the ${CALLS_PER_HOUR + 1}st call in an hour by the caller, and by the address at its own cap`, async () => {
+    const log = (counts) => createCallLog(fakeSql(counts).sql, { random: () => 1 });
+    expect(await log({ caller: CALLS_PER_HOUR - 1, ip: CALLS_PER_HOUR - 1 }).logCall(identity())).toEqual({ limited: false });
+    expect(await log({ caller: CALLS_PER_HOUR, ip: CALLS_PER_HOUR }).logCall(identity())).toEqual({ limited: true });
+    // A ChatGPT user under their own cap, on an OpenAI address that is over its higher cap.
+    const shared = identity({ caller: `openai:${SUBJECT}`, ip: OPENAI_IP, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+    expect(await log({ caller: 1, ip: ASSISTANT_CALLS_PER_HOUR - 1 }).logCall(shared)).toEqual({ limited: false });
+    expect(await log({ caller: 1, ip: ASSISTANT_CALLS_PER_HOUR }).logCall(shared)).toEqual({ limited: true });
+    // Many Claude users on one Anthropic address get the higher cap as the caller too.
+    const anthropic = identity({ caller: ANTHROPIC_IP, ip: ANTHROPIC_IP, callerLimit: ASSISTANT_CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+    expect(await log({ caller: CALLS_PER_HOUR, ip: CALLS_PER_HOUR }).logCall(anthropic)).toEqual({ limited: false });
   });
 });
 
@@ -410,13 +644,16 @@ describe("routing, storage and copy", () => {
     expect(rewrites).toContainEqual({ source: "/mcp", destination: "/api/mcp" });
   });
 
-  it("the migration stores the tool, the caller's hash and the time, and nothing else", () => {
+  it("the migration stores the tool, the caller's and the address's hashes and the time, and indexes the purge", () => {
     const sql = readFileSync(new URL("../db/migrations/007_mcp_calls.sql", import.meta.url), "utf8");
     const code = sql.replace(/--.*$/gm, "");
     expect(code).toMatch(/create table if not exists mcp_calls \(/);
     expect(code).not.toMatch(/\b(drop|alter|truncate|delete|update)\b/i);
     const columns = [...code.matchAll(/^ {2}(\w+) /gm)].map((m) => m[1]);
-    expect(columns).toEqual(["id", "tool", "caller_hash", "ts"]);
+    expect(columns).toEqual(["id", "tool", "caller_hash", "ip_hash", "ts"]);
+    expect(code).toMatch(/create index if not exists \w+ on mcp_calls \(caller_hash, ts\)/);
+    expect(code).toMatch(/create index if not exists \w+ on mcp_calls \(ip_hash, ts\)/);
+    expect(code).toMatch(/create index if not exists \w+ on mcp_calls \(ts\)/);
   });
 
   it("shows the way in on /account and on author pages, without the word free", () => {
@@ -436,7 +673,7 @@ describe("routing, storage and copy", () => {
   it("the privacy page covers the connector, and names OpenAI only when it re-ranks", () => {
     const off = renderPrivacyPage();
     expect(off).toContain(
-      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address, or from ChatGPT, the anonymous user ID ChatGPT sends.",
+      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends.",
     );
     expect(off).not.toContain("for a day.</p>\n<p>Before a page");
     const on = renderPrivacyPage({ connectorRerank: true });

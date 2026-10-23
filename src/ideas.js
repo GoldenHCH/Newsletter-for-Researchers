@@ -1,4 +1,5 @@
 import { cosine } from "./embed.js";
+import { squash } from "./text.js";
 
 // "Ideas for your next study" for one author: what their recent papers have
 // already done and what they say is still open (limitations, open questions,
@@ -23,8 +24,7 @@ export const REPEAT_OVERLAP = 0.6;
 export const MIN_OPEN_IDEAS = 2;
 
 const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length;
-// Quote checks ignore case, punctuation and spacing differences only.
-export const squash = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export { squash };
 export const quoted = (haystack, quote) => words(quote) >= 4 && squash(haystack).includes(squash(quote));
 
 export function workText(w) {

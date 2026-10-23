@@ -5,15 +5,15 @@ import { hash } from "./accounts.js";
 import { normalizeDoi } from "./authors.js";
 import { cosine, embedTexts } from "./embed.js";
 import { getJson } from "./openalex.js";
-import { contentWords } from "./send.js";
+import { contentWords } from "./text.js";
 
 // Afterword as a connector in Claude and ChatGPT, Phase 0
 // (docs/designs/reader-work-connector.md): find_papers, with no sign-in.
 // An OpenAlex works search over the last three years, re-ranked by embedding
 // similarity to the reader's words when OPENAI_API_KEY is set. No model
 // writes anything on our side: the reader's assistant explains the fit.
-// Each call is logged as the tool name, a SHA-256 hash of the caller (the IP,
-// or ChatGPT's anonymized user id; see api/mcp.js) and the time
+// Each call is logged as the tool name, a SHA-256 hash of the caller and of
+// the IP (src/callers.js says who the caller is) and the time
 // (db/migrations/007_mcp_calls.sql), for the rate limit and the Phase 1 count.
 // The words themselves are never stored and never logged.
 
@@ -24,32 +24,40 @@ export const RESULTS = 5;
 export const POOL = 25;
 export const YEARS = 3;
 export const CALLS_PER_HOUR = 20;
+export const PURGE_EVERY = 20; // calls, on average, between purges of rows past 15 days
 export const ABSTRACT_WORDS = 60;
 // Up to ten words of the reader's text go to OpenAlex, never the whole text,
 // as in the weekly send (src/send.js).
 const SEARCH_WORDS = 10;
 const EMBED_WORDS = 300;
 const OPENALEX_TIMEOUT_MS = 8000;
-const EMBED_TIMEOUT_MS = 8000;
+// One wait on a 429 is capped here: a reader in a chat can't sit through the
+// minute OpenAlex sometimes asks for.
+const OPENALEX_WAIT_MS = 3000;
+export const EMBED_TIMEOUT_MS = 8000;
 const FIELDS = "id,doi,title,publication_year,authorships,abstract_inverted_index";
 // Research outputs only, as in scripts/history.js.
 const TYPES = "article|conference-paper|preprint|book-chapter|book|review|dissertation|report";
-const FRAGMENT = /^(figure|table|data|supplementary)\b[^]{0,20}\bfrom\b/i;
+// "Figure 2 from …", "Table S1 from …", "Supplementary material from …": one
+// short token between the keyword and "from", so "Table-based reasoning from
+// scratch" and "Data from the field" stay. As in scripts/history.js.
+const FRAGMENT = /^(figure|table|data|supplementary)\s+\S{1,20}\s+from\b/i;
 const DOI_SHAPE = /^10\.[0-9]{4,9}\/\S+$/;
 
 const clean = (s) => String(s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 // DOIs hold characters a URL path can't ("<", ";", "#"); "/" and ":" stay.
 const pathSafe = (s) => s.replace(/[^A-Za-z0-9\-._~:/()]/g, (c) => encodeURIComponent(c));
 
+// Rejects with code "TIMEOUT", so a caller can tell a slow answer from a broken one.
 export function withTimeout(promise, ms, what) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms);
+    timer = setTimeout(() => reject(Object.assign(new Error(`${what} timed out after ${ms}ms`), { code: "TIMEOUT" })), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// What goes to OpenAlex: the content words of the weekly send (src/send.js),
+// What goes to OpenAlex: the content words of the weekly send (src/text.js),
 // plus the two-letter acronyms it drops as too short (AI, UX, VR), at most ten.
 export function searchWords(about) {
   const acronyms = (String(about).match(/\b[A-Z]{2}\b/g) ?? []).map((w) => w.toLowerCase());
@@ -116,16 +124,18 @@ export async function rerank(about, pool, embed) {
     .map(({ p }) => p);
 }
 
-// Embeddings only when OPENAI_API_KEY is set; otherwise OpenAlex's order.
+// Embeddings only when OPENAI_API_KEY is set; otherwise OpenAlex's order. The
+// call gives up when the re-rank does, with no retries, so a slow answer
+// stops costing tokens once it's no longer wanted.
 export function defaultEmbed(env = process.env) {
-  return env.OPENAI_API_KEY ? (texts) => embedTexts(texts, { model: config.embeddingModel }) : null;
+  return env.OPENAI_API_KEY ? (texts) => embedTexts(texts, { model: config.embeddingModel, timeoutMs: EMBED_TIMEOUT_MS, maxRetries: 0 }) : null;
 }
 
-const fetchOpenAlex = (url) =>
-  getJson(url, { tries: 2, fetchImpl: (u) => fetch(u, { signal: AbortSignal.timeout(OPENALEX_TIMEOUT_MS) }) });
+export const fetchOpenAlex = (url) =>
+  getJson(url, { tries: 2, maxWaitMs: OPENALEX_WAIT_MS, fetchImpl: (u) => fetch(u, { signal: AbortSignal.timeout(OPENALEX_TIMEOUT_MS) }) });
 
 // The five papers for `about` (already passed through checkAbout). A failed
-// or slow re-rank falls back to OpenAlex's order; a failed search throws.
+// or slow re-rank falls back to OpenAlex's order; a failed first search throws.
 export async function findPapers(about, { fetchJson = fetchOpenAlex, embed = defaultEmbed(), today = new Date() } = {}) {
   const words = searchWords(about);
   const pool = [];
@@ -140,8 +150,15 @@ export async function findPapers(about, { fetchJson = fetchOpenAlex, embed = def
   };
   add((await fetchJson(searchUrl(words.join(" "), today)))?.results);
   // A long, specific text can match too little with all its words: then any
-  // of them will do, still in OpenAlex's relevance order.
-  if (pool.length < RESULTS && words.length > 1) add((await fetchJson(searchUrl(words.join(" OR "), today)))?.results);
+  // of them will do, still in OpenAlex's relevance order. If that second
+  // search fails, the first one's papers are still worth giving.
+  if (pool.length < RESULTS && words.length > 1) {
+    try {
+      add((await fetchJson(searchUrl(words.join(" OR "), today)))?.results);
+    } catch (err) {
+      console.error(`[connector] widening skipped: ${err.status ?? err.name}`);
+    }
+  }
   let ranked = pool;
   if (embed && pool.length > 1) {
     try {
@@ -171,19 +188,24 @@ export function formatPapers(papers) {
 
 // --- The call log (db/migrations/007_mcp_calls.sql) ---
 
-export function createCallLog(sql) {
+export function createCallLog(sql, { random = Math.random } = {}) {
   return {
-    // Logs this call and says whether its caller is over the hourly limit.
-    // Every call counts, limited ones too, as in send_log (src/accounts.js).
-    // Rows stay 15 days: the Phase 1 decision reads two weeks of calls.
-    async logCall({ tool, caller }) {
+    // Logs this call and says whether its caller, or its address, is over the
+    // hourly cap (src/callers.js picks both). Every call counts, limited ones
+    // too, as in send_log (src/accounts.js). Rows stay 15 days: the Phase 1
+    // decision reads two weeks of calls. The purge runs on one call in
+    // PURGE_EVERY, not every call.
+    async logCall({ tool, caller, ip, callerLimit = CALLS_PER_HOUR, ipLimit = CALLS_PER_HOUR }) {
       const callerHash = hash(caller);
-      await sql`delete from mcp_calls where ts < now() - interval '15 days'`;
+      const ipHash = hash(ip);
+      if (random() < 1 / PURGE_EVERY) await sql`delete from mcp_calls where ts < now() - interval '15 days'`;
       const [counts] = await sql`
-        select count(*)::int as calls from mcp_calls
-        where caller_hash = ${callerHash} and ts > now() - interval '1 hour'`;
-      await sql`insert into mcp_calls (tool, caller_hash) values (${tool}, ${callerHash})`;
-      return { limited: counts.calls >= CALLS_PER_HOUR };
+        select count(*) filter (where caller_hash = ${callerHash})::int as caller,
+               count(*) filter (where ip_hash = ${ipHash})::int as ip
+        from mcp_calls
+        where ts > now() - interval '1 hour' and (caller_hash = ${callerHash} or ip_hash = ${ipHash})`;
+      await sql`insert into mcp_calls (tool, caller_hash, ip_hash) values (${tool}, ${callerHash}, ${ipHash})`;
+      return { limited: counts.caller >= callerLimit || counts.ip >= ipLimit };
     },
   };
 }
