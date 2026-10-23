@@ -1,0 +1,15 @@
+[
+  {
+    "slug": "nathan-frischknecht",
+    "name": "Nathan Frischknecht",
+    "openalexAuthorId": "A5120117366",
+    "label": "SIGDOC 2025",
+    "paper": {
+      "doi": "10.1145/3711670.3764653",
+      "title": "Boosting Cluster Analysis in User Research with Artificial Intelligence",
+      "authors": ["Nathan Frischknecht"],
+      "venue": "ACM International Conference on Design of Communication (SIGDOC)",
+      "year": 2025
+    }
+  }
+]

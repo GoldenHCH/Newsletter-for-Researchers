@@ -10917,5 +10917,105 @@
         "from": "Power, Consent, and The Body: #MeToo and The Handmaid’s Tale"
       }
     ]
+  },
+  "nathan-frischknecht": {
+    "basis": "anchor",
+    "model": "gpt-6.1-sol",
+    "worksUsed": 1,
+    "flagged": false,
+    "ideas": [
+      {
+        "idea": "Compare small UX teams’ facilitation workload and participation balance with text-tool versus voice-cohost configurations from Wang’s study.",
+        "why": "Extending AI support beyond insight synthesis, Wang’s study adds live-conversation roles and modalities whose effects small teams could test.",
+        "paper": {
+          "title": "Designing AI-Supported Focus Groups: A Role x Modality Playbook",
+          "authors": [
+            "Zhiqing Wang",
+            "Steven P. Dow"
+          ],
+          "date": "2026-06-10",
+          "url": "https://doi.org/10.48550/arxiv.2606.11835"
+        },
+        "builtOn": "Boosting Cluster Analysis in User Research with Artificial Intelligence",
+        "youWrote": {
+          "kind": "abstract",
+          "quote": "By combining traditional matrix-based clustering with AI-generated similarity scoring, the team synthesized insights faster while still providing value.",
+          "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+        }
+      },
+      {
+        "idea": "Compare novice UX researchers’ persona fidelity and completion time using directed content analysis from Couto’s study versus unaided interview synthesis.",
+        "why": "Addressing limited analysis expertise, Couto’s study adds directed qualitative content analysis for persona creation, which could support novice researchers.",
+        "paper": {
+          "title": "Applying directed qualitative content analysis for data-driven persona creation: a case study on user-centered digital marketplace development",
+          "authors": [
+            "Fábio André Pereira Couto",
+            "Mariana Curado Malta"
+          ],
+          "date": "2026-01-29",
+          "url": "https://doi.org/10.1093/iwc/iwag010"
+        },
+        "builtOn": "Boosting Cluster Analysis in User Research with Artificial Intelligence",
+        "youWrote": {
+          "kind": "abstract",
+          "quote": "time-consuming and inaccessible to small teams with limited data analysis expertise",
+          "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+        }
+      },
+      {
+        "idea": "Test design changes derived from existing clustered insights through A/B experiments with online shoppers, using Kosheleva’s proposed qualitative–quantitative integration.",
+        "why": "Extending the thematic framework’s link to design decisions, Kosheleva’s study adds a rationale for quantitative validation of qualitative hypotheses.",
+        "paper": {
+          "title": "Qualitative and Quantitative Methods in UX Research: a System Analysis of Modern Solutions",
+          "authors": [
+            "A. V. Kosheleva",
+            "E. V. Kislitsyn",
+            "A. V. Kosheleva",
+            "E. V. Kislitsyn"
+          ],
+          "date": "2026-01-01",
+          "url": "https://elar.urfu.ru/handle/10995/149506"
+        },
+        "builtOn": "Boosting Cluster Analysis in User Research with Artificial Intelligence",
+        "youWrote": {
+          "kind": "abstract",
+          "quote": "The final thematic framework led directly to design decisions for a live product.",
+          "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+        }
+      }
+    ],
+    "done": [
+      {
+        "kind": "method",
+        "text": "Focus groups informing a new web resource",
+        "quote": "conducting focus groups with university faculty aimed at informing the design of a new web resource",
+        "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+      },
+      {
+        "kind": "population",
+        "text": "University faculty",
+        "quote": "conducting focus groups with university faculty",
+        "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+      },
+      {
+        "kind": "method",
+        "text": "Traditional matrix-based clustering",
+        "quote": "By combining traditional matrix-based clustering with AI-generated similarity scoring",
+        "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+      },
+      {
+        "kind": "method",
+        "text": "AI-generated similarity scoring for clustering qualitative insights",
+        "quote": "By combining traditional matrix-based clustering with AI-generated similarity scoring",
+        "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+      },
+      {
+        "kind": "artifact",
+        "text": "Thematic framework informing live-product design decisions",
+        "quote": "The final thematic framework led directly to design decisions for a live product",
+        "from": "Boosting Cluster Analysis in User Research with Artificial Intelligence"
+      }
+    ],
+    "open": []
   }
 }
