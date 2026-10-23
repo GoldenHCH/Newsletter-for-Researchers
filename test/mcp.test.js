@@ -1,7 +1,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { FIND_PAPERS, createHandler } from "../api/mcp.js";
+import { FIND_PAPERS, callerOf, createHandler } from "../api/mcp.js";
 import {
   ABOUT_MAX,
   CALLS_PER_HOUR,
@@ -215,7 +215,8 @@ async function rpc(deps, method, params) {
   }
 }
 
-const callFind = (deps, args) => rpc(deps, "tools/call", { name: "find_papers", arguments: args });
+const callFind = (deps, args, meta) => rpc(deps, "tools/call", { name: "find_papers", arguments: args, ...(meta ? { _meta: meta } : {}) });
+const SUBJECT = "v1/8gLzXq0rTdbA3nKp2";
 const okLog = () => {
   const logCall = vi.fn().mockResolvedValue({ limited: false });
   return { logCall, log: () => ({ logCall }) };
@@ -264,8 +265,25 @@ describe("/mcp", () => {
     expect(text).toContain("1. Paper 26\n   Author 26 · 2025\n   https://doi.org/10.1234/paper.26\n   Abstract of paper 26 on coding agreement.");
     expect(text).toContain(`2. Paper 25\n   Author 25 · 2025\n   https://doi.org/10.1234/paper.25\n   ${LONG_ABSTRACT.split(" ").slice(0, 60).join(" ")}…`);
     expect(text).not.toContain("Paper 1\n");
-    expect(logCall).toHaveBeenCalledWith({ tool: "find_papers", ip: IP });
-    expect(Object.keys(logCall.mock.calls[0][0]).sort()).toEqual(["ip", "tool"]);
+    expect(logCall).toHaveBeenCalledWith({ tool: "find_papers", caller: IP });
+    expect(Object.keys(logCall.mock.calls[0][0]).sort()).toEqual(["caller", "tool"]);
+  });
+
+  it("counts a ChatGPT call by its anonymized user id, not OpenAI's IP", async () => {
+    const { logCall, log } = okLog();
+    const meta = { "openai/subject": SUBJECT, "openai/locale": "en-US", "openai/userAgent": "ChatGPT" };
+    await callFind({ log, find: vi.fn().mockResolvedValue([]) }, { about: ABOUT }, meta);
+    expect(logCall).toHaveBeenCalledWith({ tool: "find_papers", caller: `openai:${SUBJECT}` });
+  });
+
+  it("falls back to the IP when there is no usable user id", () => {
+    expect(callerOf(undefined, IP)).toBe(IP);
+    expect(callerOf({}, IP)).toBe(IP);
+    expect(callerOf({ "openai/session": "s-1" }, IP)).toBe(IP);
+    for (const bad of ["", "has space", "x".repeat(201), 42, ["a"], { id: "a" }]) {
+      expect(callerOf({ "openai/subject": bad }, IP)).toBe(IP);
+    }
+    expect(callerOf({ "openai/subject": SUBJECT }, IP)).toBe(`openai:${SUBJECT}`);
   });
 
   it("says so in plain words when nothing matches", async () => {
@@ -277,14 +295,14 @@ describe("/mcp", () => {
     );
   });
 
-  it(`stops at ${CALLS_PER_HOUR} calls an hour from one IP with a tool error in plain words`, async () => {
+  it(`stops at ${CALLS_PER_HOUR} calls an hour from one caller with a tool error in plain words`, async () => {
     const logCall = vi.fn().mockResolvedValue({ limited: true });
     const find = vi.fn();
     const { status, body } = await callFind({ log: () => ({ logCall }), find }, { about: ABOUT });
     expect(status).toBe(200);
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toBe(
-      "Afterword answers 20 paper searches an hour from one network address, and this one has used them. Try again in an hour.",
+      "Afterword answers 20 paper searches an hour from one user or network address, and this one has used them. Try again in an hour.",
     );
     expect(find).not.toHaveBeenCalled();
   });
@@ -360,22 +378,29 @@ describe("call log in Postgres", () => {
     return { sql, queries };
   }
 
-  it("deletes rows older than a day, counts the last hour for this IP hash, then logs the call", async () => {
+  it("deletes rows older than 15 days, counts the last hour for this caller's hash, then logs the call", async () => {
     const { sql, queries } = fakeSql(3);
-    expect(await createCallLog(sql).logCall({ tool: "find_papers", ip: IP })).toEqual({ limited: false });
+    expect(await createCallLog(sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: false });
     expect(queries.map((q) => q.text)).toEqual([
-      "delete from mcp_calls where ts < now() - interval '1 day'",
-      "select count(*)::int as calls from mcp_calls where ip_hash = ? and ts > now() - interval '1 hour'",
-      "insert into mcp_calls (tool, ip_hash) values (?, ?)",
+      "delete from mcp_calls where ts < now() - interval '15 days'",
+      "select count(*)::int as calls from mcp_calls where caller_hash = ? and ts > now() - interval '1 hour'",
+      "insert into mcp_calls (tool, caller_hash) values (?, ?)",
     ]);
     expect(queries[1].values).toEqual([hash(IP)]);
     expect(queries[2].values).toEqual(["find_papers", hash(IP)]);
     expect(JSON.stringify(queries)).not.toContain(IP);
   });
 
+  it("stores a ChatGPT user id only as a hash", async () => {
+    const { sql, queries } = fakeSql(0);
+    await createCallLog(sql).logCall({ tool: "find_papers", caller: `openai:${SUBJECT}` });
+    expect(queries[2].values).toEqual(["find_papers", hash(`openai:${SUBJECT}`)]);
+    expect(JSON.stringify(queries)).not.toContain(SUBJECT);
+  });
+
   it(`limits from the ${CALLS_PER_HOUR + 1}st call in an hour`, async () => {
-    expect(await createCallLog(fakeSql(CALLS_PER_HOUR - 1).sql).logCall({ tool: "find_papers", ip: IP })).toEqual({ limited: false });
-    expect(await createCallLog(fakeSql(CALLS_PER_HOUR).sql).logCall({ tool: "find_papers", ip: IP })).toEqual({ limited: true });
+    expect(await createCallLog(fakeSql(CALLS_PER_HOUR - 1).sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: false });
+    expect(await createCallLog(fakeSql(CALLS_PER_HOUR).sql).logCall({ tool: "find_papers", caller: IP })).toEqual({ limited: true });
   });
 });
 
@@ -385,13 +410,13 @@ describe("routing, storage and copy", () => {
     expect(rewrites).toContainEqual({ source: "/mcp", destination: "/api/mcp" });
   });
 
-  it("the migration stores the tool, the IP hash and the time, and nothing else", () => {
+  it("the migration stores the tool, the caller's hash and the time, and nothing else", () => {
     const sql = readFileSync(new URL("../db/migrations/007_mcp_calls.sql", import.meta.url), "utf8");
     const code = sql.replace(/--.*$/gm, "");
     expect(code).toMatch(/create table if not exists mcp_calls \(/);
     expect(code).not.toMatch(/\b(drop|alter|truncate|delete|update)\b/i);
     const columns = [...code.matchAll(/^ {2}(\w+) /gm)].map((m) => m[1]);
-    expect(columns).toEqual(["id", "tool", "ip_hash", "ts"]);
+    expect(columns).toEqual(["id", "tool", "caller_hash", "ts"]);
   });
 
   it("shows the way in on /account and on author pages, without the word free", () => {
@@ -411,10 +436,11 @@ describe("routing, storage and copy", () => {
   it("the privacy page covers the connector, and names OpenAI only when it re-ranks", () => {
     const off = renderPrivacyPage();
     expect(off).toContain(
-      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request: to limit use, we keep only the time and a one-way hash of the IP address it came from, for a day.",
+      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address, or from ChatGPT, the anonymous user ID ChatGPT sends.",
     );
+    expect(off).not.toContain("for a day.</p>\n<p>Before a page");
     const on = renderPrivacyPage({ connectorRerank: true });
-    expect(on).toContain("go to OpenAlex as a search, and the whole request goes to OpenAI to sort the results. We don’t keep the request");
+    expect(on).toContain("go to OpenAlex as a search, and the whole request goes to OpenAI to sort the results. We don’t keep the request.");
     for (const html of [off, on]) {
       expect(html).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
       expect(html).not.toMatch(/\bfree\b/i);

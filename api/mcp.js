@@ -16,10 +16,22 @@ import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallL
 // _meta.securitySchemes as the older mirror). It also lets a bad `about` come
 // back as a tool error in plain words instead of a schema dump.
 // Each find_papers call is logged before the search, for the limit of 20 an
-// hour per IP. A failed or slow log never blocks the search.
+// hour per caller. A failed or slow log never blocks the search.
+//
+// The caller is the IP, except from ChatGPT: it calls from OpenAI's servers,
+// so every ChatGPT user shares a few IPs, and it sends an anonymized user id
+// (_meta["openai/subject"]) for rate limiting instead. Claude.ai and Claude
+// Desktop also call from Anthropic's servers but send no such id, so their
+// users still share Anthropic's IPs until Phase 1 adds sign-in.
 
 const NOAUTH = [{ type: "noauth" }];
 const LOG_TIMEOUT_MS = 1500;
+const SUBJECT = /^[\x21-\x7e]{1,200}$/;
+
+export function callerOf(meta, ip) {
+  const subject = meta?.["openai/subject"];
+  return typeof subject === "string" && SUBJECT.test(subject) ? `openai:${subject}` : ip;
+}
 
 export const FIND_PAPERS = {
   name: "find_papers",
@@ -49,13 +61,13 @@ export const FIND_PAPERS = {
 
 const toolError = (text) => ({ content: [{ type: "text", text }], isError: true });
 
-async function findPapersTool(args, { ip, log, find }) {
+async function findPapersTool(args, { caller, log, find }) {
   const { about, error } = checkAbout(args?.about);
   if (error) return toolError(error);
   try {
-    const { limited } = await withTimeout(log().logCall({ tool: FIND_PAPERS.name, ip }), LOG_TIMEOUT_MS, "call log");
+    const { limited } = await withTimeout(log().logCall({ tool: FIND_PAPERS.name, caller }), LOG_TIMEOUT_MS, "call log");
     if (limited) {
-      return toolError(`Afterword answers ${CALLS_PER_HOUR} paper searches an hour from one network address, and this one has used them. Try again in an hour.`);
+      return toolError(`Afterword answers ${CALLS_PER_HOUR} paper searches an hour from one user or network address, and this one has used them. Try again in an hour.`);
     }
   } catch (err) {
     console.error(`[mcp] call log: ${err.message}`);
@@ -74,7 +86,7 @@ export function createServer({ ip, log, find }) {
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [FIND_PAPERS] }));
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     if (params.name !== FIND_PAPERS.name) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
-    return findPapersTool(params.arguments, { ip, log, find });
+    return findPapersTool(params.arguments, { caller: callerOf(params._meta, ip), log, find });
   });
   return server;
 }

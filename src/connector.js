@@ -12,7 +12,8 @@ import { contentWords } from "./send.js";
 // An OpenAlex works search over the last three years, re-ranked by embedding
 // similarity to the reader's words when OPENAI_API_KEY is set. No model
 // writes anything on our side: the reader's assistant explains the fit.
-// Each call is logged as the tool name, a SHA-256 hash of the IP and the time
+// Each call is logged as the tool name, a SHA-256 hash of the caller (the IP,
+// or ChatGPT's anonymized user id; see api/mcp.js) and the time
 // (db/migrations/007_mcp_calls.sql), for the rate limit and the Phase 1 count.
 // The words themselves are never stored and never logged.
 
@@ -172,15 +173,16 @@ export function formatPapers(papers) {
 
 export function createCallLog(sql) {
   return {
-    // Logs this call and says whether its IP is over the hourly limit. Every
-    // call counts, limited ones too, as in send_log (src/accounts.js).
-    async logCall({ tool, ip }) {
-      const ipHash = hash(ip);
-      await sql`delete from mcp_calls where ts < now() - interval '1 day'`;
+    // Logs this call and says whether its caller is over the hourly limit.
+    // Every call counts, limited ones too, as in send_log (src/accounts.js).
+    // Rows stay 15 days: the Phase 1 decision reads two weeks of calls.
+    async logCall({ tool, caller }) {
+      const callerHash = hash(caller);
+      await sql`delete from mcp_calls where ts < now() - interval '15 days'`;
       const [counts] = await sql`
         select count(*)::int as calls from mcp_calls
-        where ip_hash = ${ipHash} and ts > now() - interval '1 hour'`;
-      await sql`insert into mcp_calls (tool, ip_hash) values (${tool}, ${ipHash})`;
+        where caller_hash = ${callerHash} and ts > now() - interval '1 hour'`;
+      await sql`insert into mcp_calls (tool, caller_hash) values (${tool}, ${callerHash})`;
       return { limited: counts.calls >= CALLS_PER_HOUR };
     },
   };
