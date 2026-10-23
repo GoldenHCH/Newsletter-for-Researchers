@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import slugs from "../slugs.json" with { type: "json" };
 import { openTarget } from "../src/site.js";
+import { publicSlugEntries } from "../src/publicAuthors.js";
 
 // The link around a recommended paper on an author page is /o/<slug>/<kind>/<n>;
 // vercel.json rewrites that here. kind is "idea" (the paper behind a study idea)
@@ -12,7 +13,7 @@ import { openTarget } from "../src/site.js";
 // Only GET counts: HEAD from link checkers and previewers redirects the same way
 // but isn't logged. A failed or slow insert never blocks the redirect.
 
-const KNOWN_SLUGS = new Set(slugs.map((e) => e.slug));
+const KNOWN_SLUGS = new Set([...slugs, ...publicSlugEntries()].map((e) => e.slug));
 const POSITION = /^[1-9][0-9]{0,1}$/;
 const INSERT_TIMEOUT_MS = 1500;
 

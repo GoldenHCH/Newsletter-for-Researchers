@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { DATA, authorStatus, contentHash, pageContent, provenanceOf } from "../src/site.js";
+import { DATA, authorEntries, authorStatus, contentHash, pageContent, provenanceOf } from "../src/site.js";
 
 // Records that you read an author page by hand, so it shows "Checked by
 // Golden Huang" (DESIGN.md "Provenance line"; plan decision D22).
@@ -18,7 +18,7 @@ const FILE = path.join(ROOT, "reviewed.json");
 // Each live page's label: [{ slug, state }], state as in provenanceOf
 // ("checked", "unchecked", "title"), or "none" while the page has no ideas.
 export function labels(data = DATA) {
-  return data.slugs.flatMap((entry) => {
+  return authorEntries(data).flatMap((entry) => {
     const status = authorStatus(entry.slug, data);
     if (status.status !== "live") return [];
     const prov = provenanceOf(entry, status.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, data);

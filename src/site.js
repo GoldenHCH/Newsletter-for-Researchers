@@ -5,12 +5,16 @@ import recsData from "../recs.json" with { type: "json" };
 import ideasData from "../ideas.json" with { type: "json" };
 import abstractsData from "../abstracts.json" with { type: "json" };
 import reviewedData from "../reviewed.json" with { type: "json" };
+import publicAuthorsData from "../public-authors.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
 import { openSignupEnabled } from "./openSignup.js";
+import { surnameOf } from "../scripts/fix-candidate-leak.js";
+import { publicPapers, publicSlugEntries } from "./publicAuthors.js";
 
 // Static author pages at afterword.fyi/a/<slug> (Design Spec Issue 2, DESIGN.md
-// "The Index Card"). Slugs come from the frozen slugs.json and never change.
+// "The Index Card"). Slugs come from the frozen slugs.json and never change,
+// plus the authors outside SIGDOC 2026 in public-authors.json (src/publicAuthors.js).
 // removed.json takes a page down: list the author's slug, or the DOIs of
 // their papers. An author with no papers left gets the 410 page.
 // reviewed.json records the pages read by hand (slug → hash of the text read);
@@ -21,7 +25,13 @@ export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
 export const REVIEWER = "Golden Huang";
 // The way into the connector (api/mcp.js), on /account and author pages.
 export const CONNECTOR_NOTE = "Use Afterword in Claude or ChatGPT: add https://afterword.fyi/mcp as a custom connector.";
-export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData };
+export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData, publicAuthors: publicAuthorsData };
+
+// Every author with a page: the frozen slugs, then the public authors (each
+// entry carrying its label).
+export function authorEntries(data = DATA) {
+  return [...data.slugs, ...publicSlugEntries(data.publicAuthors ?? [])];
+}
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -47,12 +57,12 @@ export function firstName(name) {
 }
 
 // "live" with the papers still shown, "gone" (410) or "unknown" (404).
-export function authorStatus(slug, { slugs = slugsData, papers = papersData, removed = removedData } = {}) {
-  const entry = slugs.find((e) => e.slug === slug);
+export function authorStatus(slug, { slugs = slugsData, papers = papersData, removed = removedData, publicAuthors = publicAuthorsData } = {}) {
+  const entry = authorEntries({ slugs, publicAuthors }).find((e) => e.slug === slug);
   if (!entry) return { status: "unknown" };
   if ((removed.authors ?? []).includes(slug)) return { status: "gone", entry };
   const removedPapers = new Set(removed.papers ?? []);
-  const byDoi = new Map(papers.map((p) => [p.doi, p]));
+  const byDoi = new Map([...papers, ...publicPapers(publicAuthors)].map((p) => [p.doi, p]));
   const shown = entry.dois.filter((doi) => !removedPapers.has(doi)).map((doi) => {
     const paper = byDoi.get(doi);
     if (!paper) throw new Error(`papers.json has no entry for ${doi} (${slug})`);
@@ -98,13 +108,22 @@ h1,h2,p,ul{margin:0}
 .picks{list-style:none;padding:0;margin-top:8px;border-bottom:1px solid var(--ruling)}
 .picks li{padding:18px 0;border-top:1px solid var(--ruling)}
 .picks h3{margin:0;font:600 19px/25px var(--serif);overflow-wrap:break-word}
-.title,.papers h2,.picks h3{text-wrap:balance}
+.title,.papers h2,.picks h3,.ideas h3{text-wrap:balance}
 .picks p{margin-top:8px}
 .picks .reason{margin-top:8px;font-size:17px;line-height:26px}
 .picks .reason strong{font-weight:600}
 .picks .why{color:var(--muted);font-size:15px;line-height:22px}
 .picks .why strong{color:var(--text);font-weight:600}
 .picks .why+.why{margin-top:4px}
+.ideas{list-style:none;padding:0;margin-top:12px}
+.ideas li{padding:16px;background:var(--surface);border:1px solid var(--ruling);border-radius:3px}
+.ideas li+li{margin-top:12px}
+.ideas h3{margin:0;font:600 19px/25px var(--serif);overflow-wrap:break-word}
+.ideas p{margin-top:8px}
+.ideas strong{font-weight:600}
+.ideas .quote,.ideas .source{font-size:15px;line-height:22px;color:var(--muted)}
+.ideas .quote{padding-left:12px;border-left:2px solid var(--ruling)}
+.ideas .quote strong{color:var(--text)}
 .subscribe{margin-top:32px;padding:20px 16px;background:var(--surface);border-radius:3px}
 .subscribe h2{font:600 21px/27px var(--serif)}
 .subscribe p{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
@@ -244,34 +263,54 @@ ${sections.join("\n")}
 </section>`;
 }
 
-// Three study ideas for the author from ideas.json (keyed by slug), or null.
-// The basis line says what the ideas were built from, so a one-paper author
-// knows they rest on the SIGDOC paper alone.
+// "Lestari et al." for a paper with several authors, "KC" for one. A name
+// that is all initials keeps its last word rather than failing the page.
+function citeAuthors(authors = []) {
+  if (!authors.length) return "";
+  let surname;
+  try {
+    surname = surnameOf(authors[0]);
+  } catch {
+    surname = String(authors[0]).trim().split(/\s+/).pop();
+  }
+  return `${surname}${authors.length > 1 ? " et al." : ""}`;
+}
+
+// Three study ideas for the author from ideas.json (keyed by slug), or null,
+// each on a flat card (DESIGN.md "Idea card"). The basis line says what the
+// ideas were built from, so a one-paper author knows they rest on the SIGDOC
+// paper alone.
 // A private page made on request passes `papers` and `direct`: the basis
 // "anchor" names that paper, and the paper links go straight to the paper
 // (no /o/ click log) with no referrer, so the page's address isn't passed on.
 // fromTitle: the ideas rest on a title alone, so the basis line says so.
+// Ideas saved before the one-line shape (headline, study, because) still
+// render: headline as the title and because as Why.
 function renderIdeas(entry, ideas, { papers = [], direct = false, fromTitle = false } = {}) {
   if (!ideas?.ideas?.length) return null;
-  const basis =
-    ideas.basis === "sigdoc"
-      ? "Based on your SIGDOC paper."
+  const basis = fromTitle
+    ? "From your paper’s title."
+    : ideas.basis === "sigdoc"
+      ? "From your SIGDOC paper."
       : ideas.basis === "anchor"
-        ? `Based on your paper, “${papers[0]?.title}”.`
-        : `Based on your ${ideas.worksUsed} most recent papers on OpenAlex, newest weighted most.`;
+        ? `From your paper, “${papers[0]?.title}”.`
+        : `From your ${ideas.worksUsed} most recent papers.`;
+  const card = (idea, i) => {
+    const { youWrote, paper } = idea;
+    const href = direct ? httpsOnly(paper.url) : openHref(entry.slug, "idea", i + 1, paper.url);
+    const cite = [citeAuthors(paper.authors), String(paper.date ?? "").slice(0, 4)].filter(Boolean).join(", ");
+    const quote = youWrote
+      ? `<p class="quote"><strong>You wrote:</strong> “${escapeHtml(youWrote.quote)}”${youWrote.from && youWrote.from !== idea.builtOn ? `, in “${escapeHtml(youWrote.from)}”` : ""}</p>\n`
+      : "";
+    return `<li><h3>${escapeHtml(idea.idea ?? idea.headline)}</h3>
+${quote}<p><strong>Why:</strong> ${escapeHtml(idea.why ?? idea.because)}</p>
+<p class="source">With <a href="${escapeHtml(href)}"${direct ? ' rel="noreferrer"' : ""}>${escapeHtml(paper.title)}</a> · ${escapeHtml(cite)}</p></li>`;
+  };
   return `<section class="reading" aria-labelledby="ideas-heading">
 <h2 id="ideas-heading">Three ideas for your next study</h2>
-<p class="meta">${escapeHtml(basis)} Suggestions drawn from ${fromTitle ? "your paper’s title" : "abstracts"} only, so check the papers before you plan around them.</p>
-<ol class="picks">
-${ideas.ideas
-  .map(
-    (idea, i) => `<li><h3>${escapeHtml(idea.headline)}</h3>
-<p class="reason"><strong>The study.</strong> ${escapeHtml(idea.study)}</p>
-${idea.youWrote ? `<p class="why"><strong>From your paper.</strong> “${escapeHtml(idea.youWrote.quote)}”${idea.youWrote.from === idea.builtOn ? "" : ` (in “${escapeHtml(idea.youWrote.from)}”)`}</p>\n` : ""}<p class="why"><strong>The paper behind it.</strong> <a href="${escapeHtml(direct ? httpsOnly(idea.paper.url) : openHref(entry.slug, "idea", i + 1, idea.paper.url))}"${direct ? ' rel="noreferrer"' : ""}>${escapeHtml(idea.paper.title)}</a>, ${idea.paper.authors.map(escapeHtml).join(", ")} · ${escapeHtml(String(idea.paper.date).slice(0, 4))}</p>
-<p class="why"><strong>Why now.</strong> ${escapeHtml(idea.because)}</p>
-<p class="why"><strong>Builds on.</strong> Your “${escapeHtml(idea.builtOn)}”</p></li>`,
-  )
-  .join("\n")}
+<p class="meta">${escapeHtml(basis)}</p>
+<ol class="ideas">
+${ideas.ideas.map(card).join("\n")}
 </ol>
 </section>`;
 }
@@ -397,10 +436,12 @@ export function renderNotFoundPage() {
 export function buildAuthorPages(data = DATA, { openSignup = openSignupEnabled() } = {}) {
   const pages = [];
   const gone = [];
-  for (const entry of data.slugs) {
-    const result = authorStatus(entry.slug, data);
+  const statusData = { ...data, publicAuthors: data.publicAuthors ?? [] };
+  for (const entry of authorEntries(data)) {
+    const result = authorStatus(entry.slug, statusData);
     if (result.status === "live") {
-      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, { openSignup, data }) });
+      const options = { openSignup, data, ...(entry.label ? { label: entry.label } : {}) };
+      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, options) });
     } else {
       gone.push(entry.slug);
     }

@@ -7,6 +7,7 @@ import slugsData from "../slugs.json" with { type: "json" };
 import papersData from "../papers.json" with { type: "json" };
 import abstractsData from "../abstracts.json" with { type: "json" };
 import { nextBriefing } from "../src/accounts.js";
+import { publicSlugEntries } from "../src/publicAuthors.js";
 import { buildProfiles } from "../src/profile.js";
 import { getJson } from "../src/openalex.js";
 import {
@@ -164,7 +165,7 @@ async function writeOutputs(paths, state, used) {
 // an author slug kept only when history.json has a profile for it.
 function readersFrom(raw, { privacyV2At, authorSlugs, profiles }) {
   return raw.map((r) => {
-    const reader = prepareReader(r, { privacyV2At, slugs: slugsData, authorSlugs });
+    const reader = prepareReader(r, { privacyV2At, slugs: [...slugsData, ...publicSlugEntries()], authorSlugs });
     if (reader.slug && !profiles?.[reader.slug]) return { ...reader, slug: null, slugCandidates: [reader.slug], missingProfile: true };
     return reader;
   });
