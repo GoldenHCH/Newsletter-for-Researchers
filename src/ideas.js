@@ -15,7 +15,7 @@ export const SHORTLIST = 15;
 // The shortlist is drawn from this many candidates closest to the whole profile.
 export const RELEVANT = 30;
 export const IDEAS = 3;
-export const CAPS = { headline: 14, study: 60, because: 40 }; // words
+export const CAPS = { idea: 20, why: 22 }; // words
 export const DONE_MAX = 8;
 export const OPEN_MAX = 6;
 export const REPEAT_OVERLAP = 0.6;
@@ -152,9 +152,21 @@ export function checkNotes({ done, open, works }) {
   return problems;
 }
 
+// What the model writes for each idea on the author page: a one-line idea and
+// one Why sentence (DESIGN.md "Idea card"). src/send.js passes its own for the
+// weekly email, which keeps headline / study / because.
+export const IDEA_FIELDS = {
+  lines: [
+    `- idea: the study as one sentence of at most ${CAPS.idea} words, starting with a verb ("Interview ...", "Compare ..."): who or what they would study and how.`,
+    `- why: one sentence of at most ${CAPS.why} words: how this takes up the researcher's OPEN item, or else their own words in paper_quote, and what the recommended paper adds, naming it and using only its abstract.`,
+  ],
+  names: "idea and why",
+  why: "why",
+};
+
 // anchorLabel: where the researcher's one known paper appeared, "SIGDOC 2026"
 // unless a page made on request says otherwise (scripts/request.js).
-export function buildIdeasPrompt({ works, done, open = [], candidates, basis, anchorLabel = "SIGDOC 2026" }) {
+export function buildIdeasPrompt({ works, done, open = [], candidates, basis, anchorLabel = "SIGDOC 2026", fields = IDEA_FIELDS }) {
   return [
     "You help a researcher decide what study to run next. Below are their recent papers (newest first, the first ones matter most), what they have already done, and numbered candidate papers that are recent and close to their work.",
     basis === "sigdoc" ? `We only have this researcher's ${anchorLabel} paper, so build every idea on it.` : "",
@@ -162,17 +174,15 @@ export function buildIdeasPrompt({ works, done, open = [], candidates, basis, an
     `Suggest ${IDEAS} distinct studies this researcher could run next. Each one must build on one candidate paper and one of the researcher's own papers, and must do something the researcher has not already done: a new method, population, setting or artifact.`,
     "",
     "For each idea write, in plain, specific language:",
-    `- headline: the idea in under ${CAPS.headline} words.`,
-    `- study: the study they could run, in under ${CAPS.study} words: who or what they would study and how. Phrase it as a suggestion ("You could ...").`,
-    `- because: why the recommended paper makes this worth trying now, in under ${CAPS.because} words, using only its abstract.`,
+    ...fields.lines,
     "- new_element: in a few words, what this study does that the researcher has not done.",
     "- answers: the number of the OPEN item this study takes up, or -1 if none.",
     open.length
-      ? `Start from what the researcher says is still open (the limitations and future work they name). At least ${Math.min(open.length, MIN_OPEN_IDEAS)} of the ideas must take up an OPEN item: write the study as the next step on it, and say in \`because\` what the recommended paper adds to it. Aim for all ${IDEAS} where candidates fit; use -1 only when none does.`
+      ? `Start from what the researcher says is still open (the limitations and future work they name). At least ${Math.min(open.length, MIN_OPEN_IDEAS)} of the ideas must take up an OPEN item: write the study as the next step on it, and say in \`${fields.why}\` what the recommended paper adds to it. Aim for all ${IDEAS} where candidates fit; use -1 only when none does.`
       : "",
     "",
     "Rules:",
-    "- In headline, study and because, name the recommended paper by its first author’s surname, for example \"Sun’s study\", so it cannot be read as the researcher's own paper. Never call it \"this paper\", \"the paper\", by its number or \"the candidate\".",
+    `- In ${fields.names}, name the recommended paper by its first author’s surname, for example "Sun’s study", so it cannot be read as the researcher's own paper. Never call it "this paper", "the paper", by its number or "the candidate".`,
     "- Use only what the abstracts say. Do not exaggerate results, do not promise outcomes, and do not invent details. Where a link between the papers is a guess, say so plainly (\"may\", \"could\").",
     "- Never claim to know the researcher's argument beyond what their abstracts say.",
     "- Do not suggest anything on the ALREADY DONE list again.",
@@ -212,11 +222,10 @@ export const IDEAS_FORMAT = {
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["headline", "study", "because", "new_element", "answers", "candidate", "candidate_quote", "work", "paper_quote"],
+            required: ["idea", "why", "new_element", "answers", "candidate", "candidate_quote", "work", "paper_quote"],
             properties: {
-              headline: { type: "string" },
-              study: { type: "string" },
-              because: { type: "string" },
+              idea: { type: "string" },
+              why: { type: "string" },
               new_element: { type: "string" },
               answers: { type: "integer" },
               candidate: { type: "integer" },
@@ -248,26 +257,45 @@ const OVERCLAIM = /\b(will (prove|show|demonstrate|reveal)|guarantee[sd]?|defini
 const SUGGESTION = /\b(could|might|may|consider|try)\b/i;
 const CANDIDATE_LEAK = /\bcandidate\s*\[?\d|\bthe candidate\b/i;
 
-// The wording checks every kind of idea shares (src/send.js reuses them):
-// headline, study and because are present and within CAPS, never name the
-// recommended paper by an internal label, the study is a suggestion, and
-// nothing overclaims or says "free".
-export function checkWording(idea, tag) {
+// Each field is present, at most `slack` words over its cap, and never names
+// the recommended paper by an internal label; together they never overclaim
+// or say "free".
+function wordingProblems(idea, tag, caps, slack) {
   const problems = [];
-  for (const field of ["headline", "study", "because"]) {
+  const fields = Object.keys(caps);
+  for (const field of fields) {
     if (!idea[field]?.trim()) problems.push(`${tag}: ${field} is empty`);
-    else if (words(idea[field]) > CAPS[field] + 10) problems.push(`${tag}: ${field} is too long`);
+    else if (words(idea[field]) > caps[field] + slack) problems.push(`${tag}: ${field} is too long`);
     if (CANDIDATE_LEAK.test(idea[field] ?? "")) problems.push(`${tag}: ${field} refers to the recommended paper by an internal candidate label`);
   }
-  if (!SUGGESTION.test(idea.study ?? "")) problems.push(`${tag}: study is not phrased as a suggestion`);
-  const text = `${idea.headline} ${idea.study} ${idea.because}`;
+  return problems;
+}
+
+function textProblems(text, tag) {
+  const problems = [];
   if (OVERCLAIM.test(text)) problems.push(`${tag}: promises more than the abstracts support`);
   if (/\bfree\b/i.test(text)) problems.push(`${tag}: uses the word "free"`);
   return problems;
 }
 
-// Returns a list of problems; empty means the ideas may be saved.
-export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
+// The weekly email's ideas (src/send.js) keep the headline / study / because
+// shape, and their study must read as a suggestion.
+const WEEKLY_CAPS = { headline: 14, study: 60, because: 40 };
+
+export function checkWording(idea, tag) {
+  return [
+    ...wordingProblems(idea, tag, WEEKLY_CAPS, 10),
+    ...(SUGGESTION.test(idea.study ?? "") ? [] : [`${tag}: study is not phrased as a suggestion`]),
+    ...textProblems(`${idea.headline} ${idea.study} ${idea.because}`, tag),
+  ];
+}
+
+// The page's idea and why (see IDEA_FIELDS).
+const checkIdeaWording = (idea, tag) => [...wordingProblems(idea, tag, CAPS, 4), ...textProblems(`${idea.idea} ${idea.why}`, tag)];
+
+// Returns a list of problems; empty means the ideas may be saved. wording
+// checks the text fields: src/send.js passes checkWording for its own shape.
+export function checkIdeas({ ideas, candidates, works, done = [], open = [], wording = checkIdeaWording }) {
   if (!Array.isArray(ideas) || ideas.length !== IDEAS) return [`expected ${IDEAS} ideas`];
   const problems = [];
   const seen = new Set();
@@ -284,7 +312,7 @@ export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
     if (idea.answers != null && idea.answers !== -1 && !open[idea.answers]) problems.push(`${tag}: open item O${idea.answers} does not exist`);
     if (!work) problems.push(`${tag}: work W${idea.work} does not exist`);
     else if (!quoted(ownSource(work), idea.paper_quote)) problems.push(`${tag}: paper_quote is not in W${idea.work}`);
-    problems.push(...checkWording(idea, tag));
+    problems.push(...wording(idea, tag));
     const repeated = done.find((d) => repeats(idea, d));
     if (repeated) problems.push(`${tag}: repeats what the researcher already did (${repeated.text})`);
   });
@@ -294,17 +322,19 @@ export function checkIdeas({ ideas, candidates, works, done = [], open = [] }) {
   return problems;
 }
 
-// The saved shape the page renders (ideas.json, keyed by slug). An idea that
-// takes up one of the author's open items carries their own words.
+// The saved shape the page renders (ideas.json, keyed by slug). Every idea
+// carries the author's own words: the open item it takes up, or else the
+// checked quote from the paper it builds on.
 export function toIdea(idea, candidate, work, open = [], works = []) {
   const item = idea.answers >= 0 ? open[idea.answers] : null;
   return {
-    headline: idea.headline.trim(),
-    study: idea.study.trim(),
-    because: idea.because.trim(),
+    idea: idea.idea.trim(),
+    why: idea.why.trim(),
     paper: { title: candidate.title, authors: candidate.authors, date: candidate.date, url: candidate.url },
     builtOn: work.title,
-    ...(item ? { youWrote: { kind: item.kind, quote: item.quote.trim(), from: works[item.work]?.title ?? work.title } } : {}),
+    youWrote: item
+      ? { kind: item.kind, quote: item.quote.trim(), from: works[item.work]?.title ?? work.title }
+      : { kind: "abstract", quote: idea.paper_quote.trim(), from: work.title },
   };
 }
 

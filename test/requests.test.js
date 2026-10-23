@@ -24,9 +24,8 @@ beforeEach(() => vi.stubEnv("OPEN_SIGNUP", ""));
 afterEach(() => vi.unstubAllEnvs());
 
 const idea = (n, extra = {}) => ({
-  headline: `Idea ${n}`,
-  study: "You could interview <b>teachers</b>.",
-  because: "The candidate shows why now.",
+  idea: `Interview <b>teachers</b> about idea ${n}`,
+  why: "Your team was small, and Y’s study adds a second one.",
   paper: { title: `Candidate ${n}`, authors: ["X Y"], date: "2026-05-01", url: `https://example.org/${n}` },
   builtOn: "Documenting a thing well",
   ...extra,
@@ -109,10 +108,10 @@ describe("the private page of a request", () => {
     expect(html).toContain('<h2 class="title">Documenting a thing well</h2>');
     expect(html).toContain("Ann Example, Bo Second · Technical Communication Quarterly 2025");
     expect(html).not.toMatch(/SIGDOC/);
-    expect(html).toContain("Based on your paper, “Documenting a thing well”.");
+    expect(html).toContain("From your paper, “Documenting a thing well”.");
     expect(html).toContain("<title>Ann Example · Afterword</title>");
     expect(html.match(/<li><h3>/g)).toHaveLength(3);
-    expect(html).toContain("<strong>From your paper.</strong> “we only studied one team”");
+    expect(html).toContain("<strong>You wrote:</strong> “we only studied one team”</p>");
   });
 
   it("is noindex, passes no referrer, and links straight to the papers with no click log", () => {
@@ -156,7 +155,7 @@ describe("the private page of a request", () => {
 
   it("the history basis reads as on a SIGDOC page", () => {
     const h = renderRequestPage(entry(), ideas({ basis: "history", worksUsed: 6 }));
-    expect(h).toContain("Based on your 6 most recent papers on OpenAlex, newest weighted most.");
+    expect(h).toContain("From your 6 most recent papers.");
   });
 
   it("can't be built without ideas, a name, a title or a well-formed page ID", () => {

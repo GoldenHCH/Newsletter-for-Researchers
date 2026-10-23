@@ -119,6 +119,10 @@ components:
     textColor: "{colors.visited}"
   pick-separator:
     borderColor: "{colors.ruling}"
+  idea-card:
+    backgroundColor: "{colors.surface}"
+    borderColor: "{colors.ruling}"
+    rounded: "{rounded.sm}"
   page-top-rule:
     borderColor: "{colors.rule-red}"
 ---
@@ -145,7 +149,7 @@ components:
 **Key characteristics:**
 - The first screen is the list. No explainer, no hero, no landing page: name, red rule, their title, pick 1.
 - The machine is never the headline. No sparkles, gradients, "AI-powered" language or robot iconography. The human check ("Checked by Golden Huang") sits in a quiet gray pill.
-- Hairline ruling instead of cards. Picks sit directly on the page.
+- Hairline ruling between picks. Study ideas are the one exception: each sits on a flat card.
 - One accent (ink) for everything you can act on. Red appears only as the top rule and in form errors.
 
 ## Colors
@@ -232,6 +236,12 @@ Flat. The page is the card, so nothing on it floats. No shadows on any product s
 - Separated by 1px `ruling` lines. There's a ruling line after the last pick.
 - "Not relevant" → "Thanks, noted · Undo": the pick dims to 55% opacity over 150ms. Undo restores it.
 
+**Idea card** (the three study ideas on an author page):
+- One flat card per idea: `surface` fill, 1px `ruling` border, `rounded.sm`, no shadow, 16px padding, 12px between cards. One column at every width. Nothing is folded.
+- In order: the title, the idea as one verb-first sentence of at most 20 words, in the pick-title serif (19/25); then **You wrote:** "the author's exact quote" in muted 15/22 with a 2px `ruling` bar on its left, adding `, in “<title>”` when the quote comes from a different paper than the one the idea builds on; then **Why:** one sentence of at most 22 words in body text, naming the recommended paper by its first author's surname; then the source line in muted 15/22: "With <paper title link> · Lestari et al., 2026".
+- Above the cards, one muted basis clause: “From your N most recent papers.”, “From your SIGDOC paper.”, “From your paper, ‘<title>’.” or “From your paper’s title.”
+- Reading-list picks keep the ruled list.
+
 **Title-only banner:** `surface` tint, 3px radius, 15px text, and a "Reply with it" mailto link. Neutral color, never error red.
 
 **Subscribe block:** `surface` tint, 3px radius, 20px/16px padding, serif heading "Get next week's", one line of muted copy that sells the outcome ("Five new papers matched to your work, every Monday at 8am Central"; never "free"), then the email field, checkbox and button. Success replaces it in place, inside an `aria-live` region.
@@ -258,7 +268,7 @@ Flat. The page is the card, so nothing on it floats. No shadows on any product s
 - Do mark every pick's Try line with the ink "→", and give Try the same weight as Why.
 - Do underline every link, and keep ink as the only interactive color.
 - Do check every new color pair against 4.5:1 (text) and 3:1 (UI) in both themes before shipping.
-- Don't add cards, shadows, badges, similarity scores, icons-in-circles, or a landing hero above the list.
+- Don't add cards (except the idea card), shadows, badges, similarity scores, icons-in-circles, or a landing hero above the list.
 - Don't use red anywhere except the top rule and form errors, and never on the provenance pill.
 - Don't introduce a second web font, a mono face, all-caps labels, or italic display type.
 - Don't use AI signifiers (sparkles, gradients, "AI-powered", robot or magic-wand icons). The human check is the trust signal.
@@ -278,3 +288,4 @@ Flat. The page is the card, so nothing on it floats. No shadows on any product s
 | 2026-10-19 | Source Serif 4 600 titles + system sans body | User decision in plan-design-review (Issue 11, D14 = 11A) for first-paint speed on conference Wi-Fi; font verified on Google Fonts (OFL 1.1, RFN "Source"). |
 | 2026-10-19 | Memorable thing: "directions I missed, based on my past work" | User's own words in /design-consultation; drives the "→ Try:" direction mark and paper-title-first hierarchy. |
 | 2026-10-19 | Three risks kept: index-card rules, "→ Try" margin hang at 600px+, no explainer above the list | Approved after the HTML preview (D4 = A, D5 = A). |
+| 2026-10-22 | Study ideas as one-line cards | Golden: the five-label ideas read as a wall of text. One-line idea as the title, the author's own quote, one Why line, and a source line, on a flat tinted card. |

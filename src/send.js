@@ -298,6 +298,18 @@ function ideasFormat(name, n, fields) {
 
 export const followedFormat = (n) => ideasFormat("followed_ideas", n, ["headline", "study", "because", "new_element", "candidate", "candidate_quote", "work", "paper_quote"]);
 export const nowFormat = (n) => ideasFormat("now_ideas", n, ["headline", "study", "because", "new_element", "candidate", "candidate_quote", "now_quote"]);
+// The history slot shares the author page's prompt (src/ideas.js) but keeps the
+// email's headline / study / because.
+export const historyFormat = ideasFormat("ideas", IDEAS, ["headline", "study", "because", "new_element", "answers", "candidate", "candidate_quote", "work", "paper_quote"]);
+const HISTORY_FIELDS = {
+  lines: [
+    "- headline: the idea in under 14 words.",
+    "- study: the study they could run, in under 60 words: who or what they would study and how. Phrase it as a suggestion (\"You could ...\").",
+    "- because: why the recommended paper makes this worth trying now, in under 40 words, using only its abstract.",
+  ],
+  names: "headline, study and because",
+  why: "because",
+};
 
 const listCandidates = (candidates) => candidates.map((c, i) => `[${i}] ${c.authors?.[0] ? `First author: ${c.authors[0]}\n` : ""}${workText(c)}`);
 const count = (n) => ["no", "one", "two", "three"][n] ?? String(n);
@@ -483,8 +495,8 @@ export async function runHistory({ ctx, pool, ask, embed }) {
   const openVecs = ctx.open.length ? await embed(ctx.open.map(openText)) : [];
   const candidates = shortlist({ profileVec: profileVector(ctx.works, ctx.workVecs), openVecs, pool: fresh, poolVecs });
   const { works, done, open } = ctx;
-  const prompt = buildIdeasPrompt({ works, done, open, candidates, basis: ctx.basis });
-  const run = await attempt({ ask, prompt, format: IDEAS_FORMAT, check: (ideas) => checkIdeas({ ideas, candidates, works, done, open }) });
+  const prompt = buildIdeasPrompt({ works, done, open, candidates, basis: ctx.basis, fields: HISTORY_FIELDS });
+  const run = await attempt({ ask, prompt, format: historyFormat, check: (ideas) => checkIdeas({ ideas, candidates, works, done, open, wording: checkWording }) });
   const ideas = orderIdeas(passing(run.answer, run.problems)).map((idea) => {
     const item = idea.answers >= 0 ? open[idea.answers] : null;
     return {

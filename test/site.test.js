@@ -178,23 +178,78 @@ describe("author page content", () => {
     const entry = { name: "Ann Lee", slug: "ann-lee" };
     const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
     const idea = {
-      headline: "Log <how> teachers revise",
-      study: "You could log revisions.",
-      because: "It shows teachers keep the final call.",
-      paper: { title: "Teachers and automation", authors: ["A B"], date: "2026-05-01", url: "javascript:alert(1)" },
+      idea: "Log <how> teachers revise",
+      why: "Your teachers pushed back, and Sun’s study shows they keep the final call.",
+      paper: { title: "Teachers and automation", authors: ["Xinzhu Sun"], date: "2026-05-01", url: "javascript:alert(1)" },
       builtOn: "My paper",
+      youWrote: { kind: "abstract", quote: "teachers pushed back", from: "My paper" },
     };
     const thin = renderAuthorPage(entry, papers, {}, { basis: "sigdoc", worksUsed: 1, ideas: [idea, idea, idea] });
     expect(thin).toContain("Three ideas for your next study");
-    expect(thin).toContain("Based on your SIGDOC paper.");
+    expect(thin).toContain('<p class="meta">From your SIGDOC paper.</p>');
     expect(thin).toContain("tell us what you’re working on now");
-    expect(thin).toContain("Log &lt;how&gt; teachers revise");
+    expect(thin).toContain("<h3>Log &lt;how&gt; teachers revise</h3>");
     expect(thin).not.toContain("javascript:");
     const full = renderAuthorPage(entry, papers, {}, { basis: "history", worksUsed: 7, ideas: [idea] });
-    expect(full).toContain("Based on your 7 most recent papers on OpenAlex");
+    expect(full).toContain('<p class="meta">From your 7 most recent papers.</p>');
     const none = renderAuthorPage(entry, papers, {}, null);
     expect(none).not.toContain("Three ideas");
     expect(none).toContain("Three new papers matched to your work");
+  });
+
+  it("puts each idea on a card: title, the author's own words, one Why line and the paper", () => {
+    const entry = { name: "Ann Lee", slug: "ann-lee" };
+    const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
+    const idea = (extra) => ({
+      idea: "Ask editors how they revise",
+      why: "Your editors disagreed, and Lestari’s study adds a way to compare them.",
+      paper: { title: "Editing in public", authors: ["Sri Lestari", "M. Zia Al-Ayyubi"], date: "2026-04-27", url: "https://doi.org/10.2/1" },
+      builtOn: "My paper",
+      youWrote: { kind: "limitation", quote: "editors disagreed", from: "My paper" },
+      ...extra,
+    });
+    const html = renderAuthorPage(entry, papers, {}, {
+      basis: "history",
+      worksUsed: 3,
+      ideas: [
+        idea(),
+        idea({ youWrote: { kind: "next_step", quote: "study more editors", from: "Older paper" } }),
+        idea({ paper: { title: "Solo", authors: ["Rathiulung Elias KC"], date: "2026-09-02", url: "https://doi.org/10.2/3" } }),
+      ],
+    });
+    const cards = html.match(/<ol class="ideas">[\s\S]*?<\/ol>/)[0].split("<li>").slice(1);
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toBe(`<h3>Ask editors how they revise</h3>
+<p class="quote"><strong>You wrote:</strong> “editors disagreed”</p>
+<p><strong>Why:</strong> Your editors disagreed, and Lestari’s study adds a way to compare them.</p>
+<p class="source">With <a href="/o/ann-lee/idea/1">Editing in public</a> · Lestari et al., 2026</p></li>
+`);
+    expect(cards[1]).toContain("<strong>You wrote:</strong> “study more editors”, in “Older paper”</p>");
+    expect(cards[2]).toContain('With <a href="/o/ann-lee/idea/3">Solo</a> · KC, 2026</p>');
+    expect(html).not.toMatch(/Builds on|Why now|The study\.|The paper behind it|check the papers before/);
+    // Reading-list picks keep their ruled list; only the ideas sit on cards.
+    expect(html).toContain(".ideas li{padding:16px;background:var(--surface);border:1px solid var(--ruling);border-radius:3px}");
+    expect(html).toContain(".ideas li+li{margin-top:12px}");
+    expect(html).toContain(".picks li{padding:18px 0;border-top:1px solid var(--ruling)}");
+  });
+
+  it("still renders ideas saved in the older headline / study / because shape", () => {
+    const entry = { name: "Ann Lee", slug: "ann-lee" };
+    const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
+    const old = {
+      headline: "Compare meanings across communities",
+      study: "You could run workshops.",
+      because: "Lestari’s paper makes this timely.",
+      paper: { title: "Contextualising fasad", authors: ["Sri Lestari"], date: "2026-04-27", url: "https://doi.org/10.2/1" },
+      builtOn: "My paper",
+    };
+    const html = renderAuthorPage(entry, papers, {}, { basis: "history", worksUsed: 2, ideas: [old, { ...old, youWrote: { kind: "limitation", quote: "a difference across schools", from: "My paper" } }] });
+    const cards = html.match(/<ol class="ideas">[\s\S]*?<\/ol>/)[0].split("<li>").slice(1);
+    expect(cards[0]).toBe(`<h3>Compare meanings across communities</h3>
+<p><strong>Why:</strong> Lestari’s paper makes this timely.</p>
+<p class="source">With <a href="/o/ann-lee/idea/1">Contextualising fasad</a> · Lestari, 2026</p></li>
+`);
+    expect(cards[1]).toContain("<strong>You wrote:</strong> “a difference across schools”</p>");
   });
 
   it("is noindex, self-hosts the serif and never says free", () => {
@@ -207,7 +262,7 @@ describe("author page content", () => {
     // text is checked on its own.
     for (const { html } of buildAuthorPages({ ...DATA, ideas: {} }).pages) expect(html).not.toMatch(/\bfree\b/i);
     for (const [slug, entry] of Object.entries(DATA.ideas)) {
-      for (const idea of entry.ideas) expect(`${idea.headline} ${idea.study} ${idea.because}`, slug).not.toMatch(/\bfree\b/i);
+      for (const idea of entry.ideas) expect(`${idea.idea ?? idea.headline} ${idea.why ?? idea.because} ${idea.study ?? ""}`, slug).not.toMatch(/\bfree\b/i);
     }
   });
 });
@@ -216,11 +271,11 @@ describe("provenance label (DESIGN.md, plan D22)", () => {
   const entry = { name: "Ann Lee", slug: "ann-lee", dois: ["10.1145/x.1"] };
   const papers = [{ doi: "10.1145/x.1", title: "My paper", authors: ["Ann Lee"] }];
   const idea = (n) => ({
-    headline: `Idea ${n}`,
-    study: "You could log revisions.",
-    because: "It shows teachers keep the final call.",
-    paper: { title: "Teachers and automation", authors: ["A B"], date: "2026-05-01", url: "https://doi.org/10.2/1" },
+    idea: `Log revisions for idea ${n}`,
+    why: "Sun’s study shows teachers keep the final call.",
+    paper: { title: "Teachers and automation", authors: ["Xinzhu Sun"], date: "2026-05-01", url: "https://doi.org/10.2/1" },
     builtOn: "My paper",
+    youWrote: { kind: "abstract", quote: "teachers pushed back", from: "My paper" },
   });
   const ideas = { basis: "history", worksUsed: 4, ideas: [idea(1), idea(2), idea(3)] };
   const data = (extra = {}) => ({ ...DATA, abstracts: {}, reviewed: {}, ...extra });
@@ -238,7 +293,7 @@ describe("provenance label (DESIGN.md, plan D22)", () => {
   it("says checked only while the text matches what was read", () => {
     const reviewed = { "ann-lee": contentHash(pageContent(papers, {}, ideas)) };
     expect(pill(renderAuthorPage(entry, papers, {}, ideas, { data: data({ reviewed }) }))).toBe("Checked by Golden Huang");
-    const rewritten = { ...ideas, ideas: [idea(1), idea(2), { ...idea(3), study: "You could survey editors." }] };
+    const rewritten = { ...ideas, ideas: [idea(1), idea(2), { ...idea(3), why: "Sun’s study suggests surveying editors." }] };
     expect(pill(renderAuthorPage(entry, papers, {}, rewritten, { data: data({ reviewed }) }))).toBe("Not yet checked");
   });
 
@@ -250,7 +305,7 @@ describe("provenance label (DESIGN.md, plan D22)", () => {
     expect(pill(html)).toBe("Title only");
     expect(html).toContain("Ideas from your title");
     expect(html).toContain("It has no abstract, so only the title was used.");
-    expect(html).toContain("Suggestions drawn from your paper’s title only");
+    expect(html).toContain('<p class="meta">From your paper’s title.</p>');
     expect(html).not.toContain("drawn from abstracts");
     // History-based ideas read other abstracts, so the label stays honest about that.
     expect(pill(renderAuthorPage(entry, papers, {}, ideas, { data: data({ abstracts }) }))).toBe("Not yet checked");
