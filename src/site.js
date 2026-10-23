@@ -23,6 +23,8 @@ import { publicPapers, publicSlugEntries } from "./publicAuthors.js";
 export const CONTACT = "hello@afterword.fyi";
 export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
 export const REVIEWER = "Golden Huang";
+// The way into the connector (api/mcp.js), on /account and author pages.
+export const CONNECTOR_NOTE = "Use Afterword in Claude or ChatGPT: add https://afterword.fyi/mcp as a custom connector.";
 export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData, publicAuthors: publicAuthorsData };
 
 // Every author with a page: the frozen slugs, then the public authors (each
@@ -161,6 +163,7 @@ button.button:disabled{background:var(--pill);color:var(--muted);cursor:default;
 .prose li+li{margin-top:4px}
 footer{margin-top:48px;padding-bottom:48px;font-size:15px;line-height:22px;color:var(--muted)}
 footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
+footer p+p{margin-top:8px}
 @media (max-width:340px){.title{font-size:26px;line-height:32px}}
 @media (min-width:400px){.wrap{padding-inline:24px}}
 @media (min-width:600px){.button,.button:visited{display:inline-flex;width:auto}}
@@ -404,7 +407,7 @@ ${renderFollowForm({ dois: papers.map((p) => p.doi) })}
 ${heading}
 ${prov ? renderProvenance(prov, papers, ideas) : ""}${jump}${reading ?? `<p class="pending">${pending}</p>`}${subscribe}`;
   const start = openSignup ? `<a href="/start">Not at SIGDOC? Find your own paper</a>. ` : "";
-  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. ${start}<a href="/privacy">Privacy</a></p></div></footer>`;
+  const footer = `<footer class="wrap"><div class="col"><p>Not you, or want this page down? <a href="${escapeHtml(removeHref)}">Request removal</a>. We take it down within 24 hours. ${start}<a href="/privacy">Privacy</a></p><p>${CONNECTOR_NOTE}</p></div></footer>`;
   return layout({
     title: `${entry.name} · Afterword`,
     body,

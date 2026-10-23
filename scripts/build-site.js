@@ -52,7 +52,7 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled() }), "utf8")
+  writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
     .then(() => writeRobotsTxt())
     .then(() => writeAuthorPages())
     .then(async ({ pages, gone }) => {

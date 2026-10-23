@@ -35,7 +35,10 @@ const nameKey = (s) => clean(s).normalize("NFC").toLowerCase();
 // Research outputs only: OpenAlex also lists datasets and the figures and
 // tables of a paper ("Figure 2 from ...") as works of their own.
 const TYPES = "article|conference-paper|preprint|book-chapter|book|review|dissertation|report";
-const FRAGMENT = /^(figure|table|data|supplementary)\b[^]{0,20}\bfrom\b/i;
+// "Figure 2 from …", "Table S1 from …", "Supplementary material from …": one
+// short token between the keyword and "from", so "Table-based reasoning from
+// scratch" and "Data from the field" stay.
+const FRAGMENT = /^(figure|table|data|supplementary)\s+\S{1,20}\s+from\b/i;
 
 // getJson moved to src/openalex.js so the /start search can use it too;
 // candidates.js and the tests still import it from here.

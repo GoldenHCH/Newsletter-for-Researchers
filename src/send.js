@@ -25,6 +25,7 @@ import {
 } from "./ideas.js";
 import { dropOffTopic } from "./profile.js";
 import { escapeHtml } from "./site.js";
+import { contentWords } from "./text.js";
 import { SITE_URL } from "./requestEmail.js";
 
 export { TOKEN, emailTarget } from "./emailLinks.js";
@@ -207,10 +208,7 @@ export function worksUrl({ window, search = null, topics = [], perPage = 50 }) {
 }
 
 const phrase = (s) => `"${String(s).replace(/"/g, "")}"`;
-const STOP = new Set(
-  "a an the and or of in on for to with by from at as is are be been being was were it its i im i'm my me we our us you your they their this that these those into about using use how what who which when where why not but so if then than also just now currently working work am do does doing study studies research project paper papers".split(" "),
-);
-export const contentWords = (s) => [...new Set(squash(s).split(" ").filter((w) => w.length > 2 && !STOP.has(w)))];
+export { contentWords };
 
 // History: the author's top topics, ranked by their top keywords, then the
 // keywords across all topics (a four-week window is thin inside one topic).

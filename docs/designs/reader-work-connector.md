@@ -116,7 +116,7 @@ The tools keep the prototype's names and inputs:
 
 | Tool | Auth | What it does |
 |---|---|---|
-| `find_papers` | **none** (lazy auth) | Takes `about`, a stuck point in plain words, or an `item_id`. Runs an OpenAlex search over the last 3 years and ranks the top 25 by embedding similarity to the stuck point. Returns 5 papers with title, authors, year, DOI link and the first 60 words of the abstract. **No model writes anything on our side**; the assistant explains the fit. Read-only. |
+| `find_papers` | **none** (lazy auth) | Takes `about`, a stuck point in plain words (from Phase 1, also an `item_id`). Runs an OpenAlex search over the last 3 years and ranks the top 25 by embedding similarity to the stuck point. Returns 5 papers with title, authors, year, DOI link and the first 60 words of the abstract. **No model writes anything on our side**; the assistant explains the fit. Read-only. |
 | `record_work` | `work` | Saves one note. Its description tells the assistant when to call it: the user states a goal, a problem comes back, or a question stays open. The assistant must tell the user in one line what it saved and never save secrets or other people's details. Refused while `work_paused` is on. Limits: 30 notes a day, 200 open notes per account. |
 | `get_work_context` | `work` | The reader's open notes, as `contextText` returns them, plus the angles their briefing ranks against. |
 | `resolve_work` | `work` | Marks a note solved, so papers stop being picked for it. |
@@ -124,7 +124,7 @@ The tools keep the prototype's names and inputs:
 
 For ChatGPT, each tool declares `securitySchemes`: `noauth` for `find_papers` and `oauth2` with `["work"]` for the rest. If a `work` tool is called without a token, the server returns a tool error with `_meta["mcp/www_authenticate"]`, which makes ChatGPT show its sign-in button. Claude handles the same case through the `401`.
 
-**Why `find_papers` needs no sign-in:** a reader can try it in one paste before creating an account, and it stores nothing. Rate limit: 20 calls an hour per IP, with the IP stored hashed, as in `send_log`.
+**Why `find_papers` needs no sign-in:** a reader can try it in one paste before creating an account, and it stores no reader data. Rate limit: 20 calls an hour per caller. The caller is the IP, or for ChatGPT the anonymous user id it sends, counted only when the request comes from OpenAI's published addresses (anywhere else the id is just a string the client typed). Every IP is also capped, at 200 an hour for the known assistant ranges (OpenAI's list, Anthropic's `160.79.104.0/21`), because one assistant address serves many readers. Only hashes of the caller and the IP are stored, as in `send_log`, for 15 days.
 
 ## Using the notes
 
@@ -147,9 +147,9 @@ The privacy page currently says the model never sees a reader's "What are you wo
 
 ### Phase 0: authless `find_papers` (about half a day, can run before Nov 9)
 
-`api/mcp.js` with `find_papers` only, the IP rate limit, a "Use Afterword in Claude or ChatGPT" line on `/account` and on author pages, and logging of call counts. It answers one question: **will researchers use a paper finder from inside their assistant at all?** It needs no accounts, stores no reader data and makes no privacy-page change.
+`api/mcp.js` with `find_papers` only, the rate limit above, a "Use Afterword in Claude or ChatGPT" line on `/account` and on author pages, and logging of call counts (`mcp_calls`: tool name, caller hash, IP hash, time; 15 days). It answers one question: **will researchers use a paper finder from inside their assistant at all?** It needs no accounts and stores no reader data beyond those hashes; the privacy page gains one paragraph saying so.
 
-**Continue to Phase 1 if:** at least 10 distinct IPs make 3 or more `find_papers` calls in the two weeks after launch.
+**Continue to Phase 1 if:** at least 10 distinct callers (hashed IP, or hashed ChatGPT user id) make 3 or more `find_papers` calls in the two weeks after launch. Claude.ai and Claude Desktop users all call from Anthropic's addresses and send no per-user id, so they count as a few callers at most until Phase 1's sign-in tells them apart; the count undercounts them.
 
 ### Phase 1: accounts and notes (about 2.5 days with Claude Code)
 
@@ -181,7 +181,7 @@ The per-reader `pickRanked` call with `focusSlots = 1`, the "Picked for…" line
 | Weekly ranking against notes | about $0.0002 per reader-week | Embedding up to 5 angles. The candidates are already embedded for the normal pick. |
 | Vercel functions | negligible at hundreds of readers | Short calls of a few hundred ms. |
 
-**Cap:** 20 `find_papers` calls an hour per IP while there is no account, and 100 a day per account. At the cap, a heavy reader costs about $0.20 a day. Most readers will cost cents a month.
+**Cap:** 20 `find_papers` calls an hour per caller while there is no account (200 per known assistant address), and 100 a day per account. At the cap, a heavy reader costs about $0.20 a day. Most readers will cost cents a month.
 
 ## Risks
 

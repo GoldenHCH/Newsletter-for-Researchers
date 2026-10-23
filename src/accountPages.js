@@ -1,4 +1,4 @@
-import { CONTACT, escapeHtml, layout } from "./site.js";
+import { CONNECTOR_NOTE, CONTACT, escapeHtml, layout } from "./site.js";
 import { isProceedingsDoi, paperLabel, paperTitle } from "./accounts.js";
 import { FOLLOW_SCRIPT, emailStep } from "./followForm.js";
 
@@ -64,7 +64,8 @@ ${follows
 <h2 class="title">Papers you follow</h2>
 ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
-${openSignup ? openSignupBlock(request, email) : ""}<form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
+${openSignup ? openSignupBlock(request, email) : ""}<p class="next">${CONNECTOR_NOTE}</p>
+<form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });
 }
@@ -83,8 +84,9 @@ export function renderUnsubscribePage({ state, token = "" }) {
 }
 
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
-// made on request for readers outside SIGDOC.
-export function renderPrivacyPage({ openSignup = false } = {}) {
+// made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
+// is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
+export function renderPrivacyPage({ openSignup = false, connectorRerank = false } = {}) {
   const body = `<h1 class="title">Privacy</h1>
 <section class="prose">
 <h2>Who runs Afterword</h2>
@@ -94,6 +96,7 @@ export function renderPrivacyPage({ openSignup = false } = {}) {
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
+<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
