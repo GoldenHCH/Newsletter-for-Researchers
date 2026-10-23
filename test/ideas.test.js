@@ -17,9 +17,8 @@ const candidates = [
 ];
 const done = [{ kind: "method", text: "focus groups with secondary school teachers", work: 0, quote: "focus groups with secondary school teachers" }];
 const idea = (candidate, candidate_quote, extra = {}) => ({
-  headline: "Log how teachers revise AI drafts",
-  study: "You could log revisions that teachers make to AI drafts over a term.",
-  because: "B’s paper shows teachers keep the final call.",
+  idea: "Log the revisions teachers make to AI drafts over a term",
+  why: "Your teachers pushed back on automation, and B’s paper shows they keep the final call.",
   new_element: "revision logs over a term",
   candidate,
   candidate_quote,
@@ -38,7 +37,7 @@ describe("checkIdeas", () => {
     expect(checkIdeas({ ideas: ideas(), candidates, works, done })).toEqual([]);
   });
 
-  for (const field of ["headline", "study", "because"]) {
+  for (const field of ["idea", "why"]) {
     it.each(["Candidate 0 makes", "candidate 3 makes", "candidate [3] makes", "Candidate [13] makes", "The candidate maps", "the candidate paper maps"])(`rejects internal labels in ${field}: %s`, (label) => {
       const a = ideas();
       a[0][field] = `${label} a method you could test.`;
@@ -50,8 +49,8 @@ describe("checkIdeas", () => {
 
   it("accepts subject-matter uses of candidates", () => {
     const a = ideas();
-    a[0].study = "You could interview PhD candidates about supervision.";
-    a[1].study = "You could ask a job candidate about the hiring process.";
+    a[0].idea = "Interview PhD candidates about supervision.";
+    a[1].idea = "Ask a job candidate about the hiring process.";
     expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([]);
   });
 
@@ -72,15 +71,32 @@ describe("checkIdeas", () => {
     expect(repeats({ new_element: "diary study with preservice teachers" }, done[0])).toBe(false);
   });
 
-  it("rejects ideas not phrased as suggestions, overclaims and the word free", () => {
+  it("rejects overclaims and the word free, but not a plain verb-first idea", () => {
     const a = ideas();
-    a[0].study = "Log revisions teachers make to AI drafts.";
-    a[1].because = "This will prove that teachers keep control.";
-    a[2].headline = "A free tool for teachers";
-    const problems = checkIdeas({ ideas: a, candidates, works, done }).join();
-    expect(problems).toMatch(/not phrased as a suggestion/);
-    expect(problems).toMatch(/promises more/);
-    expect(problems).toMatch(/free/);
+    a[0].idea = "Log revisions teachers make to AI drafts.";
+    expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([]);
+    a[1].why = "This will prove that teachers keep control.";
+    a[2].idea = "Build a free tool for teachers";
+    expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([
+      "idea 2: promises more than the abstracts support",
+      'idea 3: uses the word "free"',
+    ]);
+  });
+
+  it("rejects an empty idea or why, and one more than four words over its cap", () => {
+    const n = (count) => Array.from({ length: count }, (_, i) => `word${i}`).join(" ");
+    const a = ideas();
+    a[0].idea = n(24);
+    a[1].why = n(26);
+    expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([]);
+    a[0].idea = n(25);
+    a[1].why = n(27);
+    a[2].idea = " ";
+    expect(checkIdeas({ ideas: a, candidates, works, done })).toEqual([
+      "idea 1: idea is too long",
+      "idea 2: why is too long",
+      "idea 3: idea is empty",
+    ]);
   });
 
   it("rejects duplicates, unknown papers and the wrong count", () => {
@@ -160,13 +176,14 @@ describe("fixIdeasFile", () => {
   });
 
   it("leaves no label or bare 'the paper' in the saved ideas", async () => {
+    // Saved ideas have either shape: idea / why, or the older headline / study / because.
     const saved = JSON.parse(await readFile(new URL("../ideas.json", import.meta.url), "utf8"));
     for (const [slug, { ideas: list }] of Object.entries(saved)) {
       list.forEach((i, n) => {
-        for (const field of ["headline", "study", "because"]) {
+        for (const field of ["idea", "why", "headline", "study", "because"].filter((f) => f in i)) {
           expect(i[field], `${slug} idea ${n} ${field}`).not.toMatch(/\bcandidate\s*\[?\d|\bthe candidate\b/i);
         }
-        expect(i.because, `${slug} idea ${n} because`).not.toMatch(/^(?:the|this) paper\b/i);
+        expect(i.why ?? i.because, `${slug} idea ${n} why`).not.toMatch(/^(?:the|this) paper\b/i);
       });
     }
   });
@@ -213,7 +230,7 @@ describe("already-done list, prompt and saved shape", () => {
     const ordered = orderIdeas(a);
     expect(ordered[0].answers).toBe(0);
     expect(toIdea(ordered[0], candidates[2], works[1], open, works).youWrote).toEqual({ kind: "limitation", quote: "teachers pushed back on full automation", from: works[0].title });
-    expect(toIdea(ordered[1], candidates[0], works[0], open, works)).not.toHaveProperty("youWrote");
+    expect(toIdea(ordered[1], candidates[0], works[0], open, works).youWrote).toEqual({ kind: "abstract", quote: "teachers pushed back on full automation", from: works[0].title });
   });
 
   it("requires ideas to take up the author's own open items, up to two different ones", () => {
@@ -255,16 +272,19 @@ describe("already-done list, prompt and saved shape", () => {
     expect(prompt).not.toMatch(/\[W\d+\][^\n]*\nFirst author/);
     expect(prompt).toContain('name the recommended paper by its first author’s surname, for example "Sun’s study"');
     expect(prompt).toContain('Never call it "this paper", "the paper", by its number or "the candidate"');
+    expect(prompt).toMatch(/- idea: the study as one sentence of at most 20 words, starting with a verb/);
+    expect(prompt).toMatch(/- why: one sentence of at most 22 words: how this takes up the researcher's OPEN item, or else their own words in paper_quote, and what the recommended paper adds/);
+    expect(prompt).not.toMatch(/headline|You could|because/);
     expect(buildIdeasPrompt({ works, done: [], candidates, basis: "history" })).not.toMatch(/only have/);
   });
 
-  it("saves the shape the page renders", () => {
+  it("saves the shape the page renders, with the author's own words from the paper it builds on", () => {
     expect(toIdea(ideas()[0], candidates[0], works[0])).toEqual({
-      headline: expect.any(String),
-      study: expect.any(String),
-      because: expect.any(String),
+      idea: "Log the revisions teachers make to AI drafts over a term",
+      why: "Your teachers pushed back on automation, and B’s paper shows they keep the final call.",
       paper: { title: "Teachers and automation", authors: ["A B"], date: "2026-05-01", url: "https://example.org/1" },
       builtOn: "Teacher agency in AI-generated instruction",
+      youWrote: { kind: "abstract", quote: "teachers pushed back on full automation", from: "Teacher agency in AI-generated instruction" },
     });
   });
 });
