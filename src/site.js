@@ -5,13 +5,16 @@ import recsData from "../recs.json" with { type: "json" };
 import ideasData from "../ideas.json" with { type: "json" };
 import abstractsData from "../abstracts.json" with { type: "json" };
 import reviewedData from "../reviewed.json" with { type: "json" };
+import publicAuthorsData from "../public-authors.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { FOLLOW_SCRIPT, renderFollowForm } from "./followForm.js";
 import { openSignupEnabled } from "./openSignup.js";
 import { surnameOf } from "../scripts/fix-candidate-leak.js";
+import { publicPapers, publicSlugEntries } from "./publicAuthors.js";
 
 // Static author pages at afterword.fyi/a/<slug> (Design Spec Issue 2, DESIGN.md
-// "The Index Card"). Slugs come from the frozen slugs.json and never change.
+// "The Index Card"). Slugs come from the frozen slugs.json and never change,
+// plus the authors outside SIGDOC 2026 in public-authors.json (src/publicAuthors.js).
 // removed.json takes a page down: list the author's slug, or the DOIs of
 // their papers. An author with no papers left gets the 410 page.
 // reviewed.json records the pages read by hand (slug → hash of the text read);
@@ -20,7 +23,13 @@ import { surnameOf } from "../scripts/fix-candidate-leak.js";
 export const CONTACT = "hello@afterword.fyi";
 export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
 export const REVIEWER = "Golden Huang";
-export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData };
+export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData, publicAuthors: publicAuthorsData };
+
+// Every author with a page: the frozen slugs, then the public authors (each
+// entry carrying its label).
+export function authorEntries(data = DATA) {
+  return [...data.slugs, ...publicSlugEntries(data.publicAuthors ?? [])];
+}
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -46,12 +55,12 @@ export function firstName(name) {
 }
 
 // "live" with the papers still shown, "gone" (410) or "unknown" (404).
-export function authorStatus(slug, { slugs = slugsData, papers = papersData, removed = removedData } = {}) {
-  const entry = slugs.find((e) => e.slug === slug);
+export function authorStatus(slug, { slugs = slugsData, papers = papersData, removed = removedData, publicAuthors = publicAuthorsData } = {}) {
+  const entry = authorEntries({ slugs, publicAuthors }).find((e) => e.slug === slug);
   if (!entry) return { status: "unknown" };
   if ((removed.authors ?? []).includes(slug)) return { status: "gone", entry };
   const removedPapers = new Set(removed.papers ?? []);
-  const byDoi = new Map(papers.map((p) => [p.doi, p]));
+  const byDoi = new Map([...papers, ...publicPapers(publicAuthors)].map((p) => [p.doi, p]));
   const shown = entry.dois.filter((doi) => !removedPapers.has(doi)).map((doi) => {
     const paper = byDoi.get(doi);
     if (!paper) throw new Error(`papers.json has no entry for ${doi} (${slug})`);
@@ -424,10 +433,12 @@ export function renderNotFoundPage() {
 export function buildAuthorPages(data = DATA, { openSignup = openSignupEnabled() } = {}) {
   const pages = [];
   const gone = [];
-  for (const entry of data.slugs) {
-    const result = authorStatus(entry.slug, data);
+  const statusData = { ...data, publicAuthors: data.publicAuthors ?? [] };
+  for (const entry of authorEntries(data)) {
+    const result = authorStatus(entry.slug, statusData);
     if (result.status === "live") {
-      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, { openSignup, data }) });
+      const options = { openSignup, data, ...(entry.label ? { label: entry.label } : {}) };
+      pages.push({ slug: entry.slug, html: renderAuthorPage(entry, result.papers, data.recs ?? {}, data.ideas?.[entry.slug] ?? null, options) });
     } else {
       gone.push(entry.slug);
     }

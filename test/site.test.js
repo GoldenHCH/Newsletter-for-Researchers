@@ -73,9 +73,9 @@ describe("frozen slugs → /a/ pages (eng re-review SC1)", () => {
     }
   });
 
-  it("builds all 98 pages when nothing is removed", () => {
+  it("builds all 98 pages, plus the public authors', when nothing is removed", () => {
     const { pages, gone } = buildAuthorPages();
-    expect(pages).toHaveLength(EXPECTED.authors);
+    expect(pages).toHaveLength(EXPECTED.authors + DATA.publicAuthors.length);
     expect(gone).toEqual([]);
   });
 

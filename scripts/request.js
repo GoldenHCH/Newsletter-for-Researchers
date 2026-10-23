@@ -6,6 +6,7 @@ import config from "../config.json" with { type: "json" };
 import { buildProfiles } from "../src/profile.js";
 import { lookupWork, paperOf, venueLabel } from "../src/openSignup.js";
 import { renderRequestPage } from "../src/requestPages.js";
+import { PUBLIC_AUTHORS } from "../src/publicAuthors.js";
 
 // Builds one page made on request (docs/designs/open-signup.md, Phase 0).
 //   npm run request -- <request id>
@@ -26,6 +27,11 @@ import { renderRequestPage } from "../src/requestPages.js";
 //   --force              rebuild a request that is already ready
 // Needs OPENAI_API_KEY (ideas) and OPENALEX_API_KEY in .env or .env.local, and
 // DATABASE_URL unless --from is given.
+//
+// A public author (public-authors.json, src/publicAuthors.js) goes through the
+// same steps under their own slug, with no database row and no requests.json:
+//   npm run request -- --public <slug>
+// Then npm run build and read public/a/<slug>.html before committing ideas.json.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STEPS = ["history", "candidates", "ideas"];
@@ -79,9 +85,11 @@ export async function realDeps(env = process.env) {
 
 // Runs the steps for one request. `request` is a page_requests row with the
 // reader's email left out of it: { id, doi, openalex_author_id, page_id, status }.
-export async function buildRequest(request, { paths = pathsIn(), deps, today = new Date(), through = "ideas", force = false, log = console.log } = {}) {
+// publicAuthor (a public-authors.json entry) builds under its slug and label
+// instead, and stops after the ideas: its page is /a/<slug>, made by the build.
+export async function buildRequest(request, { paths = pathsIn(), deps, today = new Date(), through = "ideas", force = false, log = console.log, publicAuthor = null } = {}) {
   const id = request.id;
-  const slug = `r-${id}`;
+  const slug = publicAuthor?.slug ?? `r-${id}`;
   if (!request.doi || !request.openalex_author_id) throw new Error(`request ${id} has no paper (the reader only left an email for later): nothing to build`);
   if (request.status === "ready" && !force) throw new Error(`request ${id} is already ready (use --force to rebuild)`);
   if (!STEPS.includes(through)) throw new Error(`--through must be one of ${STEPS.join(", ")}`);
@@ -93,7 +101,7 @@ export async function buildRequest(request, { paths = pathsIn(), deps, today = n
   const paper = paperOf(work);
   const me = paper.authors.find((a) => a.id === request.openalex_author_id);
   if (!me) throw new Error(`${request.openalex_author_id} is not on the author list of ${request.doi}: check the request by hand`);
-  const label = venueLabel(paper);
+  const label = publicAuthor?.label ?? venueLabel(paper);
   log(`[request] ${slug}: ${me.name}, from “${paper.title}” (${label || "venue not listed"})`);
 
   // 1. history
@@ -127,6 +135,10 @@ export async function buildRequest(request, { paths = pathsIn(), deps, today = n
   const ideas = { ...result, basis: result.basis === "sigdoc" ? "anchor" : result.basis };
   await writeJson(paths.ideas, { ...(await readJson(paths.ideas, {})), [slug]: ideas }, 2);
   log(`[request] ideas: ${ideas.ideas.length} (${ideas.basis}, ${ideas.worksUsed} works) → ${paths.ideas}`);
+  if (publicAuthor) {
+    log(`[request] next: npm run build, read public/a/${slug}.html, then commit ideas.json`);
+    return { slug, author, pool, ideas };
+  }
 
   // 4. where the page lives, and a preview to read before it goes out
   const entry = {
@@ -150,14 +162,27 @@ function parseArgs(argv) {
     const at = argv.indexOf(name);
     return at > -1 ? argv[at + 1] : undefined;
   };
-  const id = argv.find((a, i) => !a.startsWith("--") && !["--through", "--from", "--out-dir"].includes(argv[i - 1]));
-  return { id, through: flag("--through") ?? "ideas", from: flag("--from"), outDir: flag("--out-dir"), force: argv.includes("--force") };
+  const id = argv.find((a, i) => !a.startsWith("--") && !["--through", "--from", "--out-dir", "--public"].includes(argv[i - 1]));
+  return { id, through: flag("--through") ?? "ideas", from: flag("--from"), outDir: flag("--out-dir"), force: argv.includes("--force"), publicSlug: flag("--public") };
+}
+
+// A public author as a request: their paper and author ID, never ready.
+export function publicRequest(slug, list = PUBLIC_AUTHORS) {
+  const author = list.find((a) => a.slug === slug);
+  if (!author) throw new Error(`public-authors.json has no slug "${slug}"`);
+  return { request: { id: slug, doi: author.paper.doi, openalex_author_id: author.openalexAuthorId, page_id: null, status: "queued" }, author };
 }
 
 async function main() {
   dotenv.config({ path: path.join(ROOT, ".env") });
   dotenv.config({ path: path.join(ROOT, ".env.local") });
   const args = parseArgs(process.argv.slice(2));
+  const paths = pathsIn(args.outDir ? path.resolve(args.outDir) : ROOT);
+  if (args.publicSlug) {
+    const { request, author } = publicRequest(args.publicSlug);
+    await buildRequest(request, { paths, deps: await realDeps(), through: args.through, publicAuthor: author });
+    return;
+  }
   if (!args.id) throw new Error("usage: npm run request -- <request id> [--through history|candidates|ideas] [--from file.json] [--out-dir dir] [--force]");
   let request;
   if (args.from) {

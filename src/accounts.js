@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import https from "node:https";
 import { neon } from "@neondatabase/serverless";
 import papersData from "../papers.json" with { type: "json" };
+import { publicPapers } from "./publicAuthors.js";
 
 // Reader accounts (plan doc "Reader accounts at launch", 2026-10-19).
 // Sign-in is a 6-digit email code from Neon Auth (managed Better Auth); the
@@ -18,11 +19,20 @@ const NEON_TIMEOUT_MS = 10_000;
 const MAX_DOIS = 10;
 export const MAX_WORKING_ON = 1000;
 
-const KNOWN_DOIS = new Set(papersData.map((p) => p.doi));
-const TITLES = new Map(papersData.map((p) => [p.doi, p.title]));
+// The proceedings papers and the public authors' papers (src/publicAuthors.js):
+// the papers with a public author page, so the ones a reader can follow.
+const PAGE_PAPERS = [...papersData, ...publicPapers()];
+const KNOWN_DOIS = new Set(PAGE_PAPERS.map((p) => p.doi));
+const TITLES = new Map(PAGE_PAPERS.map((p) => [p.doi, p.title]));
+const LABELS = new Map(PAGE_PAPERS.map((p) => [p.doi, p.label ?? "SIGDOC 2026"]));
 
 export function paperTitle(doi) {
   return TITLES.get(doi) ?? doi;
+}
+
+// Where a paper with a public page appeared: "SIGDOC 2026", or a public author's label.
+export function paperLabel(doi) {
+  return LABELS.get(doi) ?? "SIGDOC 2026";
 }
 
 export function normalizeEmail(value) {
