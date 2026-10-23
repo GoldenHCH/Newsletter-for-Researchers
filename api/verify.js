@@ -13,6 +13,7 @@ import {
   wantsJson,
 } from "../src/accounts.js";
 import { codeStep, doneStep, emailStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 
 // POST /api/verify: check the 6-digit code. A good code verifies the email,
@@ -21,6 +22,9 @@ import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 // With OPEN_SIGNUP on, a post from /start also carries a page request (the DOI
 // and OpenAlex author ID, or later=1): it is saved as a page_requests row, one
 // per account, and the reader follows that paper. Without the flag it is ignored.
+// A sign-in goes to /account, or to return_to when that is a same-origin
+// /oauth/authorize path (src/oauth.js safeReturnTo): the connector's consent
+// page. Anything else in return_to is dropped, so it can't be an open redirect.
 
 const CODE_ERRORS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS"]);
 
@@ -33,6 +37,7 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
     const email = normalizeEmail(body.email);
     const code = String(body.code ?? "").replace(/\D/g, "");
     const mode = body.mode === "signin" ? "signin" : "follow";
+    const returnTo = mode === "signin" ? safeReturnTo(body.return_to) : null;
     const request = openSignupEnabled() && mode === "follow" ? pickRequest(body) : null;
     const dois = pickDois(body.doi, undefined, request?.doi);
     const author = isChecked(body.author);
@@ -43,10 +48,10 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
         : send(res, status, { html: renderStepPage({ ...requestStepPage(request), fragment }), headers });
 
     if (!isEmail(email)) {
-      return reply(400, emailStep({ dois, author, mode, request, error: "invalid_email" }), "invalid_email");
+      return reply(400, emailStep({ dois, author, mode, request, returnTo, error: "invalid_email" }), "invalid_email");
     }
     if (code.length !== 6) {
-      return reply(400, codeStep({ email, dois, author, mode, request, error: "invalid_code" }), "invalid_code");
+      return reply(400, codeStep({ email, dois, author, mode, request, returnTo, error: "invalid_code" }), "invalid_code");
     }
 
     let session;
@@ -54,7 +59,7 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
     try {
       const result = await auth().signIn(email, code);
       if (!result.ok && CODE_ERRORS.has(result.data?.code)) {
-        return reply(400, codeStep({ email, dois, author, mode, request, error: "invalid_code" }), "invalid_code");
+        return reply(400, codeStep({ email, dois, author, mode, request, returnTo, error: "invalid_code" }), "invalid_code");
       }
       const userId = result.data?.user?.id;
       if (!result.ok || !result.data?.token || !userId) {
@@ -66,12 +71,13 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
       session = result.data;
     } catch (err) {
       console.error(`[verify] ${err.message}`);
-      return reply(502, codeStep({ email, dois, author, mode, request, error: "send_failed" }), "send_failed");
+      return reply(502, codeStep({ email, dois, author, mode, request, returnTo, error: "send_failed" }), "send_failed");
     }
 
     const cookie = { "Set-Cookie": sessionCookie(session.token, session.session?.expiresAt) };
     if (mode === "signin") {
-      return json ? send(res, 200, { json: { ok: true, redirect: "/account" }, headers: cookie }) : redirect(res, "/account", cookie);
+      const next = returnTo ?? "/account";
+      return json ? send(res, 200, { json: { ok: true, redirect: next }, headers: cookie }) : redirect(res, next, cookie);
     }
     if (request) return reply(200, requestedStep({ later: request.later, created }), undefined, cookie);
     return reply(200, doneStep({ next: nextBriefing(now()) }), undefined, cookie);

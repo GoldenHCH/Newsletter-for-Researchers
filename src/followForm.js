@@ -30,8 +30,9 @@ function hidden(name, value) {
 
 // Everything the next step needs to carry forward. `request` is a page
 // request from /start (src/openSignup.js): { authorId } rides along with the
-// DOI, { later: true } is a reader with no paper yet.
-function carry({ email, dois = [], author = false, mode = "follow", request = null }) {
+// DOI, { later: true } is a reader with no paper yet. `returnTo` is where a
+// sign-in goes next: the connector's consent page (src/oauth.js safeReturnTo).
+function carry({ email, dois = [], author = false, mode = "follow", request = null, returnTo = null }) {
   return [
     email != null ? hidden("email", email) : "",
     ...dois.map((doi) => hidden("doi", doi)),
@@ -39,6 +40,7 @@ function carry({ email, dois = [], author = false, mode = "follow", request = nu
     mode === "signin" ? hidden("mode", "signin") : "",
     request?.authorId ? hidden("author_id", request.authorId) : "",
     request?.later ? hidden("later", "1") : "",
+    returnTo ? hidden("return_to", returnTo) : "",
   ].join("");
 }
 
@@ -48,12 +50,12 @@ function region(inner) {
 
 // Step 1: email, "I'm an author" and the button. A page request has no
 // checkbox: picking their name on the paper already said who they are.
-export function emailStep({ dois = [], author = false, email = "", error = "", mode = "follow", request = null } = {}) {
+export function emailStep({ dois = [], author = false, email = "", error = "", mode = "follow", request = null, returnTo = null } = {}) {
   const signin = mode === "signin";
   const fieldError = error === "invalid_email";
   const authorLabel = dois.length > 1 ? "I’m an author of these papers" : "I’m an author of this paper";
   return region(`<form method="post" action="/api/signup" data-follow novalidate>
-${carry({ dois, mode, request })}
+${carry({ dois, mode, request, returnTo })}
 <div class="field">
 <label for="follow-email">Email</label>
 <input class="input" id="follow-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required value="${escapeHtml(email)}"${fieldError ? ` aria-invalid="true" aria-describedby="follow-email-error" data-autofocus` : ""}>
@@ -67,12 +69,12 @@ ${error && !fieldError ? `<p class="error" role="alert">${MESSAGES[error] ?? MES
 
 // Step 2: the code. "Wrong address?" and "Resend" are small forms so they
 // work without JS too.
-export function codeStep({ email, dois = [], author = false, error = "", mode = "follow", resent = false, request = null }) {
+export function codeStep({ email, dois = [], author = false, error = "", mode = "follow", resent = false, request = null, returnTo = null }) {
   const signin = mode === "signin";
   const codeError = error === "invalid_code";
   return region(`<p class="sent">${resent ? "Sent a new code" : "Sent a code"} to ${escapeHtml(maskEmail(email))}.</p>
 <form method="post" action="/api/verify" data-follow novalidate>
-${carry({ email, dois, author, mode, request })}
+${carry({ email, dois, author, mode, request, returnTo })}
 <div class="field">
 <label for="follow-code">6-digit code</label>
 <input class="input" id="follow-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required data-autofocus${codeError ? ` aria-invalid="true" aria-describedby="follow-code-error"` : ""}>
@@ -82,9 +84,9 @@ ${codeError ? `<p class="error" id="follow-code-error">${MESSAGES.invalid_code}<
 ${error && !codeError ? `<p class="error" role="alert">${MESSAGES[error] ?? MESSAGES.send_failed}</p>` : ""}
 </form>
 <div class="actions">
-<form method="post" action="/api/signup" data-follow>${carry({ email, dois, author, mode, request })}${hidden("edit", "1")}<button class="linkbutton" type="submit">Wrong address?</button></form>
+<form method="post" action="/api/signup" data-follow>${carry({ email, dois, author, mode, request, returnTo })}${hidden("edit", "1")}<button class="linkbutton" type="submit">Wrong address?</button></form>
 <span aria-hidden="true">·</span>
-<form method="post" action="/api/signup" data-follow>${carry({ email, dois, author, mode, request })}${hidden("resend", "1")}<button class="linkbutton" type="submit"${error ? "" : ` data-countdown="${RESEND_SECONDS}"`}>Resend</button></form>
+<form method="post" action="/api/signup" data-follow>${carry({ email, dois, author, mode, request, returnTo })}${hidden("resend", "1")}<button class="linkbutton" type="submit"${error ? "" : ` data-countdown="${RESEND_SECONDS}"`}>Resend</button></form>
 </div>`);
 }
 
