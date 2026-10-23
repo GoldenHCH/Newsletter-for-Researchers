@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import slugs from "../slugs.json" with { type: "json" };
+import { publicSlugEntries } from "../src/publicAuthors.js";
 
 // Card QR codes encode afterword.fyi/c/<slug>; vercel.json rewrites that here.
 // Log the scan, then send the reader to the author page. Only the slug is
@@ -7,7 +8,7 @@ import slugs from "../slugs.json" with { type: "json" };
 // Only GET counts as a scan: HEAD from link checkers and previewers redirects
 // the same way but isn't logged. A failed or slow insert never blocks the redirect.
 
-const KNOWN_SLUGS = new Set(slugs.map((e) => e.slug));
+const KNOWN_SLUGS = new Set([...slugs, ...publicSlugEntries()].map((e) => e.slug));
 const INSERT_TIMEOUT_MS = 1500;
 
 function withTimeout(promise, ms) {

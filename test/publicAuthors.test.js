@@ -6,6 +6,7 @@ import { DATA, authorStatus, buildAuthorPages, openTarget } from "../src/site.js
 import { isProceedingsDoi, paperLabel, pickDois } from "../src/accounts.js";
 import { renderAccountPage } from "../src/accountPages.js";
 import { createHandler as openHandler } from "../api/open.js";
+import { createHandler as scanHandler } from "../api/scan.js";
 import { labels } from "../scripts/review.js";
 import { publicRequest } from "../scripts/request.js";
 import { slug as slugOf } from "../src/authors.js";
@@ -102,6 +103,16 @@ describe("/o/ on a public author's page", () => {
     await openHandler({ log })({ method: "GET", query: { slug: NATHAN, kind: "idea", n: "1" } }, res);
     expect(res.headers.location).toBe(url);
     expect(log).toHaveBeenCalledOnce();
+  });
+});
+
+describe("/c/ (a QR code) for a public author", () => {
+  it("logs the scan and goes to their page", async () => {
+    const log = vi.fn().mockResolvedValue();
+    const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end() {} };
+    await scanHandler({ log })({ method: "GET", query: { slug: NATHAN } }, res);
+    expect(res.headers.location).toBe(`/a/${NATHAN}`);
+    expect(log).toHaveBeenCalledWith(NATHAN);
   });
 });
 
