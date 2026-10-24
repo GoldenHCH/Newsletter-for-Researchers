@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { CONNECT_PATH, FIRST_MESSAGES, claudeCodeCommand, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
 import { claudeInstallUrl, renderAccountPage } from "../src/accountPages.js";
+import { renderIndexPage } from "../src/indexPage.js";
 
 const SERVER = "https://afterword.fyi/mcp";
 const INSTALL = "https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Afterword&amp;connectorUrl=https%3A%2F%2Fafterword.fyi%2Fmcp";
@@ -67,7 +67,8 @@ describe("/connect", () => {
 });
 
 describe("landing page", () => {
-  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The index at / is built (src/indexPage.js), so test what it renders.
+  const html = renderIndexPage();
 
   it("points people without a paper to /connect, below the SIGDOC line, with the address to copy", () => {
     expect(html.indexOf("SIGDOC 2026 authors")).toBeLessThan(html.indexOf("Didn’t publish? Use Afterword in Claude or ChatGPT"));
