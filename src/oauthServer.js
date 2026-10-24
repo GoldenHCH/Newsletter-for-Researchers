@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { SESSION_COOKIE, clientIp, defaultStore, hash, readBody, readCookie, redirect, send } from "./accounts.js";
+import { SESSION_COOKIE, clientIp, defaultStore, hash, readBody, readCookie, redirect, sameOriginPost, send } from "./accounts.js";
 import { defaultRanges, identify } from "./callers.js";
 import {
   ACCESS_TTL_S,
@@ -22,14 +22,19 @@ import {
   redirectMatches,
   resourceUrl,
   safeReturnTo,
+  sameResource,
 } from "./oauth.js";
+import { PURGE_EVERY } from "./notes.js";
 import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } from "./oauthPages.js";
 
 // The HTTP side of the connector's authorization server (src/oauth.js has the
 // rules). vercel.json rewrites each path to /api/mcp?oauth=<route>, and
 // api/mcp.js hands the request here: the Hobby plan allows 12 functions per
 // deployment and api/ already has 12, so the connector's sign-in shares the
-// connector's function.
+// connector's function. Vercel won't rewrite /.well-known, so on a deployment
+// the two metadata documents are static files the build writes from the same
+// functions (scripts/build-site.js writeDiscovery); /mcp?oauth=resource and
+// ?oauth=server still answer, and keep local runs and tests on one path.
 //
 //   GET  /.well-known/oauth-protected-resource[/mcp]  resource      RFC 9728
 //   GET  /.well-known/oauth-authorization-server      server        RFC 8414
@@ -40,7 +45,9 @@ import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } fr
 //
 // Until the client and its redirect URI check out, an authorize error is a
 // page of ours, never a redirect: the address could be anyone's. After that,
-// every error goes back to the app with error, state and iss.
+// a request error (response_type, PKCE, resource, scope, Cancel) goes back to
+// the app with error, state and iss; a cross-site post and a server fault
+// stay as pages of ours.
 // Codes, tokens and verifiers are never logged.
 
 const AUTHORIZE_PARAMS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
@@ -72,6 +79,7 @@ export function createOAuthHandler({
   ranges = defaultRanges(),
   env = process.env,
   now = Date.now,
+  random = Math.random,
 } = {}) {
   // The app behind a client_id: a fresh-enough CIMD document (fetched again
   // after 24 hours) or a DCR registration. { error } names the reason.
@@ -85,8 +93,10 @@ export function createOAuthHandler({
         await db.saveCimdClient(doc, doc);
         return { client: { ...doc, kind: "cimd" } };
       } catch (err) {
-        console.error(`[oauth] client metadata for ${new URL(clientId).hostname}: ${err.message}`);
-        return { error: ERRORS.cimdFailed };
+        const stale = cached?.kind === "cimd";
+        console.error(`[oauth] client metadata for ${new URL(clientId).hostname}: ${err.message}${stale ? " (using the cached copy)" : ""}`);
+        // A day-old copy beats turning every reader away while the host hiccups.
+        return stale ? { client: cached } : { error: ERRORS.cimdFailed };
       }
     }
     const client = await db.client(clientId);
@@ -116,17 +126,14 @@ export function createOAuthHandler({
     const fail = (error, error_description) => back({ error, error_description });
     if (params.response_type !== "code") return fail("unsupported_response_type", "response_type must be code");
     if (params.code_challenge_method !== "S256" || !isChallenge(params.code_challenge)) return fail("invalid_request", "PKCE with code_challenge_method S256 is required");
-    if (params.resource !== resourceUrl(origin)) return fail("invalid_target", `resource must be ${resourceUrl(origin)}`);
+    // No resource means ours: this server has only one (RFC 8707 makes it optional).
+    if (params.resource != null && !sameResource(params.resource, origin)) return fail("invalid_target", `resource must be ${resourceUrl(origin)}`);
     const scope = grantScope(params.scope);
     if (!scope) return fail("invalid_scope", "scope may only be work and offline_access");
 
-    if (post) {
-      // The cookie is SameSite=Lax, so another site can't post with it; this
-      // also turns away a cross-site post outright.
-      const site = req.headers?.["sec-fetch-site"];
-      const from = req.headers?.origin;
-      if ((site && site !== "same-origin") || (from && from !== origin)) return page(403, ERRORS.crossSite);
-    }
+    // The cookie is SameSite=Lax, so another site can't post with it; the post
+    // must also say it came from this site (src/accounts.js sameOriginPost).
+    if (post && !sameOriginPost(req)) return page(403, ERRORS.crossSite);
     const user = await accounts().sessionUser(readCookie(req, SESSION_COOKIE));
     if (!user) {
       const returnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery(params)}`);
@@ -144,7 +151,7 @@ export function createOAuthHandler({
       redirectUri: params.redirect_uri,
       codeChallenge: params.code_challenge,
       scope,
-      resource: params.resource,
+      resource: resourceUrl(origin),
     });
     return back({ code });
   }
@@ -152,24 +159,30 @@ export function createOAuthHandler({
   async function token(req, res, origin) {
     const fail = (status, error, error_description) => send(res, status, { json: { error, error_description }, headers: { ...CORS, Pragma: "no-cache" } });
     if (req.method !== "POST") return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
-    const body = readBody(req);
+    let body;
+    try {
+      body = readBody(req);
+    } catch {
+      return fail(400, "invalid_request", "The request body can't be read");
+    }
     const p = Object.fromEntries(["grant_type", "code", "redirect_uri", "client_id", "code_verifier", "refresh_token", "scope", "resource"].map((k) => [k, one(body[k])]));
     if (Object.values(p).includes(undefined)) return fail(400, "invalid_request", "A parameter was sent more than once");
     if (!p.client_id) return fail(400, "invalid_request", "client_id is required");
-    if (p.resource && p.resource !== resourceUrl(origin)) return fail(400, "invalid_target", `resource must be ${resourceUrl(origin)}`);
+    if (p.resource && !sameResource(p.resource, origin)) return fail(400, "invalid_target", `resource must be ${resourceUrl(origin)}`);
     if (p.scope && !grantScope(p.scope)) return fail(400, "invalid_scope", "scope may only be work and offline_access");
 
     const db = store();
-    await db.purgeExpired();
+    if (random() < 1 / PURGE_EVERY) await db.purgeExpired();
     let grant;
     if (p.grant_type === "authorization_code") {
-      if (!p.code || !p.redirect_uri || !p.code_verifier) return fail(400, "invalid_request", "code, redirect_uri and code_verifier are required");
+      if (!p.code || !p.code_verifier) return fail(400, "invalid_request", "code and code_verifier are required");
       // The code is spent before it is checked, so a wrong verifier also uses it up.
       const { code } = await db.spendCode(hash(p.code));
       const ok =
         code?.live &&
         code.client_id === p.client_id &&
-        code.redirect_uri === p.redirect_uri &&
+        // OAuth 2.1 drops redirect_uri from the token request; when sent it must match.
+        (p.redirect_uri == null || code.redirect_uri === p.redirect_uri) &&
         code.resource === resourceUrl(origin) &&
         pkceMatches(p.code_verifier, code.code_challenge);
       if (!ok) return fail(400, "invalid_grant", "The code is unknown, expired, already used, or doesn't match this request");
@@ -189,7 +202,10 @@ export function createOAuthHandler({
     }
     const access = newSecret();
     const refresh = newSecret();
-    await db.issueTokens({ ...grant, accessHash: hash(access), refreshHash: hash(refresh) });
+    // Refused when the family was revoked after the code or refresh token was
+    // spent: a Disconnect, or the same code or token used again meanwhile.
+    const { issued } = await db.issueTokens({ ...grant, accessHash: hash(access), refreshHash: hash(refresh) });
+    if (!issued) return fail(400, "invalid_grant", "This connection was revoked. Connect the app again");
     return send(res, 200, {
       json: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: grant.scope },
       headers: { ...CORS, Pragma: "no-cache" },
@@ -198,7 +214,13 @@ export function createOAuthHandler({
 
   async function register(req, res) {
     if (req.method !== "POST") return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
-    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : null;
+    let body = null;
+    try {
+      body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : null;
+    } catch {
+      body = null; // Vercel's body getter throws on malformed JSON
+    }
+    if (!body) return send(res, 400, { json: { error: "invalid_client_metadata", error_description: "Send the registration as a JSON object" }, headers: CORS });
     const meta = parseRegistration(body);
     if (meta.error) return send(res, 400, { json: { error: meta.error, error_description: meta.description }, headers: CORS });
     const ip = clientIp(req);

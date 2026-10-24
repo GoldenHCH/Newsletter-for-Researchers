@@ -64,6 +64,13 @@
   ],
   "headers": [
     {
+      "source": "/.well-known/oauth-(.*)",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" }
+      ]
+    },
+    {
       "source": "/r/(.*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex" },

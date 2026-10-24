@@ -1,4 +1,4 @@
-import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, send, sessionCookie } from "../src/accounts.js";
+import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
 import { renderAccountPage, renderSignInPage } from "../src/accountPages.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
@@ -15,6 +15,8 @@ import { openSignupEnabled } from "../src/openSignup.js";
 // "Not at SIGDOC?" link.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
+// The signed-in page carries delete and disconnect buttons, so no other site may frame it.
+const NO_FRAME = { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" };
 
 export function createHandler({
   store = () => defaultStore(),
@@ -38,7 +40,7 @@ export function createHandler({
   async function connectorAction(userId, body) {
     if (body.action === "delete_note") {
       const id = Number(body.note_id);
-      if (Number.isInteger(id) && id > 0) await notes().forget(userId, { id });
+      if (Number.isInteger(id) && id > 0 && id <= Number.MAX_SAFE_INTEGER) await notes().forget(userId, { id });
     } else if (body.action === "pause") {
       await notes().setPaused(userId, body.paused === "1");
     } else if (body.action === "disconnect" && typeof body.client_id === "string") {
@@ -51,6 +53,8 @@ export function createHandler({
     try {
       const db = store();
       if (req.method === "POST") {
+        // A post from another site, or one that doesn't say where it came from, does nothing.
+        if (!sameOriginPost(req)) return redirect(res, "/account");
         const body = readBody(req);
         if (CONNECTOR_ACTIONS.has(body.action)) {
           const user = await db.sessionUser(token);
@@ -58,8 +62,11 @@ export function createHandler({
           await connectorAction(user.user_id, body);
           return redirect(res, "/account#assistant");
         }
-        if (body.action === "signout") await db.endSession(token);
-        return redirect(res, "/account", { "Set-Cookie": sessionCookie("") });
+        if (body.action === "signout") {
+          await db.endSession(token);
+          return redirect(res, "/account", { "Set-Cookie": sessionCookie("") });
+        }
+        return redirect(res, "/account");
       }
       const user = await db.sessionUser(token);
       if (!user) return send(res, 200, { html: renderSignInPage() });
@@ -77,6 +84,7 @@ export function createHandler({
           connector: await connector(user.user_id),
           serverUrl: resourceUrl(connectorOrigin(req, env)),
         }),
+        headers: NO_FRAME,
       });
     } catch (err) {
       console.error(`[account] ${err.message}`);

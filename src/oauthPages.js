@@ -1,6 +1,6 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { maskEmail } from "./accounts.js";
-import { FOLLOW_SCRIPT, emailStep } from "./followForm.js";
+import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
 import { hostOf, onlyLoopback } from "./oauth.js";
 
 // The pages a reader sees while connecting an AI assistant
@@ -27,8 +27,6 @@ ${emailStep({ mode: "signin", returnTo })}
   return layout({ title: "Sign in to connect · Afterword", body, footer, script: FOLLOW_SCRIPT });
 }
 
-const hidden = (name, value) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-
 // params: the checked authorize request, posted back with the reader's choice.
 export function renderConsentPage({ client, email, redirectUri, params }) {
   const host = hostOf(redirectUri);
@@ -50,7 +48,7 @@ ${unverified}${local}<section class="prose">
 <h2>It will be able to</h2>
 <ul>
 <li>save short notes about what you’re working on and stuck on</li>
-<li>read and delete those notes</li>
+<li>read and delete the notes on your account, including ones another assistant saved</li>
 <li>search papers</li>
 </ul>
 <h2>It won’t be able to</h2>

@@ -9,6 +9,7 @@ scripts/out/
 !.env.example
 public/a/
 public/r/
+public/.well-known/
 public/privacy.html
 public/robots.txt
 pool.json

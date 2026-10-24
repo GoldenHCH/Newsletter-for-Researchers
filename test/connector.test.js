@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, DAY_LIMIT, SIGN_IN, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
@@ -30,11 +32,11 @@ import {
 } from "../src/oauth.js";
 import { ERRORS, createOAuthHandler } from "../src/oauthServer.js";
 import { renderAccountPage } from "../src/accountPages.js";
+import { discoveryOrigin, writeDiscovery } from "../scripts/build-site.js";
 
 const ORIGIN = "https://afterword.fyi";
 const RESOURCE = `${ORIGIN}/mcp`;
 const USER = "8f4e2c1a-0000-4000-8000-000000000001";
-const OTHER_USER = "8f4e2c1a-0000-4000-8000-000000000002";
 const DCR = "dcr_test-client";
 const DCR_REDIRECT = "https://app.example/oauth/callback";
 const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
@@ -80,15 +82,31 @@ function req({ method = "GET", query = {}, body, cookie = "aw_session=s", header
 // database. "OAuth store SQL" below checks the real queries.
 function memoryStore(clock) {
   const clients = new Map([[DCR, { client_id: DCR, kind: "dcr", client_name: "Test App", redirect_uris: [DCR_REDIRECT] }]]);
+  const families = new Map();
   const codes = new Map();
   const tokens = new Map();
   const registrations = [];
   const live = (t) => !t.revoked_at && t.expires_at > clock.now;
+  const revokeTokens = (familyId) => {
+    let n = 0;
+    for (const t of tokens.values()) {
+      if (t.family_id === familyId && !t.revoked_at) {
+        t.revoked_at = clock.now;
+        n += 1;
+      }
+    }
+    return n;
+  };
+  // The family is marked first, as in the SQL, so a test can land a
+  // revocation between a spend and its issue.
   const revokeFamily = vi.fn(async (familyId) => {
-    for (const t of tokens.values()) if (t.family_id === familyId && !t.revoked_at) t.revoked_at = clock.now;
+    const f = families.get(familyId);
+    if (f && !f.revoked_at) f.revoked_at = clock.now;
+    revokeTokens(familyId);
   });
   return {
     clients,
+    families,
     codes,
     tokens,
     revokeFamily,
@@ -103,6 +121,7 @@ function memoryStore(clock) {
       return { limited: false };
     }),
     createCode: vi.fn(async (c) => {
+      families.set(c.familyId, { client_id: c.clientId, user_id: c.userId, revoked_at: null });
       codes.set(c.codeHash, { ...c, expires_at: clock.now + 60_000, used_at: null });
     }),
     spendCode: async (h) => {
@@ -116,11 +135,13 @@ function memoryStore(clock) {
       const code = { client_id: c.clientId, user_id: c.userId, family_id: c.familyId, redirect_uri: c.redirectUri, code_challenge: c.codeChallenge, scope: c.scope, resource: c.resource };
       return { code: { ...code, live: c.expires_at > clock.now } };
     },
-    issueTokens: async (g) => {
+    issueTokens: vi.fn(async (g) => {
+      if (families.get(g.familyId)?.revoked_at !== null) return { issued: false };
       const row = { family_id: g.familyId, client_id: g.clientId, user_id: g.userId, scope: g.scope, resource: g.resource, revoked_at: null, created_at: clock.now };
       tokens.set(g.accessHash, { ...row, kind: "access", expires_at: clock.now + ACCESS_TTL_S * 1000 });
       tokens.set(g.refreshHash, { ...row, kind: "refresh", expires_at: clock.now + REFRESH_TTL_S * 1000 });
-    },
+      return { issued: true };
+    }),
     rotateRefresh: async (h) => {
       const t = tokens.get(h);
       if (!t || t.kind !== "refresh") return {};
@@ -142,13 +163,11 @@ function memoryStore(clock) {
       return ids.map((id) => ({ ...clients.get(id), connected_at: new Date(clock.now), last_used_at: null }));
     },
     disconnect: vi.fn(async (userId, clientId) => {
+      const revoked = [...families].filter(([, f]) => f.user_id === userId && f.client_id === clientId && !f.revoked_at);
+      for (const [, f] of revoked) f.revoked_at = clock.now;
+      for (const c of codes.values()) if (revoked.some(([id]) => id === c.familyId) && !c.used_at) c.used_at = clock.now;
       let n = 0;
-      for (const t of tokens.values()) {
-        if (t.user_id === userId && t.client_id === clientId && !t.revoked_at) {
-          t.revoked_at = clock.now;
-          n += 1;
-        }
-      }
+      for (const [id, f] of families) if (f.user_id === userId && f.client_id === clientId && f.revoked_at) n += revokeTokens(id);
       return n;
     }),
   };
@@ -159,7 +178,7 @@ const signedIn = () => ({ sessionUser: vi.fn(async (token) => (token === "s" ? {
 function setup({ fetchMetadata = vi.fn(), accounts = signedIn() } = {}) {
   const clock = { now: Date.parse("2026-10-23T15:00:00Z") };
   const store = memoryStore(clock);
-  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, fetchMetadata, ranges, env: ENV, now: () => clock.now });
+  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0 });
   const call = async (route, options) => {
     const res = fakeRes();
     await handler(req(options), res, route);
@@ -226,6 +245,56 @@ describe("discovery metadata", () => {
     }
   });
 
+  it("the build writes the discovery documents the handler serves, since Vercel won't rewrite /.well-known", async () => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-well-known-"));
+    try {
+      expect(await writeDiscovery(out, ORIGIN)).toBe(ORIGIN);
+      const read = (file) => JSON.parse(readFileSync(path.join(out, file), "utf8"));
+      const t = setup();
+      const resource = (await t.call("resource")).json;
+      const server = (await t.call("server")).json;
+      expect(read("oauth-protected-resource/mcp")).toEqual(resource);
+      expect(read("oauth-protected-resource/index.html")).toEqual(resource);
+      expect(read("oauth-authorization-server")).toEqual(server);
+      expect(readdirSync(out).sort()).toEqual(["oauth-authorization-server", "oauth-protected-resource"]);
+      // The 401 challenge names one of the files.
+      expect(wwwAuthenticate(ORIGIN)).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("a preview build names its branch URL, as the handler names the preview's host", async () => {
+    const branch = "afterword-git-mcp-goldenhch.vercel.app";
+    expect(discoveryOrigin({})).toBe(ORIGIN);
+    expect(discoveryOrigin({ VERCEL_ENV: "production", VERCEL_URL: "afterword-abc123.vercel.app" })).toBe(ORIGIN);
+    expect(discoveryOrigin({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: branch, VERCEL_URL: "afterword-abc123.vercel.app" })).toBe(`https://${branch}`);
+    expect(discoveryOrigin({ VERCEL_ENV: "preview", VERCEL_URL: "afterword-abc123.vercel.app" })).toBe("https://afterword-abc123.vercel.app");
+    expect(discoveryOrigin({ CONNECTOR_ORIGIN: "http://localhost:3000/" })).toBe("http://localhost:3000");
+    const env = { VERCEL_ENV: "preview", VERCEL_BRANCH_URL: branch };
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-well-known-"));
+    try {
+      await writeDiscovery(out, discoveryOrigin(env));
+      const handler = createOAuthHandler({ env, store: () => ({}), ranges });
+      const res = fakeRes();
+      await handler(req({ headers: { host: branch } }), res, "server");
+      expect(JSON.parse(readFileSync(path.join(out, "oauth-authorization-server"), "utf8"))).toEqual(res.json);
+      expect(res.json.issuer).toBe(`https://${branch}`);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("vercel.json serves the static discovery files as JSON anyone may read", () => {
+    const { headers } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+    const rule = headers.find((h) => h.source === "/.well-known/oauth-(.*)");
+    expect(rule.headers).toEqual([
+      { key: "Content-Type", value: "application/json" },
+      { key: "Access-Control-Allow-Origin", value: "*" },
+    ]);
+    expect(readFileSync(new URL("../.gitignore", import.meta.url), "utf8").split("\n")).toContain("public/.well-known/");
+  });
+
   it("/mcp?oauth=<route> reaches the OAuth handler, and nothing else does", async () => {
     const oauthServer = vi.fn((req, res) => res.end("oauth"));
     const handler = mcpHandler({ oauthServer, ranges, env: ENV });
@@ -274,7 +343,7 @@ describe("authorize", () => {
     expect(res.body).toContain("you go back to <strong>app.example</strong>");
     expect(res.body).toContain('<span class="pill">Unverified app</span>');
     expect(res.body).toContain("Signed in as a•••@umn.edu");
-    for (const s of ["save short notes about what you’re working on and stuck on", "read and delete those notes", "search papers", "read your chats", "see your email address", "see the papers you follow"]) {
+    for (const s of ["save short notes about what you’re working on and stuck on", "read and delete the notes on your account", "search papers", "read your chats", "see your email address", "see the papers you follow"]) {
       expect(res.body).toContain(s);
     }
     expect(res.body).toContain('value="allow">Allow</button>');
@@ -309,7 +378,6 @@ describe("authorize", () => {
     const t = setup();
     const cases = [
       [{ resource: "https://evil.example/mcp" }, "invalid_target"],
-      [{ resource: null }, "invalid_target"],
       [{ resource: `${RESOURCE}/` }, "invalid_target"],
       [{ code_challenge: null }, "invalid_request"],
       [{ code_challenge_method: "plain" }, "invalid_request"],
@@ -330,6 +398,16 @@ describe("authorize", () => {
     expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
+  it("takes a missing resource, or one with an uppercase scheme or host, as this server's /mcp", async () => {
+    const t = setup();
+    for (const over of [{ resource: null }, { resource: "HTTPS://afterword.fyi/mcp" }, { resource: "https://AFTERWORD.FYI/mcp" }]) {
+      const query = Object.fromEntries(Object.entries(params(over)).filter(([, v]) => v != null));
+      expect((await t.call("authorize", { query })).statusCode).toBe(200);
+    }
+    expect(await allow(t, { resource: null })).toBeTruthy();
+    expect(t.store.createCode.mock.calls.at(-1)[0].resource).toBe(RESOURCE);
+  });
+
   it("never redirects to an address the app didn't register: an error page instead", async () => {
     const t = setup();
     for (const redirect_uri of ["https://evil.example/cb", `${DCR_REDIRECT}/x`, `${DCR_REDIRECT}?x=1`, `${DCR_REDIRECT}#frag`, null]) {
@@ -348,7 +426,7 @@ describe("authorize", () => {
 
   it("turns away a consent post from another site", async () => {
     const t = setup();
-    for (const headers of [{ "sec-fetch-site": "cross-site" }, { origin: "https://evil.example" }]) {
+    for (const headers of [{ "sec-fetch-site": "cross-site" }, { origin: "https://evil.example" }, { "sec-fetch-site": "same-site", origin: ORIGIN }, {}]) {
       const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers });
       expect(res.statusCode).toBe(403);
       expect(res.body).toContain(ERRORS.crossSite);
@@ -439,6 +517,14 @@ describe("token", () => {
     expect(res.json.access_token).toBeTruthy();
   });
 
+  it("exchanges a code without redirect_uri, as an OAuth 2.1 client sends it", async () => {
+    const t = setup();
+    const code = await allow(t);
+    const res = await t.call("token", { method: "POST", cookie: "", body: { grant_type: "authorization_code", client_id: DCR, code, code_verifier: VERIFIER } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json.access_token).toBeTruthy();
+  });
+
   it("a PKCE mismatch fails, and spends the code so the right verifier can't use it after", async () => {
     const t = setup();
     const code = await allow(t);
@@ -518,6 +604,57 @@ describe("token", () => {
     expect((await t.call("token", { method: "POST", body: { grant_type: "refresh_token", refresh_token: "x" } })).json.error).toBe("invalid_request");
     expect((await t.call("token", { method: "POST", body: { grant_type: "refresh_token", client_id: [DCR, DCR], refresh_token: "x" } })).json.error).toBe("invalid_request");
     expect((await t.call("token", { method: "GET" })).statusCode).toBe(405);
+  });
+
+  const liveTokens = (t) => [...t.store.tokens.values()].filter((row) => !row.revoked_at && row.expires_at > t.clock.now);
+
+  it("a Disconnect between spending a refresh token and issuing the new pair leaves no live token", async () => {
+    const t = setup();
+    const first = (await exchange(t, { code: await allow(t) })).json;
+    const rotate = t.store.rotateRefresh;
+    t.store.rotateRefresh = async (h) => {
+      const spent = await rotate(h);
+      await t.store.disconnect(USER, DCR);
+      return spent;
+    };
+    const res = await refresh(t, first.refresh_token);
+    expect(res.statusCode).toBe(400);
+    expect(res.json.error).toBe("invalid_grant");
+    expect(res.json.access_token).toBeUndefined();
+    expect(t.store.issueTokens).toHaveBeenLastCalledWith(expect.objectContaining({ userId: USER, clientId: DCR }));
+    expect(liveTokens(t)).toEqual([]);
+  });
+
+  it("a code used again while its first exchange is still issuing leaves no live token", async () => {
+    const t = setup();
+    const code = await allow(t);
+    const spend = t.store.spendCode;
+    let copy;
+    t.store.spendCode = async (h) => {
+      t.store.spendCode = spend;
+      const spent = await spend(h);
+      copy = await exchange(t, { code });
+      return spent;
+    };
+    const first = await exchange(t, { code });
+    expect(copy.json.error).toBe("invalid_grant");
+    expect(first.statusCode).toBe(400);
+    expect(first.json.error).toBe("invalid_grant");
+    expect(t.store.revokeFamily).toHaveBeenCalledTimes(1);
+    expect(liveTokens(t)).toEqual([]);
+  });
+
+  it("connecting again after a Disconnect works, and the old refresh token stays dead", async () => {
+    const t = setup();
+    const old = (await exchange(t, { code: await allow(t) })).json;
+    expect(await t.store.disconnect(USER, DCR)).toBe(2);
+    const again = await exchange(t, { code: await allow(t) });
+    expect(again.statusCode).toBe(200);
+    expect(await t.store.accessToken(hash(again.json.access_token))).toMatchObject({ user_id: USER, client_id: DCR });
+    expect((await t.store.connections(USER)).map((c) => c.client_id)).toEqual([DCR]);
+    expect((await refresh(t, old.refresh_token)).json.error).toBe("invalid_grant");
+    // The reuse revoked only the old family.
+    expect((await refresh(t, again.json.refresh_token)).statusCode).toBe(200);
   });
 
   it("asks for work when no scope is given, and refuses scopes it doesn't have", () => {
@@ -725,7 +862,7 @@ describe("/mcp sign-in", () => {
     for (const name of ["record_work", "get_work_context", "resolve_work", "forget_work"]) {
       const res = await callTool({ notes: () => notes }, name, { kind: "stuck", summary: "x y z" });
       expect(res.status).toBe(401);
-      expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource", scope="work"`);
+      expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="work"`);
       expect(res.body.error.code).toBe(-32001);
     }
     expect(notes.record).not.toHaveBeenCalled();
@@ -738,7 +875,7 @@ describe("/mcp sign-in", () => {
     expect(res.body.result.isError).toBe(true);
     expect(res.body.result.content[0].text).toBe(SIGN_IN);
     expect(res.body.result._meta["mcp/www_authenticate"]).toEqual([
-      `Bearer error="invalid_token", error_description="Connect your Afterword account to use this tool", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource", scope="work"`,
+      `Bearer error="invalid_token", error_description="Connect your Afterword account to use this tool", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="work"`,
     ]);
     expect(notes.record).not.toHaveBeenCalled();
   });
@@ -858,6 +995,9 @@ describe("/mcp sign-in", () => {
     expect(signedOut.status).toBe(200);
     expect(signedOut.body.result.isError).toBe(true);
     expect(signedOut.body.result.content[0].text).toContain("item_id needs the user's Afterword account");
+    const chat = await callTool({ notes: () => notes }, "find_papers", { item_id: 3 }, {}, { "openai/userAgent": "ChatGPT/1.0" });
+    expect(chat.body.result.isError).toBe(true);
+    expect(chat.body.result._meta["mcp/www_authenticate"][0]).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
     const missing = await callTool({ oauth: () => liveToken(), notes: () => notes }, "find_papers", { item_id: 999 }, bearer);
     expect(missing.body.result.content[0].text).toContain("There's no note 999 on this account.");
     const find = vi.fn().mockResolvedValue([]);
@@ -909,10 +1049,44 @@ describe("OAuth store SQL", () => {
     expect(queries[0].text).toContain("update oauth_codes set used_at = now() where code_hash = ? and used_at is null returning");
   });
 
-  it("a spent code revokes its family", async () => {
+  it("a spent code revokes its family: the family row first, then its tokens", async () => {
     const { sql, queries } = fakeSql([{ match: /^select family_id from oauth_codes/, rows: [{ family_id: "fam" }] }]);
     expect(await createOAuthStore(sql).spendCode("h")).toEqual({ reused: true });
-    expect(queries.at(-1)).toEqual({ text: "update oauth_tokens set revoked_at = now() where family_id = ? and revoked_at is null", values: ["fam"] });
+    expect(queries.slice(-2)).toEqual([
+      { text: "update oauth_families set revoked_at = now() where family_id = ? and revoked_at is null", values: ["fam"] },
+      { text: "update oauth_tokens set revoked_at = now() where family_id = ? and revoked_at is null", values: ["fam"] },
+    ]);
+  });
+
+  it("a consent starts a family and its code in one statement", async () => {
+    const { sql, queries } = fakeSql();
+    await createOAuthStore(sql).createCode({ codeHash: "c", clientId: DCR, userId: USER, familyId: "fam", redirectUri: DCR_REDIRECT, codeChallenge: "x", scope: "work", resource: RESOURCE });
+    expect(queries).toHaveLength(1);
+    expect(queries[0].text).toMatch(/^with family as \( insert into oauth_families \(family_id, client_id, user_id\) values \(\?, \?, \?\) \) insert into oauth_codes/);
+    expect(queries[0].values.slice(0, 4)).toEqual(["fam", DCR, USER, "c"]);
+  });
+
+  it("issues tokens in the statement that locks the family, and only while it isn't revoked", async () => {
+    const grant = { familyId: "fam", clientId: DCR, userId: USER, scope: "work", resource: RESOURCE, accessHash: "a", refreshHash: "r" };
+    const refused = fakeSql();
+    expect(await createOAuthStore(refused.sql).issueTokens(grant)).toEqual({ issued: false });
+    expect(refused.queries).toHaveLength(1);
+    const { text, values } = refused.queries[0];
+    expect(text).toMatch(/^with family as \( update oauth_families set issued_at = now\(\) where family_id = \? and revoked_at is null returning family_id \) insert into oauth_tokens/);
+    expect(text).toContain("from family cross join (values");
+    expect(text).toMatch(/returning 1 as ok$/);
+    expect(values.slice(0, 1)).toEqual(["fam"]);
+    expect(values).toContain("a");
+    expect(values).toContain("r");
+    const issued = fakeSql([{ match: /^with family as \( update oauth_families/, rows: [{ ok: 1 }, { ok: 1 }] }]);
+    expect(await createOAuthStore(issued.sql).issueTokens(grant)).toEqual({ issued: true });
+  });
+
+  it("purges families once neither a code nor a token is left", async () => {
+    const { sql, queries } = fakeSql();
+    await createOAuthStore(sql).purgeExpired();
+    expect(queries.map((q) => q.text.split(" where")[0])).toEqual(["delete from oauth_codes", "delete from oauth_tokens", "delete from oauth_families f"]);
+    expect(queries[2].text).toContain("not exists (select 1 from oauth_codes c where c.family_id = f.family_id) and not exists (select 1 from oauth_tokens t where t.family_id = f.family_id)");
   });
 
   it("rotates a refresh token in one statement, and a revoked one revokes its family", async () => {
@@ -924,21 +1098,28 @@ describe("OAuth store SQL", () => {
     expect(spent.queries.at(-1).values).toEqual(["fam"]);
   });
 
-  it("accepts only live access tokens, and Disconnect revokes every token one app holds for one reader", async () => {
+  it("accepts only live access tokens, and Disconnect revokes every family one app holds for one reader, then their tokens", async () => {
     const { sql, queries } = fakeSql();
     const store = createOAuthStore(sql);
     expect(await store.accessToken("h")).toBeNull();
     expect(queries[0].text).toContain("where token_hash = ? and kind = 'access' and revoked_at is null and expires_at > now()");
     await store.disconnect(USER, DCR);
-    expect(queries[1]).toEqual({ text: "update oauth_codes set used_at = now() where user_id = ? and client_id = ? and used_at is null", values: [USER, DCR] });
-    expect(queries[2]).toEqual({ text: "update oauth_tokens set revoked_at = now() where user_id = ? and client_id = ? and revoked_at is null returning 1 as ok", values: [USER, DCR] });
+    expect(queries[1]).toEqual({
+      text: "with revoked as ( update oauth_families set revoked_at = now() where user_id = ? and client_id = ? and revoked_at is null returning family_id ) update oauth_codes set used_at = now() where family_id in (select family_id from revoked) and used_at is null",
+      values: [USER, DCR],
+    });
+    expect(queries[2]).toEqual({
+      text: "update oauth_tokens t set revoked_at = now() from oauth_families f where f.family_id = t.family_id and f.user_id = ? and f.client_id = ? and f.revoked_at is not null and t.revoked_at is null returning 1 as ok",
+      values: [USER, DCR],
+    });
   });
 
   it("caps DCR registrations per IP hash, never the raw IP", async () => {
     const { sql, queries } = fakeSql([{ match: /^select count/, rows: [{ n: DCR_PER_HOUR }] }]);
     expect(await createOAuthStore(sql).registerClient({ client_id: "dcr_x", client_name: null, redirect_uris: [DCR_REDIRECT], ip: "198.51.100.7", limit: DCR_PER_HOUR })).toEqual({ limited: true });
     expect(JSON.stringify(queries)).not.toContain("198.51.100.7");
-    expect(queries[1].values).toEqual([hash("198.51.100.7")]);
+    expect(queries.find((q) => q.text.startsWith("select count")).values).toEqual([hash("198.51.100.7")]);
+    expect(queries.some((q) => q.text.startsWith("update oauth_clients set ip_hash = null"))).toBe(true);
   });
 });
 
@@ -959,10 +1140,12 @@ describe("notes store SQL", () => {
     const { sql, queries } = fakeSql();
     await createNoteStore(sql, { random: () => 0 }).openItems(USER);
     expect(queries[0].text).toBe("delete from work_items where expires_at < now()");
-    expect(queries[1].text).toContain("update work_items set expires_at = now() + interval '90 days' where user_id = ? and status = 'open' and expires_at > now()");
+    expect(queries[1].text).toContain("update work_items set expires_at = now() + interval '90 days' where user_id = ? and status = 'open' and expires_at > now() and expires_at < now() + interval '60 days')");
+    expect(queries[1].text).toContain("select id, kind, summary, detail, angle, keywords, project, status, observed_at from work_items where user_id = ? and status = 'open' and expires_at > now()");
     const notes = fakeSql();
     await createNoteStore(notes.sql).notes(USER);
-    expect(notes.queries[0].text).toContain("w.expires_at > now()");
+    expect(notes.queries[0]).toEqual({ text: "delete from work_items where user_id = ? and expires_at < now()", values: [USER] });
+    expect(notes.queries[1].text).toContain("w.expires_at > now()");
   });
 
   it("deletes only the reader's own notes", async () => {
@@ -1032,7 +1215,7 @@ describe("/account connector card", () => {
     const handler = accountHandler({ store: accountStore, notes: () => notes, oauth: () => oauth, env: ENV });
     const post = async (body, cookie = "aw_session=s") => {
       const res = fakeRes();
-      await handler(req({ method: "POST", body, cookie }), res);
+      await handler(req({ method: "POST", body, cookie, headers: SAME_SITE }), res);
       return res;
     };
     const res = await post({ action: "delete_note", note_id: "9" });
@@ -1052,15 +1235,27 @@ describe("/account connector card", () => {
     const signedOut = await post({ action: "disconnect", client_id: CLAUDE_CODE }, "");
     expect(signedOut.headers.location).toBe("/account");
     expect(oauth.disconnect).toHaveBeenCalledTimes(1);
+
+    // A post from another site, or one with no Origin at all, does nothing and keeps the session.
+    for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "same-site" }, {}]) {
+      const forged = fakeRes();
+      await handler(req({ method: "POST", body: { action: "disconnect", client_id: CLAUDE_CODE }, headers }), forged);
+      expect(forged.headers.location).toBe("/account");
+      expect(forged.headers["set-cookie"]).toBeUndefined();
+    }
+    expect(oauth.disconnect).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("migration 008", () => {
   const code = readFileSync(new URL("../db/migrations/008_connector.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
 
-  it("creates the four tables, each tied to a Neon Auth user that deletes them with it", () => {
-    for (const table of ["oauth_clients", "oauth_codes", "oauth_tokens", "work_items"]) expect(code).toMatch(new RegExp(`create table if not exists ${table} \\(`));
-    expect(code.match(/references neon_auth\."user" \(id\) on delete cascade/g)).toHaveLength(3);
+  it("creates the five tables, those holding a reader's rows tied to a Neon Auth user that deletes them with it", () => {
+    for (const table of ["oauth_clients", "oauth_families", "oauth_codes", "oauth_tokens", "work_items"]) expect(code).toMatch(new RegExp(`create table if not exists ${table} \\(`));
+    expect(code.match(/references neon_auth\."user" \(id\) on delete cascade/g)).toHaveLength(4);
+    // Families first: codes and tokens reference them.
+    expect(code.indexOf("create table if not exists oauth_families")).toBeLessThan(code.indexOf("create table if not exists oauth_codes"));
+    expect(code.match(/family_id uuid not null references oauth_families \(family_id\) on delete cascade/g)).toHaveLength(2);
     expect(code).toMatch(/alter table accounts add column if not exists work_paused boolean not null default false/);
     expect(code).not.toMatch(/\b(drop|truncate|delete from|update)\b/i);
   });

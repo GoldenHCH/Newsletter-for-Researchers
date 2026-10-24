@@ -5,11 +5,14 @@ import { DATA, buildAuthorPages } from "../src/site.js";
 import { renderPrivacyPage } from "../src/accountPages.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { buildRequestPages } from "../src/requestPages.js";
+import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/a/<slug>.html,
 // public/privacy.html and public/robots.txt, and public/r/<id>.html for each
 // page made on request (requests.json, docs/designs/open-signup.md).
-// public/a/ and public/r/ are generated, never committed. Taken-down authors
+// It also writes the connector's OAuth discovery documents under
+// public/.well-known/. public/a/, public/r/ and public/.well-known/ are
+// generated, never committed. Taken-down authors
 // get no file, so /a/<slug> falls through to api/author.js, which answers 410.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,6 +24,40 @@ export const ROBOTS_TXT = "User-agent: *\nDisallow: /o/\nDisallow: /e/\n";
 
 export async function writeRobotsTxt(outDir = path.join(ROOT, "public")) {
   await writeFile(path.join(outDir, "robots.txt"), ROBOTS_TXT, "utf8");
+}
+
+// The origin the discovery documents name, chosen as src/oauth.js
+// connectorOrigin chooses it per request: CONNECTOR_ORIGIN, else a preview's
+// own host, else https://afterword.fyi. A build can't see the Host header, so
+// a preview uses its branch URL (VERCEL_BRANCH_URL, the same across a branch's
+// deployments), or the deployment URL when there is no branch URL. A request
+// to the deployment's other preview hostname still gets the branch URL's
+// metadata, which names a different resource than the one it asked for, so
+// connect a preview through its branch URL.
+export function discoveryOrigin(env = process.env) {
+  if (env.CONNECTOR_ORIGIN) return env.CONNECTOR_ORIGIN.replace(/\/+$/, "");
+  const host = env.VERCEL_ENV === "preview" ? env.VERCEL_BRANCH_URL || env.VERCEL_URL : null;
+  return host ? `https://${host}` : PRODUCTION_ORIGIN;
+}
+
+// The documents /api/mcp?oauth=resource and ?oauth=server answer, as static
+// files: Vercel reserves /.well-known, so the vercel.json rewrites to the
+// function never apply there. vercel.json's headers give them JSON's
+// Content-Type and CORS. The path-inserted
+// /.well-known/oauth-protected-resource/mcp (RFC 9728 3.1, the address the
+// 401 challenge names) is a file inside the oauth-protected-resource folder,
+// so the bare address is that folder's index.html.
+export const DISCOVERY_FILES = {
+  "oauth-protected-resource/mcp": protectedResourceMetadata,
+  "oauth-protected-resource/index.html": protectedResourceMetadata,
+  "oauth-authorization-server": authorizationServerMetadata,
+};
+
+export async function writeDiscovery(outDir = path.join(ROOT, "public", ".well-known"), origin = discoveryOrigin()) {
+  await rm(outDir, { recursive: true, force: true });
+  await mkdir(path.join(outDir, "oauth-protected-resource"), { recursive: true });
+  await Promise.all(Object.entries(DISCOVERY_FILES).map(([file, doc]) => writeFile(path.join(outDir, file), `${JSON.stringify(doc(origin), null, 2)}\n`, "utf8")));
+  return origin;
 }
 
 export async function writeAuthorPages(outDir = path.join(ROOT, "public", "a"), data) {
@@ -54,6 +91,8 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
     .then(() => writeRobotsTxt())
+    .then(() => writeDiscovery())
+    .then((origin) => console.log(`[site] OAuth discovery for ${origin} → public/.well-known/`))
     .then(() => writeAuthorPages())
     .then(async ({ pages, gone }) => {
       console.log(`[site] ${pages.length} author pages → public/a/, ${gone.length} taken down`);

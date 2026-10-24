@@ -1,8 +1,8 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { isProceedingsDoi, paperLabel, paperTitle } from "./accounts.js";
-import { FOLLOW_SCRIPT, emailStep } from "./followForm.js";
+import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
 import { KIND_LABELS } from "./notes.js";
-import { PRODUCTION_ORIGIN, hostOf } from "./oauth.js";
+import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
 // form), /unsubscribe and /privacy. All follow DESIGN.md (The Index Card).
@@ -42,16 +42,14 @@ function openSignupBlock(request, email) {
   return `${note ? `<p class="next">${note}</p>\n` : ""}${start}`;
 }
 
-const shortDate = (value) =>
-  new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }).format(new Date(value));
-
-const hidden = (name, value) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+const shortDate = (value) => SHORT_DATE.format(new Date(value));
 const action = (name, fields, label, aria = label) =>
   `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
 
 // The app that saved a note, or holds a connection, as /account names it.
 function appLabel({ kind, client_id, client_name, redirect_uris }) {
-  if (!client_id) return "an app you disconnected";
+  if (!client_id) return "an app that is no longer registered";
   if (kind === "cimd") return `${client_name} (${new URL(client_id).hostname})`;
   const host = hostOf(redirect_uris?.[0] ?? "");
   return `${client_name || "Unverified app"}${host ? ` (${host})` : ""}, unverified`;
@@ -99,7 +97,7 @@ ${notes
   )
   .join("\n")}
 </ul>`
-    : `<p class="pending">Nothing saved yet. Notes your assistant saves show up here, and each one is kept 90 days.</p>`;
+    : `<p class="pending">Nothing saved yet. Notes your assistant saves show up here, and each one is kept 90 days from the last time your assistant read it.</p>`;
   return `<h2 class="title">What your assistant has saved</h2>
 ${pause}
 ${apps}
@@ -117,7 +115,7 @@ export function renderAccountPage({
   openSignup = false,
   request = null,
   connector = { notes: [], paused: false, connections: [] },
-  serverUrl = `${PRODUCTION_ORIGIN}/mcp`,
+  serverUrl = resourceUrl(PRODUCTION_ORIGIN),
 }) {
   const list = follows.length
     ? `<ul class="papers">
@@ -175,7 +173,7 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false 
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
 <p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it.</p>
-<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you, in your own searches and your own weekly briefing. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
+<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -199,10 +197,10 @@ ${
 <li>the papers you follow, with an “I’m an author” flag on each;</li>
 ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one, with the time you saved it;</li>
 <li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
-<li>if you connect an AI assistant: the notes it saves, each with the app that saved it, kept 90 days from when it was last read and deletable one by one on your account page, and whether you’ve paused saving;</li>
+<li>if you connect an AI assistant: the notes it saves, each with the app that saved it, kept 90 days from when your assistant last read it and deletable one by one on your account page, and whether you’ve paused saving;</li>
 <li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
-<p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from, to limit registrations.</p>
+<p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>
 
 <h2>Click tracking</h2>
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>

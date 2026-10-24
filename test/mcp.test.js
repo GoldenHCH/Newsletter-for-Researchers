@@ -386,8 +386,8 @@ describe("/mcp", () => {
     const [tool] = body.result.tools;
     expect(tool.name).toBe("find_papers");
     expect(tool.annotations).toEqual({ readOnlyHint: true });
-    expect(tool.securitySchemes).toEqual([{ type: "noauth" }]);
-    expect(tool._meta).toEqual({ securitySchemes: [{ type: "noauth" }] });
+    expect(tool.securitySchemes).toEqual([{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }]);
+    expect(tool._meta).toEqual({ securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }] });
     expect(tool.inputSchema).toMatchObject({ type: "object", properties: { about: { type: "string", minLength: 3, maxLength: 500 }, item_id: { type: "integer", minimum: 1 } } });
     expect(tool.inputSchema.required).toBeUndefined();
     expect(tool).toEqual(FIND_PAPERS);

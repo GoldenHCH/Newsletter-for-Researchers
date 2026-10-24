@@ -15,6 +15,10 @@ import { hash } from "./accounts.js";
 // - PKCE S256 is required. Codes last 60 seconds and are spent on first use.
 // - Access tokens last an hour, refresh tokens 30 days and rotate on use;
 //   reusing a spent refresh token, or a spent code, revokes the whole family.
+// - A family (oauth_families) is one consent: its code, then every pair
+//   refreshed from it. Revoking one marks the family first, and issueTokens
+//   writes tokens only for a family not marked, so a Disconnect or a reuse
+//   that lands mid-exchange can't be followed by a live pair.
 // - Codes and tokens are random 32 bytes stored only as SHA-256 hashes.
 
 export const PRODUCTION_ORIGIN = "https://afterword.fyi";
@@ -50,7 +54,21 @@ export function connectorOrigin(req, env = process.env) {
 }
 
 export const resourceUrl = (origin) => `${origin}/mcp`;
-export const resourceMetadataUrl = (origin) => `${origin}/.well-known/oauth-protected-resource`;
+// RFC 9728 3.1's address for the /mcp resource. The bare
+// /.well-known/oauth-protected-resource serves the same document, for clients
+// that try it.
+export const resourceMetadataUrl = (origin) => `${origin}/.well-known/oauth-protected-resource/mcp`;
+
+// The resource indicator a client sent, read as a URL so an uppercase scheme
+// or host still names this deployment's /mcp (the MCP spec asks servers to
+// accept those; RFC 8707).
+export function sameResource(value, origin) {
+  try {
+    return new URL(String(value)).href === resourceUrl(origin);
+  } catch {
+    return false;
+  }
+}
 
 // RFC 9728.
 export function protectedResourceMetadata(origin) {
@@ -115,14 +133,10 @@ export function grantScope(value) {
   return SCOPES.filter((s) => s === WORK_SCOPE || asked.includes(s)).join(" ");
 }
 
-// True when every scope in `asked` is in `granted` (a refresh may narrow, never widen).
-export function withinScope(asked, granted) {
-  const have = new Set(String(granted).split(" "));
-  return String(asked ?? "").split(" ").filter(Boolean).every((s) => have.has(s));
-}
-
 function parseUri(value) {
   if (typeof value !== "string" || !value || value.length > MAX_URI) return null;
+  // The URL parser drops tabs and newlines; the raw string is what gets stored.
+  if (/[\p{Cc}\p{Cf}\s]/u.test(value)) return null;
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash || value.includes("#")) return null;
@@ -169,7 +183,7 @@ export function cimdUrl(clientId) {
 
 export const looksLikeUrl = (clientId) => /^https?:\/\//i.test(String(clientId ?? ""));
 
-const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
+const clean = (s, n) => String(s ?? "").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, n);
 
 // Checks a fetched metadata document. It must name itself, list 1 to 10
 // redirect URIs we accept, and let the app sign in as a public client.
@@ -226,7 +240,7 @@ export async function fetchClientMetadata(clientId, { fetchImpl = fetch } = {}) 
 export function parseRegistration(body) {
   const uris = body?.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > MAX_REDIRECTS || !uris.every(isRedirectUri)) {
-    return { error: "invalid_redirect_uri", description: "redirect_uris must be 1 to 10 https URLs, or http URLs on localhost or 127.0.0.1, without fragments" };
+    return { error: "invalid_redirect_uri", description: `redirect_uris must be 1 to ${MAX_REDIRECTS} https URLs, or http URLs on a loopback address (localhost, 127.0.0.1 or [::1]), without fragments` };
   }
   const method = body.token_endpoint_auth_method ?? "none";
   if (method !== "none") return { error: "invalid_client_metadata", description: "token_endpoint_auth_method must be none: this server registers public clients only" };
@@ -236,7 +250,8 @@ export function parseRegistration(body) {
   }
   const responses = body.response_types ?? ["code"];
   if (!Array.isArray(responses) || responses.some((r) => r !== "code")) return { error: "invalid_client_metadata", description: "response_types may only be code" };
-  return { client_name: clean(body.client_name, 100) || null, redirect_uris: [...new Set(uris)], grant_types: grants, response_types: responses };
+  // Deduplicated, so a registration can't store or echo a list of any length.
+  return { client_name: clean(body.client_name, 100) || null, redirect_uris: [...new Set(uris)], grant_types: [...new Set(grants)], response_types: [...new Set(responses)] };
 }
 
 export const newClientId = () => `dcr_${crypto.randomBytes(18).toString("base64url")}`;
@@ -258,8 +273,14 @@ export function safeReturnTo(value) {
 // --- Postgres (db/migrations/008_connector.sql) ---
 
 export function createOAuthStore(sql) {
-  // Revokes every token in a family, for a spent code or refresh token used again.
-  const revokeFamily = (familyId) => sql`update oauth_tokens set revoked_at = now() where family_id = ${familyId} and revoked_at is null`;
+  // Revokes a family, for a spent code or refresh token used again. Marking
+  // the family row waits for an issueTokens that holds it, and stops any that
+  // come after; the token update is a second statement so it sees the tokens
+  // that one wrote.
+  const revokeFamily = async (familyId) => {
+    await sql`update oauth_families set revoked_at = now() where family_id = ${familyId} and revoked_at is null`;
+    await sql`update oauth_tokens set revoked_at = now() where family_id = ${familyId} and revoked_at is null`;
+  };
 
   return {
     revokeFamily,
@@ -270,10 +291,11 @@ export function createOAuthStore(sql) {
       return row ?? null;
     },
 
-    async saveCimdClient({ client_id, client_name, redirect_uris }, metadata) {
+    async saveCimdClient(doc) {
+      const { client_id, client_name, redirect_uris } = doc;
       await sql`
         insert into oauth_clients (client_id, kind, client_name, redirect_uris, metadata, fetched_at)
-        values (${client_id}, 'cimd', ${client_name}, ${redirect_uris}::text[], ${JSON.stringify(metadata ?? {})}::jsonb, now())
+        values (${client_id}, 'cimd', ${client_name}, ${redirect_uris}::text[], ${JSON.stringify(doc)}::jsonb, now())
         on conflict (client_id) do update
           set client_name = excluded.client_name, redirect_uris = excluded.redirect_uris, metadata = excluded.metadata, fetched_at = now()
           where oauth_clients.kind = 'cimd'`;
@@ -286,6 +308,8 @@ export function createOAuthStore(sql) {
       await sql`
         delete from oauth_clients c where c.kind = 'dcr' and c.created_at < now() - interval '30 days'
           and not exists (select 1 from oauth_tokens t where t.client_id = c.client_id and t.expires_at > now())`;
+      // The IP hash only serves the hourly cap, so it goes once it can't count.
+      await sql`update oauth_clients set ip_hash = null where kind = 'dcr' and ip_hash is not null and created_at < now() - interval '1 hour'`;
       const [counts] = await sql`
         select count(*)::int as n from oauth_clients
         where kind = 'dcr' and ip_hash = ${ipHash} and created_at > now() - interval '1 hour'`;
@@ -296,8 +320,12 @@ export function createOAuthStore(sql) {
       return { limited: false };
     },
 
+    // A consent: a new family, and the code that starts it.
     async createCode({ codeHash, clientId, userId, familyId, redirectUri, codeChallenge, scope, resource }) {
       await sql`
+        with family as (
+          insert into oauth_families (family_id, client_id, user_id) values (${familyId}, ${clientId}, ${userId})
+        )
         insert into oauth_codes (code_hash, client_id, user_id, family_id, redirect_uri, code_challenge, scope, resource, expires_at)
         values (${codeHash}, ${clientId}, ${userId}, ${familyId}, ${redirectUri}, ${codeChallenge}, ${scope}, ${resource},
                 now() + make_interval(secs => ${CODE_TTL_S}))`;
@@ -318,11 +346,23 @@ export function createOAuthStore(sql) {
       return { reused: true };
     },
 
+    // A new access and refresh pair, only while the family isn't revoked:
+    // { issued: false } when it is. The update locks the family row, so a
+    // revocation running at the same moment either waits for this insert
+    // (and then revokes the pair) or goes first (and nothing is written).
     async issueTokens({ familyId, clientId, userId, scope, resource, accessHash, refreshHash }) {
-      await sql`
-        insert into oauth_tokens (token_hash, kind, family_id, client_id, user_id, scope, resource, expires_at) values
-          (${accessHash}, 'access', ${familyId}, ${clientId}, ${userId}, ${scope}, ${resource}, now() + make_interval(secs => ${ACCESS_TTL_S})),
-          (${refreshHash}, 'refresh', ${familyId}, ${clientId}, ${userId}, ${scope}, ${resource}, now() + make_interval(secs => ${REFRESH_TTL_S}))`;
+      const rows = await sql`
+        with family as (
+          update oauth_families set issued_at = now() where family_id = ${familyId} and revoked_at is null returning family_id
+        )
+        insert into oauth_tokens (token_hash, kind, family_id, client_id, user_id, scope, resource, expires_at)
+        select pair.token_hash, pair.kind, family.family_id, ${clientId}, ${userId}, ${scope}, ${resource}, pair.expires_at
+        from family cross join (values
+          (${accessHash}, 'access', now() + make_interval(secs => ${ACCESS_TTL_S})),
+          (${refreshHash}, 'refresh', now() + make_interval(secs => ${REFRESH_TTL_S}))
+        ) as pair (token_hash, kind, expires_at)
+        returning 1 as ok`;
+      return { issued: rows.length > 0 };
     },
 
     // Spends a refresh token in one statement. { token } when it was live;
@@ -341,10 +381,15 @@ export function createOAuthStore(sql) {
       return { reused: true };
     },
 
-    // Codes and tokens 7 days past expiry.
+    // Codes and tokens 7 days past expiry, then families with neither left
+    // (a family with no code and no token can't be issued anything).
     async purgeExpired() {
       await sql`delete from oauth_codes where expires_at < now() - interval '7 days'`;
       await sql`delete from oauth_tokens where expires_at < now() - interval '7 days'`;
+      await sql`
+        delete from oauth_families f where f.created_at < now() - interval '1 day'
+          and not exists (select 1 from oauth_codes c where c.family_id = f.family_id)
+          and not exists (select 1 from oauth_tokens t where t.family_id = f.family_id)`;
     },
 
     // The live access token's reader and audience, or null.
@@ -357,23 +402,38 @@ export function createOAuthStore(sql) {
     },
 
     // The apps connected to a reader's account: those holding a live token.
+    // connected_at is the first token the app ever got, so it doesn't move
+    // forward with every refresh.
     async connections(userId) {
       return sql`
         select c.client_id, c.kind, c.client_name, c.redirect_uris,
-               min(t.created_at) as connected_at, max(t.last_used_at) as last_used_at
+               (select min(a.created_at) from oauth_tokens a where a.user_id = ${userId} and a.client_id = c.client_id) as connected_at,
+               max(t.last_used_at) as last_used_at
         from oauth_tokens t join oauth_clients c on c.client_id = t.client_id
         where t.user_id = ${userId} and t.revoked_at is null and t.expires_at > now()
         group by c.client_id, c.kind, c.client_name, c.redirect_uris
-        order by min(t.created_at)`;
+        order by connected_at`;
     },
 
-    // Disconnect: revokes every token this app holds for the reader, every
-    // family, and spends any code not yet exchanged.
+    // Disconnect: revokes every family this app has for the reader, spends
+    // their codes not yet exchanged, then revokes their tokens. As in
+    // revokeFamily, the families are marked first (waiting for any exchange
+    // that holds one), so an exchange or refresh already under way gets no
+    // pair. A consent given after the first statement starts a new family,
+    // which this leaves alone: that is the reader connecting again.
     async disconnect(userId, clientId) {
-      await sql`update oauth_codes set used_at = now() where user_id = ${userId} and client_id = ${clientId} and used_at is null`;
+      await sql`
+        with revoked as (
+          update oauth_families set revoked_at = now()
+          where user_id = ${userId} and client_id = ${clientId} and revoked_at is null
+          returning family_id
+        )
+        update oauth_codes set used_at = now() where family_id in (select family_id from revoked) and used_at is null`;
       const rows = await sql`
-        update oauth_tokens set revoked_at = now()
-        where user_id = ${userId} and client_id = ${clientId} and revoked_at is null
+        update oauth_tokens t set revoked_at = now()
+        from oauth_families f
+        where f.family_id = t.family_id and f.user_id = ${userId} and f.client_id = ${clientId} and f.revoked_at is not null
+          and t.revoked_at is null
         returning 1 as ok`;
       return rows.length;
     },

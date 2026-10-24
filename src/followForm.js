@@ -24,7 +24,7 @@ const MESSAGES = {
   signed_out: "Your sign-in has expired. Your papers are saved; sign in again from your account page to add this.",
 };
 
-function hidden(name, value) {
+export function hidden(name, value) {
   return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
 }
 

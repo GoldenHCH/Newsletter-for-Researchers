@@ -11,6 +11,12 @@ describe("redact", () => {
     expect(out).not.toMatch(/sk-abc|example\.com|u:p@host/);
     expect(out).toMatch(/\[secret\].*\[email\].*\[secret\]/);
   });
+
+  it("removes lowercase credential settings and bearer tokens too", () => {
+    const out = redact("password=hunter2, api_key: abc123def456, Bearer eyJhbGciOiJIUzI1NiJ9abcdefghijklmnop");
+    expect(out).not.toMatch(/hunter2|abc123def456|eyJhbGci/);
+    expect(redact("the key: intercoder reliability")).toBe("the key: intercoder reliability");
+  });
 });
 
 describe("cleanUserText", () => {

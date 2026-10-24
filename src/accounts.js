@@ -329,6 +329,22 @@ export function clientIp(req) {
   return String(h["x-real-ip"] ?? "") || forwarded || req.socket?.remoteAddress || "unknown";
 }
 
+// True when a POST came from this site: Sec-Fetch-Site says same-origin, or
+// Origin names the host that served the page. Browsers send at least one of
+// them with a form post, so a request with neither, or with another site's,
+// is refused. The session cookie is SameSite=Lax as well; this is the second lock.
+export function sameOriginPost(req) {
+  const site = req.headers?.["sec-fetch-site"];
+  if (site) return site === "same-origin";
+  const from = req.headers?.origin;
+  if (!from) return false;
+  try {
+    return new URL(from).host === String(req.headers?.host ?? "").toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function readCookie(req, name) {
   for (const part of String(req.headers?.cookie ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");

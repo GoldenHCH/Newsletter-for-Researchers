@@ -14,7 +14,8 @@ export const PURGE_EVERY = 20; // note calls, on average, between purges of expi
 export const LIMITS = { summary: 300, detail: 800, angle: 300, keyword: 60, keywords: 8, project: 100 };
 export const KIND_LABELS = { working_on: "Working on", stuck: "Stuck on", question: "Open question" };
 
-const squash = (s) => String(s).replace(/\s+/g, " ").trim();
+// Whitespace first, then stray control and format characters: Postgres text can't hold NUL.
+const squash = (s) => String(s).replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
 // Redacted first, then clipped: "[secret]" can be longer than what it replaced.
 const tidy = (s, n) => redact(squash(s)).slice(0, n);
 
@@ -88,22 +89,28 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
       return { id: Number(row.id) };
     },
 
-    // The open notes, newest first; reading them renews them for 90 days.
+    // The open notes, newest first. Reading them renews them for 90 days, but
+    // only the ones with under 60 days left, so a busy assistant isn't
+    // rewriting every row on every read.
     async openItems(userId) {
       await maybePurge();
       const rows = await sql`
-        update work_items set expires_at = now() + interval '90 days'
-        where user_id = ${userId} and status = 'open' and expires_at > now()
-        returning id, kind, summary, detail, angle, keywords, project, status, observed_at`;
+        with renewed as (
+          update work_items set expires_at = now() + interval '90 days'
+          where user_id = ${userId} and status = 'open' and expires_at > now() and expires_at < now() + interval '60 days')
+        select id, kind, summary, detail, angle, keywords, project, status, observed_at
+        from work_items where user_id = ${userId} and status = 'open' and expires_at > now()`;
       return rows.map(toItem).sort((a, b) => b.observedAt.localeCompare(a.observedAt));
     },
 
     // One of the reader's own notes (renewed), or null.
     async item(userId, id) {
       const [row] = await sql`
-        update work_items set expires_at = now() + interval '90 days'
-        where id = ${id} and user_id = ${userId} and expires_at > now()
-        returning id, kind, summary, detail, angle, keywords, project, status, observed_at`;
+        with renewed as (
+          update work_items set expires_at = now() + interval '90 days'
+          where id = ${id} and user_id = ${userId} and expires_at > now() and expires_at < now() + interval '60 days')
+        select id, kind, summary, detail, angle, keywords, project, status, observed_at
+        from work_items where id = ${id} and user_id = ${userId} and expires_at > now()`;
       return row ? toItem(row) : null;
     },
 
@@ -123,8 +130,10 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
       return rows.length;
     },
 
-    // Every live note with the app that saved it, for /account.
+    // Every live note with the app that saved it, for /account. The reader's
+    // expired notes go first, so "kept 90 days" holds however quiet the site is.
     async notes(userId) {
+      await sql`delete from work_items where user_id = ${userId} and expires_at < now()`;
       return sql`
         select w.id, w.kind, w.summary, w.angle, w.status, w.observed_at, c.client_id, c.kind as client_kind, c.client_name
         from work_items w left join oauth_clients c on c.client_id = w.client_id
