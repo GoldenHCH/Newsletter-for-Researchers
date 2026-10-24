@@ -24,7 +24,7 @@ export const CONTACT = "hello@afterword.fyi";
 export const FONT_PATH = "/fonts/SourceSerif4-Semibold-latin.woff2";
 export const REVIEWER = "Golden Huang";
 // The way into the connector (api/mcp.js), on /account and author pages.
-export const CONNECTOR_NOTE = "Use Afterword in Claude or ChatGPT: add https://afterword.fyi/mcp as a custom connector.";
+export const CONNECTOR_NOTE = `Use Afterword in Claude or ChatGPT: <a href="/connect">add it as a connector</a>.`;
 export const DATA = { slugs: slugsData, papers: papersData, removed: removedData, recs: recsData, ideas: ideasData, abstracts: abstractsData, reviewed: reviewedData, publicAuthors: publicAuthorsData };
 
 // Every author with a page: the frozen slugs, then the public authors (each
@@ -167,6 +167,11 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .apps{list-style:none;padding:0;margin-top:8px;font-size:15px;line-height:22px;color:var(--muted)}
 .notes p+p{margin-top:4px}
 .consent{margin-top:24px}
+.connect .guides{color:var(--text)}
+.qr{margin-top:32px;text-align:center}
+.qr h2{font:600 21px/27px var(--serif)}
+.qr-code{display:inline-block;margin-top:12px;padding:8px;background:#FFFFFF;border:1px solid var(--ruling);border-radius:3px}
+.qr-code svg{display:block;width:200px;height:200px}
 .prose h2{margin-top:32px;font:600 21px/27px var(--serif)}
 .prose p,.prose ul{margin-top:8px}
 .prose ul{padding-left:20px}

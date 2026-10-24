@@ -658,7 +658,7 @@ describe("routing, storage and copy", () => {
   });
 
   it("shows the way in on /account and on author pages, without the word free", () => {
-    expect(CONNECTOR_NOTE).toBe("Use Afterword in Claude or ChatGPT: add https://afterword.fyi/mcp as a custom connector.");
+    expect(CONNECTOR_NOTE).toBe('Use Afterword in Claude or ChatGPT: <a href="/connect">add it as a connector</a>.');
     const account = renderAccountPage({
       email: "ann@umn.edu",
       account: { unsubscribed_at: null },

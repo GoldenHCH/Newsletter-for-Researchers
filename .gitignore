@@ -11,6 +11,8 @@ public/a/
 public/r/
 public/.well-known/
 public/privacy.html
+public/connect.html
+public/connect-qr.svg
 public/robots.txt
 pool.json
 .cache/
