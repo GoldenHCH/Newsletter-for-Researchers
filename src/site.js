@@ -91,6 +91,11 @@ h1,h2,p,ul{margin:0}
 .papers li{padding:20px 0 18px;border-top:1px solid var(--ruling)}
 .papers h2{font:600 21px/27px var(--serif);overflow-wrap:break-word}
 .meta{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
+.index li{padding:12px 0 10px}
+.index h2{font:600 19px/25px var(--serif)}
+.index h2 a{color:var(--text);text-decoration-color:var(--ruling)}
+.index h2 a:hover{text-decoration-color:var(--ink)}
+.count{margin-top:24px}
 .provenance{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 6px;border-radius:3px;background:var(--pill);color:var(--on-pill);font-size:14px;line-height:20px}
 .provenance summary{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer;list-style:none}
@@ -188,14 +193,14 @@ footer p+p{margin-top:8px}
 // script: an optional same-origin path (the follow form uses /follow.js).
 // head: optional extra <head> markup (the /start pages and the private pages
 // made on request use it; every other page leaves it empty).
-export function layout({ title, body, footer = "", script = "", head = "" }) {
+// indexable: leave out the noindex meta (only the index at / is indexable).
+export function layout({ title, body, footer = "", script = "", head = "", indexable = false }) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
+${indexable ? "" : `<meta name="robots" content="noindex">\n`}${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 ${script ? `<script src="${escapeHtml(script)}" defer></script>\n` : ""}</head>
