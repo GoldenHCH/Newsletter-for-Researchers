@@ -6,6 +6,7 @@ import { renderPrivacyPage } from "../src/accountPages.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { buildRequestPages } from "../src/requestPages.js";
 import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
+import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/a/<slug>.html,
 // public/privacy.html and public/robots.txt, and public/r/<id>.html for each
@@ -60,6 +61,14 @@ export async function writeDiscovery(outDir = path.join(ROOT, "public", ".well-k
   return origin;
 }
 
+// public/connect.html, and public/connect-qr.svg on its own for printing or
+// showing on a screen. Both name https://afterword.fyi, even on a preview.
+export async function writeConnectPage(outDir = path.join(ROOT, "public")) {
+  const qrSvg = await connectQrSvg();
+  await writeFile(path.join(outDir, "connect.html"), renderConnectPage({ qrSvg }), "utf8");
+  await writeFile(path.join(outDir, "connect-qr.svg"), qrSvg, "utf8");
+}
+
 export async function writeAuthorPages(outDir = path.join(ROOT, "public", "a"), data) {
   const { pages, gone } = buildAuthorPages(data);
   await rm(outDir, { recursive: true, force: true });
@@ -91,6 +100,7 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
     .then(() => writeRobotsTxt())
+    .then(() => writeConnectPage())
     .then(() => writeDiscovery())
     .then((origin) => console.log(`[site] OAuth discovery for ${origin} → public/.well-known/`))
     .then(() => writeAuthorPages())

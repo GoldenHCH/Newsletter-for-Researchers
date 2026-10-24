@@ -57,17 +57,23 @@ function appLabel({ kind, client_id, client_name, redirect_uris }) {
 
 // "Connect your AI assistant": the server URL and the three connect guides
 // (docs/designs/reader-work-connector.md, "How a reader connects").
+// The three connect guides, shared with the /connect page (src/connectPage.js).
+export function connectGuides(serverUrl) {
+  const url = escapeHtml(serverUrl);
+  return `<ul class="guides">
+<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address.</li>
+<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code></li>
+<li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+</ul>`;
+}
+
 function connectCard(serverUrl) {
   const url = escapeHtml(serverUrl);
   return `<section class="subscribe connect" id="assistant" aria-labelledby="assistant-heading">
 <h2 id="assistant-heading">Connect your AI assistant</h2>
 <p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Add this address to it as a connector:</p>
 <p class="server"><code>${url}</code></p>
-<ul class="guides">
-<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address.</li>
-<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code></li>
-<li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-</ul>
+${connectGuides(serverUrl)}
 <p>Then tell your assistant what you’re working on, or say: “Save what I’m stuck on to Afterword.”</p>
 </section>`;
 }
