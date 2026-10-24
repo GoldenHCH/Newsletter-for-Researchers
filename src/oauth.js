@@ -183,6 +183,15 @@ export function cimdUrl(clientId) {
 
 export const looksLikeUrl = (clientId) => /^https?:\/\//i.test(String(clientId ?? ""));
 
+// A client as the logs name it: its kind, plus the host for a CIMD client we
+// accept. Never the DCR id or an off-list address, which anyone can choose.
+export function clientLabel(clientId) {
+  if (!clientId) return "none";
+  if (!looksLikeUrl(clientId)) return "dcr";
+  const url = cimdUrl(clientId);
+  return url ? `cimd:${url.hostname}` : "cimd:other";
+}
+
 const clean = (s, n) => String(s ?? "").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, n);
 
 // Checks a fetched metadata document. It must name itself, list 1 to 10

@@ -5,7 +5,7 @@ import { clientIp, hash, send } from "../src/accounts.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
-import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
+import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
@@ -45,6 +45,12 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // broken one (no DATABASE_URL, no mcp_calls table, bad credentials) does not,
 // so a deploy without migration 007 is noticed at first use instead of
 // counting nothing for two weeks.
+//
+// Sign-in outcomes are logged one line each, with no token and no tool
+// arguments, so a connection that fails can be traced in Vercel's logs:
+//   [mcp] 401 token=missing method=tools/call tool=<work tool>
+//   [mcp] 401 token=invalid reason=<not_bearer|unknown_or_expired|resource|scope> method=<method>
+//   [mcp] tool=<work tool> client=<label> ok | tool_error | unavailable | signin_required
 
 const NOAUTH = [{ type: "noauth" }];
 const OAUTH = [{ type: "oauth2", scopes: [WORK_SCOPE] }];
@@ -239,6 +245,10 @@ async function workTool(name, args, { auth, notes, origin }) {
   return text(`Deleted ${deleted === 1 ? "1 note" : `${deleted} notes`}.`);
 }
 
+// The client is named as src/oauth.js clientLabel names it; a tool's
+// arguments (note text, search words) are never logged.
+const logTool = (name, clientId, outcome) => console.log(`[mcp] tool=${name} client=${clientLabel(clientId)} ${outcome}`);
+
 // Protocol-level problems (a client that accepts only JSON, an unsupported
 // version) would otherwise pass in silence. Their messages name no request text.
 const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.message ?? err).slice(0, 200)}`);
@@ -256,11 +266,17 @@ export function createServer({ ip, ranges, log, find, logTimeoutMs = LOG_TIMEOUT
       return findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin });
     }
     if (!WORK_TOOLS.has(params.name)) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
-    if (!auth) return signInError(origin);
+    if (!auth) {
+      logTool(params.name, null, "signin_required");
+      return signInError(origin);
+    }
     try {
-      return await workTool(params.name, params.arguments, { auth, notes, origin });
+      const result = await workTool(params.name, params.arguments, { auth, notes, origin });
+      logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
+      return result;
     } catch (err) {
       console.error(`[mcp] ${params.name}: ${err.message}`);
+      logTool(params.name, auth.clientId, "unavailable");
       return toolError(NOTES_UNAVAILABLE);
     }
   });
@@ -271,6 +287,14 @@ const rpcError = (code, message, id = null) => ({ json: { jsonrpc: "2.0", error:
 
 const fromChatGpt = (body) => chatGptMeta(body?.params?._meta);
 const callsWorkTool = (body) => body?.method === "tools/call" && WORK_TOOLS.has(body?.params?.name);
+// What a refused request asked for, for the log: the JSON-RPC method if it
+// looks like one, and the tool's name if it is one of ours.
+const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
+function asked(body) {
+  const method = typeof body?.method === "string" && /^[a-z][a-z/_]{0,39}$/i.test(body.method) ? body.method : "other";
+  const tool = method === "tools/call" && TOOL_NAMES.has(body?.params?.name) ? ` tool=${body.params.name}` : "";
+  return `method=${method}${tool}`;
+}
 const OAUTH_ROUTES = new Set(["resource", "server", "register", "authorize", "token"]);
 
 function oauthRoute(req) {
@@ -317,11 +341,14 @@ export function createHandler({
         return send(res, 503, rpcError(-32603, "Afterword couldn't check the sign-in just now. Try again in a minute.", body?.id));
       }
       if (!row || row.resource !== resourceUrl(origin) || !String(row.scope).split(" ").includes(WORK_SCOPE)) {
+        const reason = !token ? "not_bearer" : !row ? "unknown_or_expired" : row.resource !== resourceUrl(origin) ? "resource" : "scope";
+        console.log(`[mcp] 401 token=invalid reason=${reason} ${asked(body)}`);
         const headers = challenge({ error: "invalid_token", description: "The access token is expired, revoked or not for this server" });
         return send(res, 401, { ...rpcError(-32001, "The Afterword sign-in has expired. Connect again.", body?.id), headers });
       }
       auth = { userId: row.user_id, clientId: row.client_id };
     } else if (callsWorkTool(body) && !fromChatGpt(body)) {
+      console.log(`[mcp] 401 token=missing ${asked(body)}`);
       return send(res, 401, { ...rpcError(-32001, "This tool needs the user's Afterword account. Connect it to continue.", body?.id), headers: challenge() });
     }
 

@@ -15,6 +15,7 @@ import { NOTES_PER_DAY, OPEN_NOTES, checkNote, createNoteStore, noteQuery } from
 import {
   ACCESS_TTL_S,
   CIMD_MAX_BYTES,
+  clientLabel,
   DCR_ASSISTANT_PER_HOUR,
   DCR_PER_HOUR,
   REFRESH_TTL_S,
@@ -49,10 +50,21 @@ const ranges = async () => RANGES;
 const ENV = {};
 
 let quiet;
+let said;
 beforeEach(() => {
   quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  said = vi.spyOn(console, "log").mockImplementation(() => {});
 });
-afterEach(() => quiet.mockRestore());
+afterEach(() => {
+  quiet.mockRestore();
+  said.mockRestore();
+});
+// The outcome lines (console.log), and every logged line including errors.
+const outcomes = () => said.mock.calls.map((c) => c.join(" "));
+const allLogged = () => [...said.mock.calls, ...quiet.mock.calls].map((c) => c.join(" "));
+const expectNoneLogged = (secrets) => {
+  for (const line of allLogged()) for (const secret of secrets) expect(line).not.toContain(secret);
+};
 
 function fakeRes() {
   const headers = {};
@@ -1026,6 +1038,106 @@ describe("connect, save, refresh and disconnect, end to end", () => {
     expect(await t.store.disconnect(USER, DCR)).toBe(3);
     expect((await save(renewed.access_token)).status).toBe(401);
     expect((await refresh(t, renewed.refresh_token)).json.error).toBe("invalid_grant");
+  });
+});
+
+describe("outcome logs", () => {
+  it("names clients by kind, and claude.ai or chatgpt.com by host, never by a DCR id or another address", () => {
+    expect(clientLabel(CLAUDE_CODE)).toBe("cimd:claude.ai");
+    expect(clientLabel(CHATGPT)).toBe("cimd:chatgpt.com");
+    expect(clientLabel(DCR)).toBe("dcr");
+    expect(clientLabel("https://evil.example/client.json")).toBe("cimd:other");
+    expect(clientLabel(null)).toBe("none");
+  });
+
+  it("authorize logs one line per outcome: sign-in, consent, code, denied, errors", async () => {
+    const t = setup();
+    await t.call("authorize", { query: params(), cookie: "" });
+    await t.call("authorize", { query: params() });
+    const code = await allow(t);
+    await t.call("authorize", { method: "POST", body: { ...params(), decision: "cancel" }, headers: SAME_SITE });
+    await t.call("authorize", { query: params({ scope: "everything" }) });
+    await t.call("authorize", { query: params({ redirect_uri: "https://evil.example/cb" }) });
+    await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: { "sec-fetch-site": "cross-site" } });
+    await t.call("authorize", { query: params({ client_id: "https://evil.example/client.json" }) });
+    expect(outcomes()).toEqual([
+      "[oauth] authorize: signin shown client=dcr",
+      "[oauth] authorize: consent shown client=dcr",
+      "[oauth] authorize: code issued client=dcr",
+      "[oauth] authorize: denied client=dcr",
+      "[oauth] authorize: error=invalid_scope client=dcr",
+      "[oauth] authorize: error=bad_redirect client=dcr",
+      "[oauth] authorize: error=cross_site client=dcr",
+      "[oauth] authorize: error=off_list client=cimd:other",
+    ]);
+    expectNoneLogged([code, "st-123", challengeOf(VERIFIER), DCR, DCR_REDIRECT, "ann@umn.edu", "a•••@umn.edu", "198.51.100.7", "evil.example"]);
+  });
+
+  it("a CIMD client is logged by its host", async () => {
+    const fetchMetadata = vi.fn(async () => ({ client_id: CLAUDE_CODE, client_name: "Claude Code", redirect_uris: ["http://localhost/callback"] }));
+    const t = setup({ fetchMetadata });
+    await t.call("authorize", { query: params({ client_id: CLAUDE_CODE, redirect_uri: "http://localhost:51234/callback" }) });
+    expect(outcomes()).toEqual(["[oauth] authorize: consent shown client=cimd:claude.ai"]);
+  });
+
+  it("token logs the grant, the client and ok, or the error with its reason, never a code, verifier or token", async () => {
+    const t = setup();
+    const code = await allow(t);
+    const tokens = (await exchange(t, { code })).json;
+    const renewed = (await refresh(t, tokens.refresh_token)).json;
+    await refresh(t, tokens.refresh_token);
+    await exchange(t, { code });
+    const other = await allow(t);
+    await exchange(t, { code: other, code_verifier: "a-different-verifier-that-is-long-enough-0123456789" });
+    await t.call("token", { method: "POST", cookie: "", body: { grant_type: "password", client_id: DCR } });
+    await t.call("token", { method: "GET" });
+    expect(outcomes().filter((l) => l.startsWith("[oauth] token:"))).toEqual([
+      "[oauth] token: grant=authorization_code client=dcr ok",
+      "[oauth] token: grant=refresh_token client=dcr ok",
+      "[oauth] token: grant=refresh_token client=dcr error=invalid_grant reason=reused",
+      "[oauth] token: grant=authorization_code client=dcr error=invalid_grant reason=reused",
+      "[oauth] token: grant=authorization_code client=dcr error=invalid_grant reason=pkce",
+      "[oauth] token: grant=other client=dcr error=unsupported_grant_type",
+      "[oauth] token: grant=none client=none error=method_not_allowed",
+    ]);
+    expectNoneLogged([code, other, VERIFIER, tokens.access_token, tokens.refresh_token, renewed.access_token, renewed.refresh_token, DCR, "198.51.100.7"]);
+  });
+
+  it("register logs ok, limited or the error, without the IP address or the app's details", async () => {
+    const t = setup();
+    const body = { client_name: "Secret Lab Tool", redirect_uris: ["https://a.example/cb"] };
+    for (let i = 0; i < DCR_PER_HOUR + 1; i++) await t.call("register", { method: "POST", body });
+    await t.call("register", { method: "POST", body: { redirect_uris: ["cursor://callback"] } });
+    await t.call("register", { method: "POST", body, headers: { "x-real-ip": "160.79.105.1" } });
+    expect(outcomes()).toEqual([
+      ...Array(DCR_PER_HOUR).fill("[oauth] register: ok assistant=none"),
+      "[oauth] register: limited assistant=none",
+      "[oauth] register: error=invalid_redirect_uri",
+      "[oauth] register: ok assistant=anthropic",
+    ]);
+    expectNoneLogged(["198.51.100.7", "160.79.105.1", "Secret Lab Tool", "a.example", "cursor://", "dcr_"]);
+  });
+
+  it("/mcp logs a 401 as a missing or invalid token, and which work tool ran, never the token or the arguments", async () => {
+    const notes = fakeNotes();
+    const summary = "Kappa drops after round two of coding";
+    await callTool({ notes: () => notes }, "record_work", { kind: "stuck", summary });
+    await callTool({ oauth: () => liveToken(), notes: () => notes }, "record_work", { kind: "stuck", summary }, { authorization: "Bearer not-a-live-token" });
+    await mcpCall({ oauth: () => liveToken({ scope: "offline_access" }) }, "tools/list", {}, bearer);
+    await callTool({ oauth: () => liveToken(), notes: () => notes }, "record_work", { kind: "stuck", summary }, bearer);
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ paused: vi.fn().mockResolvedValue(true) }) }, "record_work", { kind: "stuck", summary }, bearer);
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ openItems: vi.fn().mockRejectedValue(new Error("db down")) }) }, "get_work_context", {}, bearer);
+    await callTool({ notes: () => notes }, "forget_work", { all: true }, {}, { "openai/userAgent": "ChatGPT/1.0" });
+    expect(outcomes()).toEqual([
+      "[mcp] 401 token=missing method=tools/call tool=record_work",
+      "[mcp] 401 token=invalid reason=unknown_or_expired method=tools/call tool=record_work",
+      "[mcp] 401 token=invalid reason=scope method=tools/list",
+      "[mcp] tool=record_work client=dcr ok",
+      "[mcp] tool=record_work client=dcr tool_error",
+      "[mcp] tool=get_work_context client=dcr unavailable",
+      "[mcp] tool=forget_work client=none signin_required",
+    ]);
+    expectNoneLogged([TOKEN, "not-a-live-token", summary, USER, DCR, "198.51.100.7"]);
   });
 });
 
