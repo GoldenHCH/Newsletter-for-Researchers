@@ -58,11 +58,17 @@ function appLabel({ kind, client_id, client_name, redirect_uris }) {
 // "Connect your AI assistant": the server URL and the three connect guides
 // (docs/designs/reader-work-connector.md, "How a reader connects").
 // The three connect guides, shared with the /connect page (src/connectPage.js).
+// claude.ai's documented install link: it opens Add custom connector with the
+// name and address filled in, and the reader confirms before anything is
+// added (https://claude.com/docs/connectors/building/directory-vs-custom).
+export const claudeInstallUrl = (serverUrl) =>
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Afterword&connectorUrl=${encodeURIComponent(serverUrl)}`;
+
 export function connectGuides(serverUrl) {
   const url = escapeHtml(serverUrl);
   return `<ul class="guides">
-<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address.</li>
-<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code></li>
+<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
+<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
 <li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
 </ul>`;
 }

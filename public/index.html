@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Afterword</title>
 <style>
-  :root { --stock: #FAFBFC; --ink: #1C3A8E; --rule: #C4343F; }
+  :root { color-scheme: light dark; --stock: #FAFBFC; --surface: #F1F3F6; --text: #1A1F27; --muted: #556070; --ink: #1C3A8E; --ruling: #C7D5EA; --rule: #C4343F; }
+  @media (prefers-color-scheme: dark) {
+    :root { --stock: #11161D; --surface: #18202A; --text: #E7EAEF; --muted: #9BA6B5; --ink: #93B2FF; --ruling: #26324A; --rule: #E06670; }
+  }
+  * { box-sizing: border-box; }
   body {
     margin: 0;
     background: var(--stock);
@@ -15,12 +19,29 @@
   }
   main { max-width: 36rem; margin: 0 auto; padding: 4rem 16px; }
   h1 { font: 600 2rem/1.2 Georgia, serif; margin: 0 0 0.5rem; }
+  .assistant { margin-top: 2rem; padding: 20px 16px; background: var(--surface); border-radius: 3px; color: var(--text); }
+  .assistant h2 { margin: 0; font: 600 21px/27px Georgia, serif; }
+  .assistant p { margin: 8px 0 0; font-size: 15px; line-height: 22px; }
+  .server { margin-top: 12px; padding: 8px 12px; background: var(--stock); border: 1px solid var(--ruling); border-radius: 3px; }
+  code { font: 15px/22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover, .copy:hover { text-decoration-thickness: 2px; }
+  .copy { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>
+<script src="/copy.js" defer></script>
 </head>
 <body>
 <main>
   <h1>Afterword</h1>
   <p>Weekly reading briefings for SIGDOC 2026 authors. Opening soon.</p>
+  <section class="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Didn’t publish? Use Afterword in Claude or ChatGPT</h2>
+    <p>Tell your AI assistant what you’re working on or stuck on, and Afterword finds recent research papers that bear on it.</p>
+    <p class="server"><code id="address">https://afterword.fyi/mcp</code></p>
+    <button type="button" class="copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button>
+    <p><a href="/connect">How to add it to Claude or ChatGPT</a></p>
+  </section>
 </main>
 </body>
 </html>
