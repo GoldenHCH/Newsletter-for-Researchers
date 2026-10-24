@@ -157,6 +157,16 @@ button.button:disabled{background:var(--pill);color:var(--muted);cursor:default;
 .linkbutton:disabled{color:var(--muted);text-decoration:none;cursor:default}
 .next{margin-top:16px}
 .signout{margin-top:8px}
+code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.subscribe .server{margin-top:8px;padding:8px 12px;background:var(--bg);border:1px solid var(--ruling);border-radius:3px;color:var(--text)}
+.guides{margin:12px 0 0;padding-left:20px;font-size:15px;line-height:22px}
+.guides li+li{margin-top:8px}
+.cmd{display:block;margin-top:4px;padding:8px 12px;background:var(--bg);border:1px solid var(--ruling);border-radius:3px;color:var(--text)}
+.connect+.title{margin-top:32px}
+.inline{display:inline}
+.apps{list-style:none;padding:0;margin-top:8px;font-size:15px;line-height:22px;color:var(--muted)}
+.notes p+p{margin-top:4px}
+.consent{margin-top:24px}
 .prose h2{margin-top:32px;font:600 21px/27px var(--serif)}
 .prose p,.prose ul{margin-top:8px}
 .prose ul{padding-left:20px}

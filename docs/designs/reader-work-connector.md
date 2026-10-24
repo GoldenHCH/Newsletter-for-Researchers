@@ -1,6 +1,6 @@
 # Design: the Afterword connector for Claude and ChatGPT
 
-Status: draft, 2026-10-21. Not approved. Nothing here is built except the local prototype listed under "What exists today".
+Status: draft, 2026-10-21. Phase 0 shipped 2026-10-23 (PR #9). Phase 1 built 2026-10-23 on `claude-intern/mcp-phase1-849d38`; "What Phase 1 shipped" at the end says where it differs from this text.
 
 ## Problem
 
@@ -34,7 +34,7 @@ The plan doc holds new reader features until after the **Mon Nov 9 retention rea
 1. On `/account`, a new "Connect your AI assistant" card shows the server URL **`https://afterword.fyi/mcp`** and three short guides:
    - **Claude** (web, Desktop, mobile, Cowork): Settings → Connectors → Add custom connector → paste the URL.
    - **Claude Code:** `claude mcp add --transport http afterword https://afterword.fyi/mcp`
-   - **ChatGPT:** Settings → Apps/Connectors → Developer mode → Create → paste the URL. Which plans may add a custom connector that *writes* is unclear (see Risks).
+   - **ChatGPT:** in a Business, Enterprise or Edu workspace, an admin adds it under Plugins → Add custom MCP server. Pro can connect it read-only; other plans can't add custom connectors (see Risks).
 2. The assistant gets a `401` from `/mcp`, discovers our OAuth server, and opens `https://afterword.fyi/oauth/authorize` in a browser.
 3. If the reader isn't signed in, they get the email-code sign-in we already have (`api/auth-email.js`, `api/verify.js`, `mode=signin`), which then returns them to the consent page.
 4. **Consent page:** "Claude (claude.ai) wants to connect to your Afterword account." The page shows the redirect hostname, as the MCP spec requires, and lists in plain words what the connection can do:
@@ -69,7 +69,7 @@ Both clients need OAuth 2.1 with PKCE (S256), RFC 9728 protected-resource metada
     - `token_endpoint_auth_methods_supported: ["none"]`
     - `client_id_metadata_document_supported: true`
     - `authorization_response_iss_parameter_supported: true`
-  - `vercel.json` rewrites both paths to `api/oauth.js`.
+  - The build writes both documents, and `/.well-known/oauth-protected-resource/mcp`, as static files, since Vercel won't rewrite `/.well-known` (see "What Phase 1 shipped").
 - **Client identity (CIMD first, DCR as fallback):**
   - **CIMD:** the `client_id` is an HTTPS URL, such as ChatGPT's `https://chatgpt.com/oauth/client.json` or Claude Code's `https://claude.ai/oauth/claude-code-client-metadata`. We fetch it with a 3-second timeout and a 64 KB cap, only from an **allowlist of hosts** (`claude.ai`, `chatgpt.com` at launch), then cache it for 24 hours. The allowlist blocks SSRF and stops an arbitrary site from posing as a client on our consent page.
   - **DCR:** `POST /oauth/register` accepts any client, rate-limited by IP. On the consent page, these clients are labelled "Unverified app" next to their redirect host. Claude falls back to DCR when CIMD isn't advertised. Codex and other MCP clients use it too.
@@ -84,9 +84,9 @@ Both clients need OAuth 2.1 with PKCE (S256), RFC 9728 protected-resource metada
   - **Access tokens:** opaque, random 32 bytes, stored as SHA-256 hashes, valid for 1 hour.
   - **Refresh tokens:** rotate on every use and last 30 days. Reusing an old refresh token revokes the whole token family. An invalid token returns `invalid_grant`.
   - **Why opaque:** we are both the authorization server and the only resource server, so a database lookup is enough. JWTs and a JWKS endpoint would only add key management.
-- **Resource server** (`/mcp`): a missing, expired or wrong-audience token gets `401` with `WWW-Authenticate: Bearer resource_metadata="https://afterword.fyi/.well-known/oauth-protected-resource", scope="work"`.
+- **Resource server** (`/mcp`): a missing, expired or wrong-audience token gets `401` with `WWW-Authenticate: Bearer resource_metadata="https://afterword.fyi/.well-known/oauth-protected-resource/mcp", scope="work"`.
 
-### New tables (`db/migrations/004_connector.sql`)
+### New tables (`db/migrations/008_connector.sql`)
 
 All of these reference `neon_auth."user"` with `on delete cascade`, like `accounts` and `follows`.
 
@@ -153,7 +153,7 @@ The privacy page currently says the model never sees a reader's "What are you wo
 
 ### Phase 1: accounts and notes (about 2.5 days with Claude Code)
 
-1. The `004_connector.sql` migration.
+1. The `008_connector.sql` migration.
 2. `api/oauth.js`: discovery, register, authorize and consent, token. It reuses the `followForm.js` sign-in steps (`mode=signin`). Today `api/verify.js` always sends a signed-in reader to `/account`. It needs a new `return_to` field that accepts only same-origin `/oauth/authorize?…` paths, so it can't become an open redirect.
 3. The `work` tools in `api/mcp.js` and the `work_paused` check.
 4. The `/account` card: the connect guides, saved notes with delete, Pause saving, and a Disconnect button per client.
@@ -185,7 +185,7 @@ The per-reader `pickRanked` call with `focusSlots = 1`, the "Picked for…" line
 
 ## Risks
 
-1. **ChatGPT plan limits.** Third-party guides disagree on whether Plus and Pro users can add a custom connector that *writes*, or only Business, Enterprise and Edu workspaces with an admin's permission. If Plus and Pro are read-only, ChatGPT readers on those plans get `find_papers` and `get_work_context` but not `record_work`. **Check OpenAI's help center before Phase 1** and say so on the connect guide. Check Claude's plan limits for custom connectors at the same time; this design doesn't verify them.
+1. **ChatGPT plan limits.** Checked 2026-10-23 against OpenAI's help center ("Connecting custom MCP servers in ChatGPT", updated 2026-10-21): custom MCP servers with write actions are available only to **Business, Enterprise and Edu** workspaces on ChatGPT web, and only admins and owners (or, on Enterprise/Edu, members an admin grants it) can add one. **Pro** users "can connect custom MCP servers with read/fetch permissions", so they get `find_papers` and `get_work_context` but not `record_work`. Plus and Free aren't listed. The connect guide on `/account` says so. Claude's plan limits for custom connectors are still unverified.
 2. **Assistants may not call `record_work` unprompted.** Tool descriptions nudge but don't guarantee it. Phase 1 measures notes per connected reader per week. If it is near zero, add a one-line "Tell your assistant: *save what I'm stuck on to Afterword*" prompt to the connect guide, then the plugin from "Later".
 3. **It can feel like surveillance.** Mitigations: the reader starts the connection, every save is announced in the chat, everything is listed and deletable on `/account`, Pause saving, 90-day expiry, and the briefing names its source.
 4. **Our own auth code.** A bug here exposes notes or accounts. Run `/cso` and `/plan-eng-review` on Phase 1 before merging, and keep the CIMD host allowlist strict.
@@ -215,3 +215,20 @@ The per-reader `pickRanked` call with `focusSlots = 1`, the "Picked for…" line
 - Neon Auth supported plugins: https://neon.com/docs/auth/guides/plugins
 - Better Auth MCP plugin (built on the OAuth Provider plugin): https://better-auth.com/docs/plugins/mcp
 - ChatGPT plan limits, conflicting third-party reports: https://peliqan.io/blog/chatgpt-mcp/, https://coworker.ai/blog/chatgpt-mcp
+
+## What Phase 1 shipped (2026-10-23)
+
+Where the build differs from the text above:
+
+- **No `api/oauth.js`.** The Vercel project is on Hobby, which allows 12 functions per deployment, and `api/` already had 12. The OAuth handler lives in `src/oauthServer.js` (rules and storage in `src/oauth.js`, pages in `src/oauthPages.js`), and `vercel.json` rewrites `/oauth/{register,authorize,token}` to `/api/mcp?oauth=<route>`, which `api/mcp.js` hands to it.
+- **Discovery is static.** Vercel reserves `/.well-known` and won't rewrite it, so `npm run build` (`scripts/build-site.js` `writeDiscovery`) writes the two metadata documents to `public/.well-known/` from the same functions the handler uses, and a `vercel.json` headers rule gives them `Content-Type: application/json` and `Access-Control-Allow-Origin: *`. A path can't be both a file and a folder, so `oauth-protected-resource/mcp` is a file and the bare `oauth-protected-resource` is that folder's `index.html`. The 401 challenge's `resource_metadata` names the `/mcp` file, RFC 9728's address for the `/mcp` resource and the one that doesn't depend on the `index.html` trick. The rewrites for the three paths and `/mcp?oauth=resource|server` stay, for local runs and tests. A preview build writes its branch URL (`VERCEL_BRANCH_URL`, else `VERCEL_URL`), so connect a preview through its branch URL: its other hostname gets metadata naming the branch URL's resource. Not yet checked on a real deployment: that Vercel serves the folder's `index.html` at the bare path and applies the `Content-Type` header to it.
+- **Migration 008, not 004.** Beyond the block above: `oauth_families` (one row per consent: `family_id`, `client_id`, `user_id`, `revoked_at`, `issued_at`) holds every code and token by foreign key; `oauth_codes` and `oauth_tokens` store `resource` (the audience `/mcp` checks), `oauth_codes` carries the `family_id` its tokens get (so a code used twice revokes them), `oauth_clients` has `ip_hash` for the DCR cap, `work_items` has `resolved_at`, and client ids are foreign keys (`on delete cascade` for codes and tokens, `on delete set null` for notes).
+- **Lazy sign-in, two signals.** `initialize`, `tools/list` and `find_papers` need no token. A work tool called without one gets HTTP `401` with `WWW-Authenticate: Bearer resource_metadata=…, scope="work"` before the SDK runs (Claude needs the `401`; a `200` tool error never shows its Connect card), unless the call carries ChatGPT's `openai/*` `_meta`, which gets the tool error with `_meta["mcp/www_authenticate"]` instead. Any request with a bad, expired, revoked or wrong-audience token gets `401 invalid_token`.
+- **Scopes.** `work` is always granted; `offline_access` is granted when asked. A refresh token is issued either way, and keeps its family's scope.
+- **`find_papers`.** `about` is no longer required when `item_id` is given; `item_id` needs a token and searches the note's angle (or summary) plus its keywords. With a token the rate-limit caller is `user:<id>` at 20 an hour, not the IP; the per-IP cap still applies. The "100 a day per account" cap in Cost is not built.
+- **Redirect and CIMD details.** Loopback matching ignores the port for `localhost` and `127.0.0.1` with the same path and query. CIMD documents are fetched with `redirect: "error"`, must name themselves, and must allow `none` at the token endpoint (ChatGPT's prefers `private_key_jwt` but lists `none`). DCR accepts https redirects, or http on loopback, and public clients only; abandoned DCR clients are deleted after 30 days.
+- **Preview deployments.** The issuer and resource follow the deployment: `https://afterword.fyi` in production, the preview's own `*.vercel.app` host when `VERCEL_ENV=preview`, or `CONNECTOR_ORIGIN` when set.
+- **Notes.** Retention renews on read (`get_work_context`, `find_papers` with `item_id`) and resolve. Expired notes are hidden at once and purged by one note call in twenty. `/account` keeps working if the notes can't load (before the migration runs).
+- **Known gap.** Two refresh requests racing with the same refresh token make the second look like reuse, which revokes the family and asks the reader to connect again. No grace window yet.
+- **Review fixes (2026-10-23).** A missing `resource` at authorize means this server's `/mcp`, and an uppercase scheme or host still matches; `redirect_uri` is optional at the token endpoint (OAuth 2.1) and enforced when sent; `find_papers` declares both `noauth` and `oauth2`, and an `item_id` call from ChatGPT without a token gets the `_meta` sign-in error; a failed CIMD refetch falls back to the cached document; the consent post and every `/account` post must carry a same-origin `Sec-Fetch-Site` or `Origin`; note text and redirect URIs drop control characters before they reach Postgres; notes renew only when under 60 days remain, and `/account` deletes the reader's expired notes before listing; the token endpoint purges on one call in twenty; DCR `ip_hash` is cleared after an hour; `connected` on `/account` is the first token an app ever got.
+- **Revoked families get no new tokens (2026-10-24).** Spending a code or refresh token and issuing the new pair are separate statements, so a Disconnect or a reuse landing between them used to revoke only the rows that existed, and the pair that followed was live. Now Disconnect and a reuse mark the family's `oauth_families` row revoked first, then revoke its tokens in a second statement, and `issueTokens` inserts the pair in the same statement that locks that row (`with family as (update oauth_families … where revoked_at is null returning …) insert into oauth_tokens select … from family`). A revocation running at the same moment either waits for the insert and then revokes the pair, or goes first and nothing is written; the token endpoint answers `invalid_grant`. Disconnect revokes only the families it marked, so a consent given meanwhile, or afterwards, starts a new family and connects again. Families with no code or token left are purged with them. Tested in memory and against real Postgres (PGlite, in sequence: PGlite has one connection, so the lock itself is argued from Postgres's row locking rather than exercised).

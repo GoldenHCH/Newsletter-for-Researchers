@@ -326,7 +326,7 @@ describe("/account", () => {
   it("sign out ends the session and clears the cookie", async () => {
     const store = fakeStore();
     const res = fakeRes();
-    await accountHandler({ store: () => store })(req({ cookie: "aw_session=s", body: { action: "signout" } }), res);
+    await accountHandler({ store: () => store })(req({ cookie: "aw_session=s", body: { action: "signout" }, headers: { "sec-fetch-site": "same-origin" } }), res);
     expect(store.endSession).toHaveBeenCalledWith("s");
     expect(res.headers["set-cookie"]).toMatch(/Max-Age=0$/);
     expect(res.statusCode).toBe(303);

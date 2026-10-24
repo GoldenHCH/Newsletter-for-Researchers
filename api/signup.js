@@ -11,6 +11,7 @@ import {
   wantsJson,
 } from "../src/accounts.js";
 import { codeStep, emailStep, renderStepPage, requestStepPage } from "../src/followForm.js";
+import { safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 
 // POST /api/signup: start email-code sign-up (or sign-in) for an email, the
@@ -20,6 +21,8 @@ import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 // edit=1 ("Wrong address?") just returns the email step, filled in.
 // With OPEN_SIGNUP on, a post from /start also carries the DOI and OpenAlex
 // author ID of a page request (or later=1). Without the flag they're ignored.
+// A sign-in may carry return_to (the connector's consent page); it rides
+// along to /api/verify only if it is a same-origin /oauth/authorize path.
 
 export function createHandler({ store = () => defaultStore(), auth = () => neonAuth() } = {}) {
   return async function handler(req, res) {
@@ -32,31 +35,32 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
     const dois = pickDois(body.doi, undefined, request?.doi);
     const author = isChecked(body.author);
     const mode = body.mode === "signin" ? "signin" : "follow";
+    const returnTo = mode === "signin" ? safeReturnTo(body.return_to) : null;
     const json = wantsJson(req);
     const reply = (status, fragment, error) =>
       json
         ? send(res, status, { json: { ok: !error, error, html: fragment } })
         : send(res, status, { html: renderStepPage({ ...requestStepPage(request), fragment }) });
 
-    if (isChecked(body.edit)) return reply(200, emailStep({ dois, author, email, mode, request }));
+    if (isChecked(body.edit)) return reply(200, emailStep({ dois, author, email, mode, request, returnTo }));
     if (!isEmail(email)) {
-      return reply(400, emailStep({ dois, author, email, mode, request, error: "invalid_email" }), "invalid_email");
+      return reply(400, emailStep({ dois, author, email, mode, request, returnTo, error: "invalid_email" }), "invalid_email");
     }
 
     try {
       const db = store();
       const { id, limited } = await db.logCodeRequest({ email, ip: clientIp(req) });
       if (limited) {
-        return reply(429, emailStep({ dois, author, email, mode, request, error: "rate_limited" }), "rate_limited");
+        return reply(429, emailStep({ dois, author, email, mode, request, returnTo, error: "rate_limited" }), "rate_limited");
       }
       const result = await auth().sendCode(email);
       if (!result.ok) throw new Error(`Neon Auth ${result.status}: ${result.data?.code ?? "no code"}`);
       await db.markSent(id);
     } catch (err) {
       console.error(`[signup] ${err.message}`);
-      return reply(502, emailStep({ dois, author, email, mode, request, error: "send_failed" }), "send_failed");
+      return reply(502, emailStep({ dois, author, email, mode, request, returnTo, error: "send_failed" }), "send_failed");
     }
-    return reply(200, codeStep({ email, dois, author, mode, request, resent: isChecked(body.resend) }));
+    return reply(200, codeStep({ email, dois, author, mode, request, returnTo, resent: isChecked(body.resend) }));
   };
 }
 

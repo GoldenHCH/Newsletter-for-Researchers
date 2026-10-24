@@ -29,6 +29,9 @@ const SECRETS = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, // JWTs
   /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^\s'"]+/g,
   /\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\s*[=:]\s*\S+/g,
+  // The same in any case, for names that are only ever credentials.
+  /\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth[_-]?token|access[_-]?token|refresh[_-]?token)\s*[=:]\s*\S+/gi,
+  /\bbearer\s+[A-Za-z0-9\-._~+/]{20,}=*/gi,
 ];
 export function redact(text) {
   let out = String(text ?? "");

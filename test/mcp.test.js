@@ -379,16 +379,17 @@ const okLog = () => {
 const identity = (over = {}) => ({ tool: "find_papers", caller: IP, ip: IP, assistant: null, callerLimit: CALLS_PER_HOUR, ipLimit: CALLS_PER_HOUR, ...over });
 
 describe("/mcp", () => {
-  it("lists find_papers: read-only, no sign-in, and `about` of 3 to 500 characters", async () => {
+  it("lists find_papers: read-only, no sign-in, `about` of 3 to 500 characters or a note's item_id", async () => {
     const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {});
     expect(status).toBe(200);
-    expect(body.result.tools).toHaveLength(1);
+    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work"]);
     const [tool] = body.result.tools;
     expect(tool.name).toBe("find_papers");
     expect(tool.annotations).toEqual({ readOnlyHint: true });
-    expect(tool.securitySchemes).toEqual([{ type: "noauth" }]);
-    expect(tool._meta).toEqual({ securitySchemes: [{ type: "noauth" }] });
-    expect(tool.inputSchema).toMatchObject({ type: "object", required: ["about"], properties: { about: { type: "string", minLength: 3, maxLength: 500 } } });
+    expect(tool.securitySchemes).toEqual([{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }]);
+    expect(tool._meta).toEqual({ securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }] });
+    expect(tool.inputSchema).toMatchObject({ type: "object", properties: { about: { type: "string", minLength: 3, maxLength: 500 }, item_id: { type: "integer", minimum: 1 } } });
+    expect(tool.inputSchema.required).toBeUndefined();
     expect(tool).toEqual(FIND_PAPERS);
   });
 
@@ -529,9 +530,9 @@ describe("/mcp", () => {
   });
 
   it("answers an unknown tool with a JSON-RPC error", async () => {
-    const { body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/call", { name: "record_work", arguments: {} });
+    const { body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/call", { name: "read_inbox", arguments: {} });
     expect(body.error.code).toBe(-32602);
-    expect(body.error.message).toContain("Unknown tool: record_work");
+    expect(body.error.message).toContain("Unknown tool: read_inbox");
   });
 
   it("refuses a batch of messages with 400, before any search", async () => {
@@ -664,7 +665,8 @@ describe("routing, storage and copy", () => {
       follows: [],
       next: nextBriefing(TODAY),
     });
-    expect(account).toContain(`<p class="next">${CONNECTOR_NOTE}</p>`);
+    expect(account).toContain("<h2 id=\"assistant-heading\">Connect your AI assistant</h2>");
+    expect(account).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
     const { pages } = buildAuthorPages({ ...DATA, ideas: {} });
     expect(pages[0].html).toContain(`<a href="/privacy">Privacy</a></p><p>${CONNECTOR_NOTE}</p></div></footer>`);
     for (const html of [account, pages[0].html]) expect(html).not.toMatch(/\bfree\b/i);
@@ -673,7 +675,7 @@ describe("routing, storage and copy", () => {
   it("the privacy page covers the connector, and names OpenAI only when it re-ranks", () => {
     const off = renderPrivacyPage();
     expect(off).toContain(
-      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends.",
+      "If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it.",
     );
     expect(off).not.toContain("for a day.</p>\n<p>Before a page");
     const on = renderPrivacyPage({ connectorRerank: true });

@@ -1,6 +1,8 @@
-import { CONNECTOR_NOTE, CONTACT, escapeHtml, layout } from "./site.js";
+import { CONTACT, escapeHtml, layout } from "./site.js";
 import { isProceedingsDoi, paperLabel, paperTitle } from "./accounts.js";
-import { FOLLOW_SCRIPT, emailStep } from "./followForm.js";
+import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
+import { KIND_LABELS } from "./notes.js";
+import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
 // form), /unsubscribe and /privacy. All follow DESIGN.md (The Index Card).
@@ -40,8 +42,81 @@ function openSignupBlock(request, email) {
   return `${note ? `<p class="next">${note}</p>\n` : ""}${start}`;
 }
 
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+const shortDate = (value) => SHORT_DATE.format(new Date(value));
+const action = (name, fields, label, aria = label) =>
+  `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
+
+// The app that saved a note, or holds a connection, as /account names it.
+function appLabel({ kind, client_id, client_name, redirect_uris }) {
+  if (!client_id) return "an app that is no longer registered";
+  if (kind === "cimd") return `${client_name} (${new URL(client_id).hostname})`;
+  const host = hostOf(redirect_uris?.[0] ?? "");
+  return `${client_name || "Unverified app"}${host ? ` (${host})` : ""}, unverified`;
+}
+
+// "Connect your AI assistant": the server URL and the three connect guides
+// (docs/designs/reader-work-connector.md, "How a reader connects").
+function connectCard(serverUrl) {
+  const url = escapeHtml(serverUrl);
+  return `<section class="subscribe connect" id="assistant" aria-labelledby="assistant-heading">
+<h2 id="assistant-heading">Connect your AI assistant</h2>
+<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Add this address to it as a connector:</p>
+<p class="server"><code>${url}</code></p>
+<ul class="guides">
+<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address.</li>
+<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code></li>
+<li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+</ul>
+<p>Then tell your assistant what you’re working on, or say: “Save what I’m stuck on to Afterword.”</p>
+</section>`;
+}
+
+// "What your assistant has saved": the Pause saving switch, a Disconnect
+// button per connected app and every note with its delete button. connector
+// is null when the notes couldn't be loaded.
+function notesBlock(connector) {
+  if (!connector) return `<h2 class="title">What your assistant has saved</h2>\n<p class="pending">Your saved notes can’t be shown just now. Try again in a few minutes.</p>`;
+  const { notes, paused, connections } = connector;
+  const pause = paused
+    ? `<p class="next">Saving is paused: your assistant can’t save new notes. ${action("pause", { paused: "0" }, "Resume saving")}</p>`
+    : `<p class="next">Your assistant can save notes. ${action("pause", { paused: "1" }, "Pause saving")}</p>`;
+  const apps = connections.length
+    ? `<ul class="apps">
+${connections
+  .map((c) => `<li>${escapeHtml(appLabel(c))} · connected ${escapeHtml(shortDate(c.connected_at))}${c.last_used_at ? ` · last used ${escapeHtml(shortDate(c.last_used_at))}` : ""} · ${action("disconnect", { client_id: c.client_id }, "Disconnect", `Disconnect ${appLabel(c)}`)}</li>`)
+  .join("\n")}
+</ul>`
+    : `<p class="meta">No assistant is connected.</p>`;
+  const list = notes.length
+    ? `<ul class="papers notes">
+${notes
+  .map(
+    (n) => `<li><p><strong>${escapeHtml(KIND_LABELS[n.kind] ?? n.kind)}:</strong> ${escapeHtml(n.summary)}</p>
+<p class="meta">Saved ${escapeHtml(shortDate(n.observed_at))} by ${escapeHtml(appLabel({ kind: n.client_kind, client_id: n.client_id, client_name: n.client_name }))}${n.status === "resolved" ? " · Resolved" : ""} · ${action("delete_note", { note_id: n.id }, "Delete", `Delete note: ${n.summary}`)}</p></li>`,
+  )
+  .join("\n")}
+</ul>`
+    : `<p class="pending">Nothing saved yet. Notes your assistant saves show up here, and each one is kept 90 days from the last time your assistant read it.</p>`;
+  return `<h2 class="title">What your assistant has saved</h2>
+${pause}
+${apps}
+${list}`;
+}
+
 // openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
-export function renderAccountPage({ email, account, follows, next, openSignup = false, request = null }) {
+// connector: { notes, paused, connections } for the notes block, or null when
+// they couldn't be loaded. serverUrl: this deployment's /mcp.
+export function renderAccountPage({
+  email,
+  account,
+  follows,
+  next,
+  openSignup = false,
+  request = null,
+  connector = { notes: [], paused: false, connections: [] },
+  serverUrl = resourceUrl(PRODUCTION_ORIGIN),
+}) {
   const list = follows.length
     ? `<ul class="papers">
 ${follows
@@ -64,7 +139,8 @@ ${follows
 <h2 class="title">Papers you follow</h2>
 ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
-${openSignup ? openSignupBlock(request, email) : ""}<p class="next">${CONNECTOR_NOTE}</p>
+${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
+${notesBlock(connector)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });
@@ -96,7 +172,8 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false 
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
-<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends.</p>
+<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it.</p>
+<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -119,9 +196,11 @@ ${
 <li>sign-in sessions: a cookie on your device and a matching session record on our side, so you stay signed in;</li>
 <li>the papers you follow, with an “I’m an author” flag on each;</li>
 ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one, with the time you saved it;</li>
-<li>a random unsubscribe token, so the link in each weekly email works without signing in.</li>
+<li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
+<li>if you connect an AI assistant: the notes it saves, each with the app that saved it, kept 90 days from when your assistant last read it and deletable one by one on your account page, and whether you’ve paused saving;</li>
+<li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
-<p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day.</p>
+<p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>
 
 <h2>Click tracking</h2>
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
@@ -130,7 +209,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
-<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.</li>
+<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
 <li><strong>Resend</strong> sends the weekly emails.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
@@ -139,7 +218,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <h2>Unsubscribe, delete your account, or take a page down</h2>
 <ul>
 <li><strong>Unsubscribe:</strong> every weekly email has a one-click unsubscribe link. It stops weekly emails without signing in.</li>
-<li><strong>Delete your account:</strong> ${DELETE_NOTE} That removes your email, sessions, followed papers and your answer.</li>
+<li><strong>Delete your account:</strong> ${DELETE_NOTE} That removes your email, sessions, followed papers, your answer, and any notes and assistant connections.</li>
 <li><strong>Take a page down:</strong> removal takes down the public page and its listing on the index and author pages. Anyone who already signed up keeps getting their own weekly email (they asked for it). To stop those too, say so in your email.</li>
 </ul>
 </section>`;
