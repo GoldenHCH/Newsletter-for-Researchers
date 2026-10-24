@@ -1,7 +1,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { FIND_PAPERS, LIMITED, UNAVAILABLE, createHandler } from "../api/mcp.js";
+import { FIND_PAPERS, LIMITED, TOOLS, UNAVAILABLE, createHandler } from "../api/mcp.js";
 import { ANTHROPIC_RANGES, ASSISTANT_CALLS_PER_HOUR, RANGES_RETRY_MS, RANGES_TTL_MS, blockList, createRangeSource, identify, inRanges, parseRanges } from "../src/callers.js";
 import {
   ABOUT_MAX,
@@ -373,6 +373,17 @@ async function post(deps, payload, headers = {}) {
 }
 
 const rpc = (deps, method, params, headers) => post(deps, { jsonrpc: "2.0", id: 1, method, params }, headers);
+// A request as a 2026-07-28 client sends it.
+const V2026 = "2026-07-28";
+const SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+const ENVELOPE = {
+  "io.modelcontextprotocol/protocolVersion": V2026,
+  "io.modelcontextprotocol/clientCapabilities": {},
+  "io.modelcontextprotocol/clientInfo": { name: "claude-ai", version: "1" },
+};
+const headers2026 = (method, name) => ({ "mcp-protocol-version": V2026, "mcp-method": method, ...(name ? { "mcp-name": name } : {}) });
+const rpc2026 = (deps, method, params = {}, headers = {}) =>
+  rpc(deps, method, { ...params, _meta: { ...ENVELOPE, ...params._meta } }, { ...headers2026(method, params.name), ...headers });
 const callFind = (deps, args, meta, headers) => rpc(deps, "tools/call", { name: "find_papers", arguments: args, ...(meta ? { _meta: meta } : {}) }, headers);
 const SUBJECT = "v1/8gLzXq0rTdbA3nKp2";
 const okLog = () => {
@@ -407,11 +418,11 @@ describe("/mcp", () => {
     expect(body.result.capabilities).toEqual({ tools: {} });
   });
 
-  // Claude opens with MCP-Protocol-Version 2026-07-28. @modelcontextprotocol/sdk
-  // 1.x (1.32.2 is the last) supports up to 2025-11-25; only the v2 packages
-  // (@modelcontextprotocol/server) speak 2026-07-28. Until the move to v2,
-  // initialize negotiates down to 2025-11-25, which Claude then uses, and any
-  // other request sent with the 2026-07-28 header gets the SDK's 400.
+  // Claude opens with MCP-Protocol-Version 2026-07-28. A 2026-07-28 request
+  // names its method (and for tools/call, the tool) in the Mcp-Method and
+  // Mcp-Name headers, and carries the version and the client's capabilities
+  // in params._meta under io.modelcontextprotocol/*. initialize is the 2025
+  // handshake: sent with the 2026-07-28 header it still settles on 2025-11-25.
   const INIT = (version) => ({ protocolVersion: version, capabilities: {}, clientInfo: { name: "claude-ai", version: "1" } });
   it("initialize with MCP-Protocol-Version 2026-07-28 gets 200 and falls back to 2025-11-25", async () => {
     const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "initialize", INIT("2026-07-28"), { "mcp-protocol-version": "2026-07-28" });
@@ -426,12 +437,92 @@ describe("/mcp", () => {
     expect(body.result.protocolVersion).toBe("2025-06-18");
   });
 
-  it("a request other than initialize with the 2026-07-28 header gets 400 until the SDK moves to v2", async () => {
-    const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { "mcp-protocol-version": "2026-07-28" });
-    expect(status).toBe(400);
-    expect(body.error.message).toContain("Unsupported protocol version: 2026-07-28");
+  it("a request other than initialize with the 2026-07-28 header gets 200", async () => {
+    const { status, type, body } = await rpc2026({ log: okLog().log, find: vi.fn() }, "tools/list");
+    expect(status).toBe(200);
+    expect(type).toContain("application/json");
+    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work"]);
+    expect(body.result.resultType).toBe("complete");
+    expect(body.result._meta[SERVER_INFO]).toMatchObject({ name: "afterword" });
     const ok = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { "mcp-protocol-version": "2025-11-25" });
     expect(ok.status).toBe(200);
+  });
+
+  it("answers server/discover, the first request Claude sends, with 2026-07-28 and the tools capability", async () => {
+    const { status, body } = await rpc2026({ log: okLog().log, find: vi.fn() }, "server/discover");
+    expect(status).toBe(200);
+    expect(body.result.supportedVersions).toEqual([V2026]);
+    expect(body.result.capabilities).toEqual({ tools: {} });
+    expect(body.result._meta[SERVER_INFO]).toEqual({ name: "afterword", title: "Afterword", version: "0.2.0" });
+  });
+
+  it("keeps securitySchemes on each tool and in its _meta on 2025-06-18, 2025-11-25 and 2026-07-28", async () => {
+    const deps = { log: okLog().log, find: vi.fn() };
+    const answers = [
+      await rpc(deps, "tools/list", {}, { "mcp-protocol-version": "2025-06-18" }),
+      await rpc(deps, "tools/list", {}, { "mcp-protocol-version": "2025-11-25" }),
+      await rpc2026(deps, "tools/list"),
+    ];
+    for (const { status, body } of answers) {
+      expect(status).toBe(200);
+      expect(body.result.tools).toEqual(TOOLS);
+      for (const tool of body.result.tools) {
+        expect(tool.securitySchemes.length).toBeGreaterThan(0);
+        expect(tool._meta).toEqual({ securitySchemes: tool.securitySchemes });
+      }
+    }
+  });
+
+  it("finds papers over 2026-07-28 and counts the caller as it does on 2025", async () => {
+    const { logCall, log } = okLog();
+    const find = (about) => findPapers(about, { fetchJson: openalex(works(30)), embed: null, today: TODAY });
+    const { status, type, body } = await rpc2026({ log, find }, "tools/call", { name: "find_papers", arguments: { about: ABOUT } });
+    expect(status).toBe(200);
+    expect(type).toContain("application/json");
+    expect(body.result.isError).toBeUndefined();
+    expect(body.result.content[0].text.startsWith("5 papers from OpenAlex, published in the last three years:")).toBe(true);
+    expect(logCall).toHaveBeenCalledWith(identity());
+  });
+
+  it("reads io.modelcontextprotocol/* keys in _meta as neither ChatGPT's nor a caller id", async () => {
+    const { logCall, log } = okLog();
+    // ChatGPT's form of the sign-in error would carry _meta mcp/www_authenticate.
+    const signedOut = await rpc2026({ log, find: vi.fn() }, "tools/call", { name: "find_papers", arguments: { item_id: 3 } });
+    expect(signedOut.body.result.isError).toBe(true);
+    expect(signedOut.body.result.content[0].text).toBe("item_id needs the user's Afterword account connected. Describe the problem in `about` instead.");
+    expect(signedOut.body.result._meta["mcp/www_authenticate"]).toBeUndefined();
+    const meta = { "openai/subject": SUBJECT, "openai/userAgent": "ChatGPT" };
+    await rpc2026({ log, find: vi.fn().mockResolvedValue([]) }, "tools/call", { name: "find_papers", arguments: { about: ABOUT }, _meta: meta }, { "x-real-ip": OPENAI_IP });
+    expect(logCall).toHaveBeenCalledWith(identity({ caller: `openai:${SUBJECT}`, ip: OPENAI_IP, assistant: "openai", ipLimit: ASSISTANT_CALLS_PER_HOUR }));
+  });
+
+  it("answers an unknown tool over 2026-07-28 with a JSON-RPC error", async () => {
+    const { status, body } = await rpc2026({ log: okLog().log, find: vi.fn() }, "tools/call", { name: "read_inbox", arguments: {} });
+    expect(status).toBe(200);
+    expect(body.error).toEqual({ code: -32602, message: "Unknown tool: read_inbox" });
+  });
+
+  it("refuses a 2026-07-28 request without its Mcp-Method or Mcp-Name header or params._meta, before any search, and logs why", async () => {
+    const { logCall, log } = okLog();
+    const find = vi.fn();
+    const call = { name: "find_papers", arguments: { about: ABOUT } };
+    const noMethod = await rpc2026({ log, find }, "tools/call", call, { "mcp-method": undefined });
+    expect(noMethod.status).toBe(400);
+    expect(noMethod.body.error.code).toBe(-32020);
+    expect(noMethod.body.error.message).toContain("the required Mcp-Method header is absent");
+    const noName = await rpc2026({ log, find }, "tools/call", call, { "mcp-name": undefined });
+    expect(noName.status).toBe(400);
+    expect(noName.body.error.code).toBe(-32020);
+    expect(noName.body.error.message).toContain("the required Mcp-Name header is absent");
+    const noMeta = await rpc({ log, find }, "tools/call", call, headers2026("tools/call", "find_papers"));
+    expect(noMeta.status).toBe(400);
+    expect(noMeta.body.error.code).toBe(-32602);
+    expect(noMeta.body.error.message).toContain("missing the required per-request envelope");
+    expect(logCall).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
+    expect(logged()).toContain("[mcp] protocol: Rejected inbound request (method-header-missing)");
+    expect(logged()).toContain("[mcp] protocol: Rejected inbound request (name-header-missing)");
+    expect(logged()).not.toMatch(/intercoder|reliability/);
   });
 
   it("finds five papers through the handler, with OpenAlex and embeddings stubbed", async () => {

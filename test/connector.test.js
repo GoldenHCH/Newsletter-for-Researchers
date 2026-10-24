@@ -983,6 +983,22 @@ describe("/mcp sign-in", () => {
     expect((await callTool(deps, "forget_work", {}, bearer)).body.result.isError).toBe(true);
   });
 
+  it("over MCP 2026-07-28 too, a work tool gets 401 without a token and the token's reader's notes with one", async () => {
+    const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+    const headers = { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "get_work_context" };
+    const items = [{ id: 3, kind: "stuck", summary: "Kappa drops", detail: null, angle: null, keywords: [], project: null, status: "open", observedAt: "2026-10-22T12:00:00.000Z" }];
+    const notes = fakeNotes({ openItems: vi.fn().mockResolvedValue(items) });
+    const signedOut = await callTool({ notes: () => notes }, "get_work_context", {}, headers, meta);
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="work"`);
+    expect(notes.openItems).not.toHaveBeenCalled();
+    const signedIn = await callTool({ oauth: () => liveToken(), notes: () => notes }, "get_work_context", {}, { ...headers, ...bearer }, meta);
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body.result.resultType).toBe("complete");
+    expect(signedIn.body.result.content[0].text).toContain("#3 stuck: Kappa drops");
+    expect(notes.openItems).toHaveBeenCalledWith(USER);
+  });
+
   it("a broken notes store is a tool error in plain words", async () => {
     const notes = fakeNotes({ openItems: vi.fn().mockRejectedValue(new Error('relation "work_items" does not exist')) });
     const res = await callTool({ oauth: () => liveToken(), notes: () => notes }, "get_work_context", {}, bearer);
