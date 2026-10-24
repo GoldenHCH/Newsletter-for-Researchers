@@ -1,4 +1,5 @@
-import { CONNECTOR_NOTE, CONTACT, DATA, authorEntries, authorStatus, escapeHtml, layout } from "./site.js";
+import { CONTACT, DATA, authorEntries, authorStatus, escapeHtml, layout } from "./site.js";
+import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 import { surnameOf } from "../scripts/fix-candidate-leak.js";
 
 // The index at / (public/index.html, written by scripts/build-site.js):
@@ -50,13 +51,25 @@ function renderEntry(e) {
   return `<li><h2><a href="/a/${escapeHtml(e.slug)}">${escapeHtml(e.name)}</a></h2><p class="meta">${meta}</p></li>`;
 }
 
+// The connector for people without a paper (the old landing page's section,
+// PR #16). It sits after the list so the field stays next to its results;
+// the intro links down to it. The Copy button stays hidden until /copy.js.
+function assistantSection(serverUrl) {
+  return `<section class="subscribe" id="assistant" aria-labelledby="assistant-heading">
+<h2 id="assistant-heading">Didn’t publish? Use Afterword in Claude or ChatGPT</h2>
+<p>Tell your AI assistant what you’re working on or stuck on, and Afterword finds recent research papers that bear on it.</p>
+<div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
+<p><a href="/connect">How to add it to Claude or ChatGPT</a></p>
+</section>`;
+}
+
 // openSignup: the "Not at SIGDOC?" way in (OPEN_SIGNUP at build time).
-export function renderIndexPage({ entries = indexEntries(), openSignup = false } = {}) {
+export function renderIndexPage({ entries = indexEntries(), openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN) } = {}) {
   const count = `${entries.length} author${entries.length === 1 ? "" : "s"}, by surname`;
   const start = openSignup ? ` Not at SIGDOC? <a href="/start">Find your own paper</a>.` : "";
   const body = `<p class="greeting">For ${escapeHtml(INDEX_LABEL)} authors</p>
 <h1 class="title">${escapeHtml(HEADLINE)}</h1>
-<p class="meta">${escapeHtml(DESCRIPTION)} Find yours below, or scan the card you were handed.</p>
+<p class="meta">${escapeHtml(DESCRIPTION)} Find yours below, or scan the card you were handed. No paper? <a href="#assistant">Use Afterword in Claude or ChatGPT</a>.</p>
 <section class="subscribe" aria-label="Find your page">
 <div class="field">
 <label for="find-q">Your name or your paper’s title</label>
@@ -68,14 +81,15 @@ export function renderIndexPage({ entries = indexEntries(), openSignup = false }
 <ul class="papers index" id="authors" data-find-list>
 ${entries.map(renderEntry).join("\n")}
 </ul>
-<p class="pending" hidden data-find-empty>No author here matches “<span data-find-query></span>”. If you presented at ${escapeHtml(INDEX_LABEL)} and your name is missing, write to <a href="mailto:${CONTACT}">${CONTACT}</a>.${start}</p>`;
-  const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a>.${start}</p><p>${CONNECTOR_NOTE}</p></div></footer>`;
+<p class="pending" hidden data-find-empty>No author here matches “<span data-find-query></span>”. If you presented at ${escapeHtml(INDEX_LABEL)} and your name is missing, write to <a href="mailto:${CONTACT}">${CONTACT}</a>.${start}</p>
+${assistantSection(serverUrl)}`;
+  const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a>.${start}</p></div></footer>`;
   return layout({
     title: "Afterword",
     body,
     footer,
     script: FIND_SCRIPT,
-    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">`,
+    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<script src="/copy.js" defer></script>`,
     indexable: true,
   });
 }

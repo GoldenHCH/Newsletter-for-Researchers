@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { CONTACT, escapeHtml, layout } from "./site.js";
-import { connectGuides } from "./accountPages.js";
+import { claudeInstallUrl, connectGuides } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
@@ -18,6 +18,42 @@ export function connectQrSvg(url = connectUrl()) {
 
 const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p></div></footer>`;
 
+// The command Claude Code runs to add the connector, and the prompt that asks
+// Claude Code to run it.
+export const claudeCodeCommand = (serverUrl) => `claude mcp add --transport http afterword ${serverUrl}`;
+export const claudeCodePrompt = (serverUrl) =>
+  `Add the Afterword connector to Claude Code by running: ${claudeCodeCommand(serverUrl)}. Then tell me to run /mcp, choose afterword and choose Authenticate, so you can save notes about my work to my Afterword account.`;
+export const FIRST_MESSAGES = ["Find recent papers on what I’m working on: …", "Save what I’m stuck on to Afterword."];
+
+// One block of text to copy. The Copy button stays hidden until /copy.js shows
+// it, so without JS the text is still there to select.
+function copyable(id, text, label, { code = false } = {}) {
+  const inner = escapeHtml(text);
+  const box = code ? `<code class="cmd" id="${id}">${inner}</code>` : `<p class="prompt" id="${id}">${inner}</p>`;
+  return `<div class="copyable">${box}<button type="button" class="linkbutton copy" data-copy="${id}" aria-label="${escapeHtml(label)}" hidden>Copy</button></div>`;
+}
+
+function promptsSection(serverUrl) {
+  return `<section class="prose prompts" aria-labelledby="prompts-heading">
+<h2 id="prompts-heading">Copy and paste</h2>
+<h3>Claude Code</h3>
+<p>Paste this into Claude Code. It adds Afterword, then tells you how to sign in so it can save notes:</p>
+${copyable("prompt-code", claudeCodePrompt(serverUrl), "Copy the prompt for Claude Code")}
+<p>Or run the command yourself, then run <code>/mcp</code> and choose Authenticate for afterword:</p>
+${copyable("command-code", claudeCodeCommand(serverUrl), "Copy the command", { code: true })}
+<h3>Claude (claude.ai and Desktop)</h3>
+<p><a class="button" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add Afterword to Claude</a></p>
+<p>The link opens Customize → Connectors → Add custom connector with the address filled in. Check it and choose Add. Or paste the address there yourself:</p>
+${copyable("address-claude", serverUrl, "Copy the address", { code: true })}
+<p>Then send a first message, adding a sentence about your project after the colon:</p>
+${FIRST_MESSAGES.map((m, n) => copyable(`message-${n + 1}`, m, `Copy: ${m}`)).join("\n")}
+<p>The first time Claude saves a note, it shows a Connect card in the chat. Sign in there with your email.</p>
+<h3>ChatGPT</h3>
+<p>A workspace admin on Business, Enterprise or Edu adds the address under Plugins → Add custom MCP server. Then send the same first messages. On Pro it can find papers and read your notes but not save new ones.</p>
+<p>Using the Code tab in the Claude desktop app? If a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the Claude Code CLI.</p>
+</section>`;
+}
+
 export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), qrSvg, pageUrl = connectUrl() }) {
   const body = `<p class="greeting">For SIGDOC 2026, with or without a paper</p>
 <h1 class="title">Find papers from inside Claude or ChatGPT</h1>
@@ -25,15 +61,15 @@ export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), 
 <section class="subscribe connect" aria-labelledby="add-heading">
 <h2 id="add-heading">Add Afterword to your assistant</h2>
 <p>Paste this address where your assistant adds connectors:</p>
-<p class="server"><code>${escapeHtml(serverUrl)}</code></p>
+<div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
 ${connectGuides(serverUrl)}
 </section>
+${promptsSection(serverUrl)}
 <section class="prose">
-<h2>Then ask it</h2>
+<h2>More to ask</h2>
 <ul>
 <li>“Find recent papers on getting reliable agreement between coders in a thematic analysis.”</li>
 <li>“I’m stuck on how to recruit participants for a usability study of a technical manual. What has been published on that?”</li>
-<li>“Save what I’m stuck on to Afterword.”</li>
 </ul>
 <p>Searching needs no account. The first time your assistant saves a note about your work, it asks you to sign in with your email: we send a 6-digit code, no password. You can see, delete or pause your notes on <a href="/account">your account page</a>, and the <a href="/privacy">privacy page</a> says exactly what is kept.</p>
 </section>
@@ -42,5 +78,5 @@ ${connectGuides(serverUrl)}
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
 <p class="meta">${escapeHtml(pageUrl.replace(/^https:\/\//, ""))}</p>
 </section>`;
-  return layout({ title: "Use Afterword in Claude or ChatGPT", body, footer });
+  return layout({ title: "Use Afterword in Claude or ChatGPT", body, footer, script: "/copy.js" });
 }

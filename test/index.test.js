@@ -76,9 +76,19 @@ describe("the index at / (DESIGN.md: Operate, find your paper or name)", () => {
     expect(html).toContain(`${EXPECTED.authors + DATA.publicAuthors.length} authors, by surname`);
     expect(html).toContain('<p class="pending" hidden data-find-empty>');
     expect(html).toContain('<a href="/privacy">Privacy</a>');
-    expect(html).toContain('<a href="/connect">add it as a connector</a>');
+    expect(html).toContain('<a href="/connect">How to add it to Claude or ChatGPT</a>');
     expect(html).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
     expect(existsSync(new URL(`../public${FIND_SCRIPT}`, import.meta.url))).toBe(true);
+  });
+
+  it("keeps the connector section from the old landing page, after the list, with its copy script", () => {
+    const html = renderIndexPage();
+    expect(html).toContain("Didn’t publish? Use Afterword in Claude or ChatGPT");
+    expect(html).toContain('<code id="address">https://afterword.fyi/mcp</code>');
+    expect(html).toContain('<a href="/connect">How to add it to Claude or ChatGPT</a>');
+    expect(html).toContain('<a href="#assistant">');
+    expect(html).toContain('<script src="/copy.js" defer></script>');
+    expect(html.indexOf('id="assistant"')).toBeGreaterThan(html.indexOf("data-find-list"));
   });
 
   it("offers /start only when open sign-up is on", () => {

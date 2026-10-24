@@ -181,6 +181,12 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .prose p,.prose ul{margin-top:8px}
 .prose ul{padding-left:20px}
 .prose li+li{margin-top:4px}
+.prose h3{margin:24px 0 0;font:600 19px/25px var(--serif)}
+.copyable{margin-top:8px}
+.copyable .cmd,.subscribe .copyable .server{margin-top:0}
+.prompt{padding:8px 12px;background:var(--surface);border:1px solid var(--ruling);border-radius:3px;color:var(--text);font-size:15px;line-height:22px;overflow-wrap:anywhere}
+.prompts .cmd{background:var(--surface)}
+.copy{font-size:15px;line-height:22px}
 footer{margin-top:48px;padding-bottom:48px;font-size:15px;line-height:22px;color:var(--muted)}
 footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 footer p+p{margin-top:8px}
