@@ -9,19 +9,21 @@ import { EXPECTED } from "../src/authors.js";
 
 const kristen = DATA.slugs.find((e) => e.slug === "kristen-moore");
 const withRemovals = { ...DATA, removed: { authors: ["lisa-meloncon"], papers: [kristen.dois[0]] } };
+// The full cohort, whatever removed.json holds today.
+const noneRemoved = { ...DATA, removed: { authors: [], papers: [] } };
 
 const names = (html) => [...html.matchAll(/<li><h2><a href="\/a\/([^"]+)">([^<]+)<\/a><\/h2>/g)].map((m) => ({ slug: m[1], name: m[2] }));
 
 describe("the index at / (DESIGN.md: Operate, find your paper or name)", () => {
   it("lists every author with a live page once, linking to /a/<slug>, with their short titles", () => {
-    const entries = indexEntries();
+    const entries = indexEntries(noneRemoved);
     expect(entries).toHaveLength(EXPECTED.authors + DATA.publicAuthors.length);
     expect(new Set(entries.map((e) => e.slug)).size).toBe(entries.length);
     const html = renderIndexPage({ entries });
     const listed = names(html);
     expect(listed).toHaveLength(entries.length);
     for (const entry of DATA.slugs) {
-      const { papers } = authorStatus(entry.slug);
+      const { papers } = authorStatus(entry.slug, noneRemoved);
       const item = entries.find((e) => e.slug === entry.slug);
       expect(item.titles).toEqual(papers.map((p) => entry.shortTitles[entry.dois.indexOf(p.doi)]));
       expect(html).toContain(`<a href="/a/${entry.slug}">`);
@@ -65,7 +67,7 @@ describe("the index at / (DESIGN.md: Operate, find your paper or name)", () => {
   });
 
   it("is the one indexable page: headline, description, the find field and its script, no hero copy", () => {
-    const html = renderIndexPage();
+    const html = renderIndexPage({ entries: indexEntries(noneRemoved) });
     expect(html).not.toContain('name="robots"');
     expect(html).toContain(`<meta name="description" content="${DESCRIPTION}">`);
     expect(html).toContain("<title>Afterword</title>");

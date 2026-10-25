@@ -39,7 +39,9 @@ function request(slug, data) {
   return res;
 }
 
-const page = (slug) => buildAuthorPages().pages.find((p) => p.slug === slug).html;
+// The full cohort, whatever removed.json holds today.
+const noneRemoved = { ...DATA, removed: { authors: [], papers: [] } };
+const page = (slug) => buildAuthorPages(noneRemoved).pages.find((p) => p.slug === slug).html;
 // The page as it reads before an author's ideas exist (every author has them now).
 const pageWithoutIdeas = (slug) => buildAuthorPages({ ...DATA, ideas: {} }).pages.find((p) => p.slug === slug).html;
 
@@ -54,7 +56,7 @@ const withRemovals = {
 
 describe("frozen slugs → /a/ pages (eng re-review SC1)", () => {
   it.each([
-    ["nothing removed", DATA, 0],
+    ["nothing removed", noneRemoved, 0],
     ["one author and one paper removed", withRemovals, 4],
   ])("every slug in slugs.json is a built page or a taken-down entry that returns 410 (%s)", async (_, data, goneCount) => {
     const out = mkdtempSync(path.join(tmpdir(), "afterword-a-"));
@@ -74,7 +76,7 @@ describe("frozen slugs → /a/ pages (eng re-review SC1)", () => {
   });
 
   it("builds all 98 pages, plus the public authors', when nothing is removed", () => {
-    const { pages, gone } = buildAuthorPages();
+    const { pages, gone } = buildAuthorPages(noneRemoved);
     expect(pages).toHaveLength(EXPECTED.authors + DATA.publicAuthors.length);
     expect(gone).toEqual([]);
   });
