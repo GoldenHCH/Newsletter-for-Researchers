@@ -3,7 +3,7 @@ import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DATA } from "../src/site.js";
-import { DECK_SCRIPT, DESCRIPTION, HEADLINE, renderIndexPage } from "../src/indexPage.js";
+import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
 describe("the landing page at /", () => {
@@ -52,6 +52,15 @@ describe("the landing page at /", () => {
     expect(html).not.toContain("Checked by");
   });
 
+  it("cites a real paper on every example card, linked to arXiv", () => {
+    const html = renderIndexPage();
+    for (const e of EXAMPLES) {
+      expect(e.url).toMatch(/^https:\/\/arxiv\.org\/abs\/\d{4}\.\d{4,5}$/);
+      expect(html).toContain(`<a href="${e.url}">${e.cite}</a> got past it:`);
+      expect(html).toContain(`<h3>${e.title}</h3>`);
+    }
+  });
+
   it("keeps the connector section, with the address to copy and its script", () => {
     const html = renderIndexPage();
     expect(html).toContain('id="assistant"');
@@ -66,7 +75,7 @@ describe("the landing page at /", () => {
     const html = renderIndexPage();
     expect(html).toContain('<a href="/privacy">Privacy</a>');
     expect(html).toContain('<a href="/account">');
-    expect(html).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
+    expect(ownCopy(html)).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
   });
 
   it("the build writes public/index.html, which is never committed", async () => {

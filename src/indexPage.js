@@ -19,7 +19,7 @@ export const DESCRIPTION =
 // inside the connector's three-year window). Each card's text says only what
 // the paper's abstract says. Connector results aren't read by hand, so these
 // cards carry no "Checked by" pill.
-const EXAMPLES = [
+export const EXAMPLES = [
   {
     stuck: "My spiking network won’t train deeper. Gradients vanish before the early layers.",
     cite: "Guo et al., NeurIPS 2024",
@@ -48,6 +48,9 @@ const EXAMPLES = [
     tryThis: "Log tokens per expert, then add a load-updated bias before top-K routing.",
   },
 ];
+// The landing copy without the cited paper titles, which are the authors'
+// words: the copy rules (no "free", etc.) apply to our words only.
+export const ownCopy = (html) => EXAMPLES.reduce((text, e) => text.split(e.title).join(""), html);
 export const DECK_SCRIPT = "/deck.js";
 
 const CSS = `

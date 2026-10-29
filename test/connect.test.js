@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { CONNECT_PATH, FIRST_MESSAGES, claudeCodeCommand, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
 import { claudeInstallUrl, renderAccountPage } from "../src/accountPages.js";
-import { renderIndexPage } from "../src/indexPage.js";
+import { ownCopy, renderIndexPage } from "../src/indexPage.js";
 
 const SERVER = "https://afterword.fyi/mcp";
 const INSTALL = "https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Afterword&amp;connectorUrl=https%3A%2F%2Fafterword.fyi%2Fmcp";
@@ -76,6 +76,6 @@ describe("landing page", () => {
     expect(html).toContain('data-copy="address"');
     expect(html).toContain('<script src="/copy.js" defer></script>');
     expect(html).toContain('<a href="/connect">');
-    expect(html).not.toMatch(/\bfree\b/i);
+    expect(ownCopy(html)).not.toMatch(/\bfree\b/i);
   });
 });
