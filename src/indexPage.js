@@ -14,27 +14,38 @@ export const HEADLINE = "Someone already figured out what you’re stuck on.";
 export const DESCRIPTION =
   "Tell Afterword what’s blocking your research, in your own words. It finds the recent papers that already worked it out, and says which to read first and why.";
 
-// The example cards in the hero, one bottleneck each, and what a recent paper
-// did about it: illustrative, from no one's research. Connector results aren't
-// read by hand, so these cards carry no "Checked by" pill.
+// The example cards in the hero: an illustrative bottleneck each, and a real
+// paper that got past it (checked against arXiv on 2026-10-29; every one is
+// inside the connector's three-year window). Each card's text says only what
+// the paper's abstract says. Connector results aren't read by hand, so these
+// cards carry no "Checked by" pill.
 const EXAMPLES = [
   {
-    stuck: "My spiking network won’t train past a few layers. Gradients die at the spikes.",
-    found: "Use a surrogate gradient for the spike, and normalize membrane potentials across time steps.",
-    why: "Same setup as yours: LIF neurons, backprop through time, accuracy collapsing as depth grows.",
-    tryThis: "Widen the surrogate and log each layer’s firing rate to find the silent ones.",
+    stuck: "My spiking network won’t train deeper. Gradients vanish before the early layers.",
+    cite: "Guo et al., NeurIPS 2024",
+    url: "https://arxiv.org/abs/2401.04486",
+    title: "Take A Shortcut Back: Mitigating the Gradient Vanishing for Training Spiking Neural Networks",
+    did: "Send the gradient straight from the loss to the shallow layers, with no cost at inference.",
+    why: "Surrogate gradients alone still leave shallow layers with vanishing gradients.",
+    tryThis: "Log per-layer gradient norms, then add loss shortcuts to your shallowest blocks.",
   },
   {
-    stuck: "My VLA policy works in sim but jitters and stalls on the real arm.",
-    found: "Predict short chunks of actions instead of one step at a time, and blend overlapping chunks.",
-    why: "Their single-step policy jittered for the same reason: inference slower than the control loop.",
-    tryThis: "Predict 8-step chunks and rerun your ten hardest real-robot tasks.",
+    stuck: "My VLA policy works in sim but pauses and jerks on the real arm.",
+    cite: "Black et al., NeurIPS 2025",
+    url: "https://arxiv.org/abs/2506.07339",
+    title: "Real-Time Execution of Action Chunking Flow Policies",
+    did: "Generate the next action chunk while the current one runs, freezing actions already committed.",
+    why: "Same diagnosis: slow inference causes pauses and jerky moves at chunk boundaries.",
+    tryThis: "If your VLA is diffusion- or flow-based, add real-time chunking at inference.",
   },
   {
     stuck: "In my MoE model, a few experts get almost every token and the rest sit idle.",
-    found: "Add a load-balancing loss to the router, and cap each expert’s capacity so overflow tokens reroute.",
-    why: "Same symptom as yours: the router collapses early, before the experts specialize.",
-    tryThis: "Plot tokens per expert every 500 steps, then add the auxiliary loss at 0.01.",
+    cite: "Wang et al., arXiv 2024",
+    url: "https://arxiv.org/abs/2408.15664",
+    title: "Auxiliary-Loss-Free Load Balancing Strategy for Mixture-of-Experts",
+    did: "Drop the balancing loss. Bias each expert’s routing score instead, updated from its recent load.",
+    why: "A large balancing loss adds interfering gradients that hurt quality. The bias doesn’t.",
+    tryThis: "Log tokens per expert, then add a load-updated bias before top-K routing.",
   },
 ];
 export const DECK_SCRIPT = "/deck.js";
@@ -121,8 +132,9 @@ function exampleCard(e, n) {
   return `<article class="card" id="idea-${n + 1}" aria-roledescription="slide" aria-label="Example ${n + 1} of ${EXAMPLES.length}">
 <p class="eyebrow"><span>You’re stuck on</span><span>${n + 1} of ${EXAMPLES.length}</span></p>
 <h2>“${escapeHtml(e.stuck)}”</h2>
-<p class="found">A recent paper got past it:</p>
-<h3>${escapeHtml(e.found)}</h3>
+<p class="found"><a href="${escapeHtml(e.url)}">${escapeHtml(e.cite)}</a> got past it:</p>
+<h3>${escapeHtml(e.title)}</h3>
+<p class="why"><strong>What they did:</strong> ${escapeHtml(e.did)}</p>
 <p class="why"><strong>Why it fits:</strong> ${escapeHtml(e.why)}</p>
 <p class="source"><span class="arrow">→</span> <strong>Try:</strong> ${escapeHtml(e.tryThis)}</p>
 </article>`;
@@ -198,9 +210,9 @@ ${exampleDeck()}
 <div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
-<p class="msg you">My Mamba model is fine on short inputs but forgets facts placed early in long sequences. Has anyone figured this out?</p>
+<p class="msg you">My Mamba model falls behind a Transformer on tasks that need copying from the context. Has anyone figured this out?</p>
 <p class="tool">Afterword · finding papers</p>
-<p class="msg them">Five recent papers tested recall in state-space models on long inputs. Start with the second: it adds a few attention layers to the SSM stack, a hybrid that fits a model like yours.</p>
+<p class="msg them">Waleffe et al. (2024) hit the same wall at 8B scale: pure Mamba lagged Transformers on copying and in-context learning. Their hybrid, with attention in 7% of layers, beat the Transformer on all 12 standard tasks they tested. Start there: <a href="https://arxiv.org/abs/2406.07887">An Empirical Study of Mamba-based Language Models</a>.</p>
 </div>
 </div>
 </section>
