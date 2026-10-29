@@ -67,11 +67,11 @@ describe("/connect", () => {
 });
 
 describe("landing page", () => {
-  // The index at / is built (src/indexPage.js), so test what it renders.
+  // The landing page at / is built (src/indexPage.js), so test what it renders.
   const html = renderIndexPage();
 
-  it("points people without a paper to /connect, below the SIGDOC line, with the address to copy", () => {
-    expect(html.indexOf("SIGDOC 2026 authors")).toBeLessThan(html.indexOf("Didn’t publish? Use Afterword in Claude or ChatGPT"));
+  it("points people to /connect, with the address to copy", () => {
+    expect(html).toContain("Ask from inside Claude or ChatGPT.");
     expect(html).toContain('<code id="address">https://afterword.fyi/mcp</code>');
     expect(html).toContain('data-copy="address"');
     expect(html).toContain('<script src="/copy.js" defer></script>');

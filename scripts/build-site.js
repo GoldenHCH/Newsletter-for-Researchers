@@ -7,10 +7,10 @@ import { openSignupEnabled } from "../src/openSignup.js";
 import { buildRequestPages } from "../src/requestPages.js";
 import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
 import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
-import { indexEntries, renderIndexPage } from "../src/indexPage.js";
+import { renderIndexPage } from "../src/indexPage.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/index.html (the
-// author index at /), public/a/<slug>.html, public/privacy.html and public/robots.txt, and public/r/<id>.html for each
+// landing page at /), public/a/<slug>.html, public/privacy.html and public/robots.txt, and public/r/<id>.html for each
 // page made on request (requests.json, docs/designs/open-signup.md).
 // It also writes the connector's OAuth discovery documents under
 // public/.well-known/. public/a/, public/r/ and public/.well-known/ are
@@ -70,11 +70,9 @@ export async function writeConnectPage(outDir = path.join(ROOT, "public")) {
   await writeFile(path.join(outDir, "connect-qr.svg"), qrSvg, "utf8");
 }
 
-// public/index.html: every author with a live page, by surname (src/indexPage.js).
-export async function writeIndexPage(outDir = path.join(ROOT, "public"), { data, openSignup = openSignupEnabled() } = {}) {
-  const entries = indexEntries(data);
-  await writeFile(path.join(outDir, "index.html"), renderIndexPage({ entries, openSignup }), "utf8");
-  return entries;
+// public/index.html: the landing page (src/indexPage.js).
+export async function writeIndexPage(outDir = path.join(ROOT, "public"), { openSignup = openSignupEnabled() } = {}) {
+  await writeFile(path.join(outDir, "index.html"), renderIndexPage({ openSignup }), "utf8");
 }
 
 export async function writeAuthorPages(outDir = path.join(ROOT, "public", "a"), data) {
@@ -112,7 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then(() => writeDiscovery())
     .then((origin) => console.log(`[site] OAuth discovery for ${origin} → public/.well-known/`))
     .then(() => writeIndexPage())
-    .then((entries) => console.log(`[site] index of ${entries.length} authors → public/index.html`))
+    .then(() => console.log("[site] landing page → public/index.html"))
     .then(() => writeAuthorPages())
     .then(async ({ pages, gone }) => {
       console.log(`[site] ${pages.length} author pages → public/a/, ${gone.length} taken down`);
