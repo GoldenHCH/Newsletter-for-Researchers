@@ -13,14 +13,30 @@ export const HEADLINE = "What to read after your paper.";
 export const DESCRIPTION =
   "Afterword reads the papers you’ve published and points to what you’ve missed: three ideas for your next study, each built on your own words, with a recent paper to start from.";
 
-// The example card in the hero: illustrative, built from no one's paper.
-const EXAMPLE = {
-  topic: "Onboarding in open-source documentation",
-  idea: "Test whether first-week contributors finish setup faster with task-ordered docs.",
-  quote: "Newcomers read the README last, not first.",
-  why: "A 2026 study of 40 projects found setup guides are the page newcomers abandon most.",
-  source: "With a 2026 paper on contributor guides",
-};
+// The example cards in the hero, one per idea, swiped through like the three
+// ideas on an author page: illustrative, built from no one's paper.
+const EXAMPLE_TOPIC = "Onboarding in open-source documentation";
+const EXAMPLES = [
+  {
+    idea: "Test whether first-week contributors finish setup faster with task-ordered docs.",
+    quote: "Newcomers read the README last, not first.",
+    why: "A 2026 study of 40 projects found setup guides are the page newcomers abandon most.",
+    source: "With a 2026 paper on contributor guides",
+  },
+  {
+    idea: "Interview maintainers about the setup steps they no longer write down.",
+    quote: "The steps experts skip are the ones newcomers need.",
+    why: "Recent work on tacit knowledge finds the biggest gaps in contributor guides are steps maintainers stopped noticing.",
+    source: "With a 2026 paper on tacit knowledge in docs",
+  },
+  {
+    idea: "Compare newcomers’ chat questions with what the docs already answer.",
+    quote: "Most questions in our chat were answered somewhere already.",
+    why: "Recent studies of developer chat read repeated questions as docs that are hard to find, not missing.",
+    source: "With a 2026 paper on developer chat logs",
+  },
+];
+export const DECK_SCRIPT = "/deck.js";
 
 const CSS = `
 .landing{overflow-x:clip}
@@ -37,11 +53,15 @@ header.wrap{display:flex;align-items:center;justify-content:space-between;gap:16
 .ctas .button{width:auto}
 .button.ghost,.button.ghost:visited{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
 .button.ghost:hover{background:var(--surface)}
-.stack{position:relative;justify-self:center;width:100%;max-width:440px;padding:12px 8px 0}
-.stack::before,.stack::after{content:"";position:absolute;inset:12px 8px 64px;border:1px solid color-mix(in srgb,var(--border) 40%,transparent);border-radius:3px;background:var(--surface)}
-.stack::before{transform:rotate(-4deg) translate(-6px,10px)}
-.stack::after{transform:rotate(2.5deg) translate(8px,4px);background:var(--bg)}
-.card{position:relative;z-index:1;padding:16px 20px 26px;border:1px solid color-mix(in srgb,var(--border) 55%,transparent);border-top:3px solid var(--rule);border-radius:3px;background:linear-gradient(var(--bg),var(--bg)) 0 0/100% 16px no-repeat,linear-gradient(to bottom,transparent 25px,var(--ruling) 25px) 0 16px/100% 26px repeat-y,var(--bg);line-height:26px}
+.stack{justify-self:center;width:100%;max-width:440px;margin:0;padding:12px 8px 0}
+.pile{position:relative}
+.pile::before,.pile::after{content:"";position:absolute;inset:0;border:1px solid color-mix(in srgb,var(--border) 40%,transparent);border-radius:3px;background:var(--surface)}
+.pile::before{transform:rotate(-4deg) translate(-6px,10px)}
+.pile::after{transform:rotate(2.5deg) translate(8px,4px);background:var(--bg)}
+.deck{position:relative;z-index:1;display:grid;grid-auto-flow:column;grid-auto-columns:100%;gap:16px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:3px}
+.deck::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion:no-preference){.deck{scroll-behavior:smooth}}
+.card{min-width:0;scroll-snap-align:start;scroll-snap-stop:always;padding:16px 20px 26px;border:1px solid color-mix(in srgb,var(--border) 55%,transparent);border-top:3px solid var(--rule);border-radius:3px;background:linear-gradient(var(--bg),var(--bg)) 0 0/100% 16px no-repeat,linear-gradient(to bottom,transparent 25px,var(--ruling) 25px) 0 16px/100% 26px repeat-y,var(--bg);line-height:26px}
 .card p,.card h2,.card h3{margin:0;line-height:26px}
 .card .eyebrow{display:flex;justify-content:space-between;gap:8px}
 .card h2{font:600 21px/26px var(--serif)}
@@ -52,7 +72,15 @@ header.wrap{display:flex;align-items:center;justify-content:space-between;gap:16
 .card .source{color:var(--muted)}
 .card .arrow{color:var(--ink)}
 .card .checked{margin-top:26px}
-.caption{position:relative;margin-top:32px;font-size:14px;line-height:20px;color:var(--muted);text-align:center}
+.deck-nav{position:relative;display:flex;align-items:center;justify-content:center;gap:4px;margin-top:20px}
+.deck-nav[hidden]{display:none}
+.deck-nav .step{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:3px;background:none;color:var(--ink);font:600 19px/1 var(--sans);cursor:pointer}
+.deck-nav .step:hover{background:var(--surface)}
+.deck-nav .step:disabled{color:var(--border);background:none;cursor:default}
+.dot{display:inline-flex;align-items:center;justify-content:center;width:24px;height:44px;padding:0;border:0;background:none;cursor:pointer}
+.dot::before{content:"";width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--border);transition:background-color 150ms ease-out}
+.dot[aria-current="true"]::before{background:var(--ink);box-shadow:none}
+.caption{position:relative;margin-top:16px;font-size:14px;line-height:20px;color:var(--muted);text-align:center}
 .band{padding:64px 0;border-top:1px solid var(--ruling)}
 .band.tint{background:var(--surface)}
 .section-head{max-width:640px}
@@ -88,19 +116,30 @@ main+footer .col{max-width:none}
 @media (min-width:900px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;padding:72px 0 96px}.display{font-size:76px;line-height:74px}.split{grid-template-columns:1fr 1fr;gap:64px}.section-head h2{font-size:40px;line-height:46px}.band{padding:96px 0}.closer{padding:112px 0}}
 `.trim();
 
-function exampleCard() {
-  const e = EXAMPLE;
-  return `<figure class="stack" aria-labelledby="example-caption">
-<div class="card">
-<p class="eyebrow"><span>Study ideas for</span><span>1 of 3</span></p>
-<h2>${escapeHtml(e.topic)}</h2>
+function exampleCard(e, n) {
+  return `<article class="card" id="idea-${n + 1}" aria-roledescription="slide" aria-label="Idea ${n + 1} of ${EXAMPLES.length}">
+<p class="eyebrow"><span>Study ideas for</span><span>${n + 1} of ${EXAMPLES.length}</span></p>
+<h2>${escapeHtml(EXAMPLE_TOPIC)}</h2>
 <h3>${escapeHtml(e.idea)}</h3>
 <p class="quote"><strong>You wrote:</strong> “${escapeHtml(e.quote)}”</p>
 <p class="why"><strong>Why:</strong> ${escapeHtml(e.why)}</p>
 <p class="source"><span class="arrow">→</span> ${escapeHtml(e.source)}</p>
 <p class="checked"><span class="pill">Checked by ${escapeHtml(REVIEWER)}</span></p>
+</article>`;
+}
+
+// A row of cards that scroll-snap, so a phone swipes and a trackpad scrolls
+// through them with no JS. public/deck.js shows the arrows and dots.
+function exampleDeck() {
+  const dots = EXAMPLES.map((_, n) => `<button type="button" class="dot" data-deck-dot="${n}" aria-label="Idea ${n + 1}"${n ? "" : ' aria-current="true"'}></button>`).join("");
+  return `<figure class="stack" aria-labelledby="example-caption">
+<div class="pile">
+<div class="deck" id="ideas" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Three example study ideas" data-deck>
+${EXAMPLES.map(exampleCard).join("\n")}
 </div>
-<figcaption class="caption" id="example-caption">An example card. Yours starts from your own papers.</figcaption>
+</div>
+<div class="deck-nav" hidden data-deck-nav><button type="button" class="step" data-deck-step="-1" aria-controls="ideas" aria-label="Previous idea">←</button>${dots}<button type="button" class="step" data-deck-step="1" aria-controls="ideas" aria-label="Next idea">→</button></div>
+<figcaption class="caption" id="example-caption">Example ideas. Yours start from your own papers.</figcaption>
 </figure>`;
 }
 
@@ -123,7 +162,7 @@ export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PR
 <p class="lede">${escapeHtml(DESCRIPTION)}</p>
 <div class="ctas">${primary}${secondary}</div>
 </div>
-${exampleCard()}
+${exampleDeck()}
 </section>
 
 <section class="band tint" id="how" aria-labelledby="how-heading">
@@ -185,7 +224,7 @@ ${exampleCard()}
     footer,
     nav,
     bare: true,
-    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>`,
+    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

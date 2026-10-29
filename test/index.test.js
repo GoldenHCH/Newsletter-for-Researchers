@@ -3,7 +3,7 @@ import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DATA } from "../src/site.js";
-import { DESCRIPTION, HEADLINE, renderIndexPage } from "../src/indexPage.js";
+import { DECK_SCRIPT, DESCRIPTION, HEADLINE, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
 describe("the landing page at /", () => {
@@ -16,6 +16,17 @@ describe("the landing page at /", () => {
     expect(html).not.toContain("data-find");
     expect(html).not.toContain("/find.js");
     expect(existsSync(new URL("../public/find.js", import.meta.url))).toBe(false);
+  });
+
+  it("has three example ideas to swipe through, with controls its script shows", () => {
+    const html = renderIndexPage();
+    expect(html.match(/<article class="card"/g)).toHaveLength(3);
+    for (const n of [1, 2, 3]) expect(html).toContain(`<span>${n} of 3</span>`);
+    expect(html).toContain('class="deck" id="ideas"');
+    expect(html).toContain('<div class="deck-nav" hidden data-deck-nav>');
+    expect(html.match(/data-deck-dot=/g)).toHaveLength(3);
+    expect(html).toContain(`<script src="${DECK_SCRIPT}" defer></script>`);
+    expect(existsSync(new URL(`../public${DECK_SCRIPT}`, import.meta.url))).toBe(true);
   });
 
   it("names no SIGDOC author and links to no author page", () => {
