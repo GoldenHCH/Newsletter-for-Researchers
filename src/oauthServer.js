@@ -8,6 +8,7 @@ import {
   DCR_PER_HOUR,
   authorizationServerMetadata,
   cimdUrl,
+  clientLabel,
   connectorOrigin,
   defaultOAuthStore,
   fetchClientMetadata,
@@ -48,8 +49,17 @@ import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } fr
 // a request error (response_type, PKCE, resource, scope, Cancel) goes back to
 // the app with error, state and iss; a cross-site post and a server fault
 // stay as pages of ours.
-// Codes, tokens and verifiers are never logged.
+//
+// Each request logs one line for its outcome, so a failed connection can be
+// traced in Vercel's runtime logs:
+//   [oauth] authorize: consent shown | signin shown | code issued | denied | error=<code> client=<label>
+//   [oauth] token: grant=<grant_type> client=<label> ok | error=<code> [reason=<why>]
+//   [oauth] register: ok assistant=<anthropic|openai|none> | limited | error=<code>
+// The client is named by clientLabel (src/oauth.js): its kind, plus the host
+// for claude.ai and chatgpt.com. Codes, tokens, verifiers, state, IP
+// addresses and emails are never logged.
 
+const GRANT_TYPES = ["authorization_code", "refresh_token"];
 const AUTHORIZE_PARAMS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 // The consent page must not load in someone else's frame (clickjacking).
@@ -65,6 +75,8 @@ export const ERRORS = {
   crossSite: "That form came from another site, so Afterword didn’t act on it.",
   unavailable: "Afterword couldn’t open the connection just now. Try again in a few minutes.",
 };
+
+const snake = (key) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 // A single string, or null when missing; undefined when sent more than once.
 const one = (value) => (Array.isArray(value) ? undefined : value == null || value === "" ? null : String(value));
@@ -82,10 +94,10 @@ export function createOAuthHandler({
   random = Math.random,
 } = {}) {
   // The app behind a client_id: a fresh-enough CIMD document (fetched again
-  // after 24 hours) or a DCR registration. { error } names the reason.
+  // after 24 hours) or a DCR registration. { error } is the ERRORS key.
   async function resolveClient(db, clientId) {
     if (looksLikeUrl(clientId)) {
-      if (!cimdUrl(clientId)) return { error: ERRORS.offList };
+      if (!cimdUrl(clientId)) return { error: "offList" };
       const cached = await db.client(clientId);
       if (cached?.kind === "cimd" && cached.fetched_at && now() - new Date(cached.fetched_at).getTime() < CIMD_TTL_MS) return { client: cached };
       try {
@@ -96,26 +108,33 @@ export function createOAuthHandler({
         const stale = cached?.kind === "cimd";
         console.error(`[oauth] client metadata for ${new URL(clientId).hostname}: ${err.message}${stale ? " (using the cached copy)" : ""}`);
         // A day-old copy beats turning every reader away while the host hiccups.
-        return stale ? { client: cached } : { error: ERRORS.cimdFailed };
+        return stale ? { client: cached } : { error: "cimdFailed" };
       }
     }
     const client = await db.client(clientId);
-    return client?.kind === "dcr" ? { client } : { error: ERRORS.unknownClient };
+    return client?.kind === "dcr" ? { client } : { error: "unknownClient" };
   }
 
   async function authorize(req, res, origin) {
     const post = req.method === "POST";
-    if (!post && req.method !== "GET") return send(res, 405, { html: renderConnectErrorPage(ERRORS.unavailable), headers: { Allow: "GET, POST" } });
+    if (!post && req.method !== "GET") {
+      console.log("[oauth] authorize: error=method_not_allowed client=none");
+      return send(res, 405, { html: renderConnectErrorPage(ERRORS.unavailable), headers: { Allow: "GET, POST" } });
+    }
     const source = post ? readBody(req) : (req.query ?? {});
     const params = Object.fromEntries(AUTHORIZE_PARAMS.map((k) => [k, one(source[k])]));
-    const page = (status, reason) => send(res, status, { html: renderConnectErrorPage(reason), headers: PAGE_HEADERS });
-    if (Object.values(params).includes(undefined)) return page(400, ERRORS.duplicate);
-    if (!params.client_id) return page(400, ERRORS.noClient);
+    const log = (outcome) => console.log(`[oauth] authorize: ${outcome} client=${clientLabel(params.client_id)}`);
+    const page = (status, key) => {
+      log(`error=${snake(key)}`);
+      return send(res, status, { html: renderConnectErrorPage(ERRORS[key]), headers: PAGE_HEADERS });
+    };
+    if (Object.values(params).includes(undefined)) return page(400, "duplicate");
+    if (!params.client_id) return page(400, "noClient");
 
     const db = store();
     const { client, error } = await resolveClient(db, params.client_id);
     if (error) return page(400, error);
-    if (!params.redirect_uri || !redirectMatches(client.redirect_uris, params.redirect_uri)) return page(400, ERRORS.badRedirect);
+    if (!params.redirect_uri || !redirectMatches(client.redirect_uris, params.redirect_uri)) return page(400, "badRedirect");
 
     // From here the redirect URI is the app's own, so errors go back to it.
     const back = (query) => {
@@ -123,7 +142,10 @@ export function createOAuthHandler({
       for (const [k, v] of Object.entries({ ...query, state: params.state, iss: origin })) if (v != null) url.searchParams.set(k, v);
       return redirect(res, url.href);
     };
-    const fail = (error, error_description) => back({ error, error_description });
+    const fail = (error, error_description) => {
+      log(error === "access_denied" ? "denied" : `error=${error}`);
+      return back({ error, error_description });
+    };
     if (params.response_type !== "code") return fail("unsupported_response_type", "response_type must be code");
     if (params.code_challenge_method !== "S256" || !isChallenge(params.code_challenge)) return fail("invalid_request", "PKCE with code_challenge_method S256 is required");
     // No resource means ours: this server has only one (RFC 8707 makes it optional).
@@ -133,13 +155,17 @@ export function createOAuthHandler({
 
     // The cookie is SameSite=Lax, so another site can't post with it; the post
     // must also say it came from this site (src/accounts.js sameOriginPost).
-    if (post && !sameOriginPost(req)) return page(403, ERRORS.crossSite);
+    if (post && !sameOriginPost(req)) return page(403, "crossSite");
     const user = await accounts().sessionUser(readCookie(req, SESSION_COOKIE));
     if (!user) {
       const returnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery(params)}`);
+      log("signin shown");
       return send(res, 200, { html: renderConnectSignInPage({ client, returnTo }), headers: PAGE_HEADERS });
     }
-    if (!post) return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params }), headers: PAGE_HEADERS });
+    if (!post) {
+      log("consent shown");
+      return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params }), headers: PAGE_HEADERS });
+    }
 
     if (one(readBody(req).decision) !== "allow") return fail("access_denied", "The reader chose Cancel");
     const code = newSecret();
@@ -153,21 +179,34 @@ export function createOAuthHandler({
       scope,
       resource: resourceUrl(origin),
     });
+    log("code issued");
     return back({ code });
   }
 
   async function token(req, res, origin) {
-    const fail = (status, error, error_description) => send(res, status, { json: { error, error_description }, headers: { ...CORS, Pragma: "no-cache" } });
-    if (req.method !== "POST") return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
+    // Until the body is read, the grant and the client are unknown.
+    let grantType = "none";
+    let clientId = null;
+    const log = (outcome) => console.log(`[oauth] token: grant=${grantType} client=${clientLabel(clientId)} ${outcome}`);
+    const fail = (status, error, error_description, reason) => {
+      log(`error=${error}${reason ? ` reason=${reason}` : ""}`);
+      return send(res, status, { json: { error, error_description }, headers: { ...CORS, Pragma: "no-cache" } });
+    };
+    if (req.method !== "POST") {
+      log("error=method_not_allowed");
+      return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
+    }
     let body;
     try {
       body = readBody(req);
     } catch {
-      return fail(400, "invalid_request", "The request body can't be read");
+      return fail(400, "invalid_request", "The request body can't be read", "unreadable_body");
     }
     const p = Object.fromEntries(["grant_type", "code", "redirect_uri", "client_id", "code_verifier", "refresh_token", "scope", "resource"].map((k) => [k, one(body[k])]));
-    if (Object.values(p).includes(undefined)) return fail(400, "invalid_request", "A parameter was sent more than once");
-    if (!p.client_id) return fail(400, "invalid_request", "client_id is required");
+    grantType = GRANT_TYPES.includes(p.grant_type) ? p.grant_type : p.grant_type == null ? "none" : "other";
+    clientId = p.client_id;
+    if (Object.values(p).includes(undefined)) return fail(400, "invalid_request", "A parameter was sent more than once", "duplicate_param");
+    if (!p.client_id) return fail(400, "invalid_request", "client_id is required", "no_client_id");
     if (p.resource && !sameResource(p.resource, origin)) return fail(400, "invalid_target", `resource must be ${resourceUrl(origin)}`);
     if (p.scope && !grantScope(p.scope)) return fail(400, "invalid_scope", "scope may only be work and offline_access");
 
@@ -175,26 +214,32 @@ export function createOAuthHandler({
     if (random() < 1 / PURGE_EVERY) await db.purgeExpired();
     let grant;
     if (p.grant_type === "authorization_code") {
-      if (!p.code || !p.code_verifier) return fail(400, "invalid_request", "code and code_verifier are required");
+      if (!p.code || !p.code_verifier) return fail(400, "invalid_request", "code and code_verifier are required", "no_code_or_verifier");
       // The code is spent before it is checked, so a wrong verifier also uses it up.
-      const { code } = await db.spendCode(hash(p.code));
-      const ok =
-        code?.live &&
-        code.client_id === p.client_id &&
+      const { code, reused } = await db.spendCode(hash(p.code));
+      const reason = (() => {
+        if (reused) return "reused";
+        if (!code) return "unknown";
+        if (!code.live) return "expired";
+        if (code.client_id !== p.client_id) return "other_client";
         // OAuth 2.1 drops redirect_uri from the token request; when sent it must match.
-        (p.redirect_uri == null || code.redirect_uri === p.redirect_uri) &&
-        code.resource === resourceUrl(origin) &&
-        pkceMatches(p.code_verifier, code.code_challenge);
-      if (!ok) return fail(400, "invalid_grant", "The code is unknown, expired, already used, or doesn't match this request");
+        if (p.redirect_uri != null && code.redirect_uri !== p.redirect_uri) return "redirect_uri";
+        if (code.resource !== resourceUrl(origin)) return "resource";
+        if (!pkceMatches(p.code_verifier, code.code_challenge)) return "pkce";
+        return null;
+      })();
+      if (reason) return fail(400, "invalid_grant", "The code is unknown, expired, already used, or doesn't match this request", reason);
       grant = { familyId: code.family_id, clientId: code.client_id, userId: code.user_id, scope: code.scope, resource: code.resource };
     } else if (p.grant_type === "refresh_token") {
-      if (!p.refresh_token) return fail(400, "invalid_request", "refresh_token is required");
-      const { token: old } = await db.rotateRefresh(hash(p.refresh_token));
-      if (!old || old.resource !== resourceUrl(origin)) return fail(400, "invalid_grant", "The refresh token is unknown, expired, revoked or already used");
+      if (!p.refresh_token) return fail(400, "invalid_request", "refresh_token is required", "no_refresh_token");
+      const { token: old, reused } = await db.rotateRefresh(hash(p.refresh_token));
+      if (!old || old.resource !== resourceUrl(origin)) {
+        return fail(400, "invalid_grant", "The refresh token is unknown, expired, revoked or already used", reused ? "reused" : old ? "resource" : "unknown_or_expired");
+      }
       // Another app holding this app's refresh token: treat it as stolen.
       if (old.client_id !== p.client_id) {
         await db.revokeFamily(old.family_id);
-        return fail(400, "invalid_grant", "The refresh token belongs to another app");
+        return fail(400, "invalid_grant", "The refresh token belongs to another app", "other_client");
       }
       grant = { familyId: old.family_id, clientId: old.client_id, userId: old.user_id, scope: old.scope, resource: old.resource };
     } else {
@@ -205,7 +250,8 @@ export function createOAuthHandler({
     // Refused when the family was revoked after the code or refresh token was
     // spent: a Disconnect, or the same code or token used again meanwhile.
     const { issued } = await db.issueTokens({ ...grant, accessHash: hash(access), refreshHash: hash(refresh) });
-    if (!issued) return fail(400, "invalid_grant", "This connection was revoked. Connect the app again");
+    if (!issued) return fail(400, "invalid_grant", "This connection was revoked. Connect the app again", "revoked");
+    log("ok");
     return send(res, 200, {
       json: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: grant.scope },
       headers: { ...CORS, Pragma: "no-cache" },
@@ -213,21 +259,36 @@ export function createOAuthHandler({
   }
 
   async function register(req, res) {
-    if (req.method !== "POST") return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
+    const log = (outcome) => console.log(`[oauth] register: ${outcome}`);
+    if (req.method !== "POST") {
+      log("error=method_not_allowed");
+      return send(res, 405, { json: { error: "invalid_request", error_description: "Use POST" }, headers: { ...CORS, Allow: "POST" } });
+    }
     let body = null;
     try {
       body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : null;
     } catch {
       body = null; // Vercel's body getter throws on malformed JSON
     }
-    if (!body) return send(res, 400, { json: { error: "invalid_client_metadata", error_description: "Send the registration as a JSON object" }, headers: CORS });
+    if (!body) {
+      log("error=invalid_client_metadata reason=not_json_object");
+      return send(res, 400, { json: { error: "invalid_client_metadata", error_description: "Send the registration as a JSON object" }, headers: CORS });
+    }
     const meta = parseRegistration(body);
-    if (meta.error) return send(res, 400, { json: { error: meta.error, error_description: meta.description }, headers: CORS });
+    if (meta.error) {
+      log(`error=${meta.error}`);
+      return send(res, 400, { json: { error: meta.error, error_description: meta.description }, headers: CORS });
+    }
     const ip = clientIp(req);
-    const limit = identify(undefined, ip, await ranges()).assistant ? DCR_ASSISTANT_PER_HOUR : DCR_PER_HOUR;
+    const { assistant } = identify(undefined, ip, await ranges());
+    const limit = assistant ? DCR_ASSISTANT_PER_HOUR : DCR_PER_HOUR;
     const clientId = newClientId();
     const { limited } = await store().registerClient({ client_id: clientId, client_name: meta.client_name, redirect_uris: meta.redirect_uris, metadata: meta, ip, limit });
-    if (limited) return send(res, 429, { json: { error: "too_many_requests", error_description: "Too many registrations from this address. Try again in an hour." }, headers: CORS });
+    if (limited) {
+      log(`limited assistant=${assistant ?? "none"}`);
+      return send(res, 429, { json: { error: "too_many_requests", error_description: "Too many registrations from this address. Try again in an hour." }, headers: CORS });
+    }
+    log(`ok assistant=${assistant ?? "none"}`);
     return send(res, 201, {
       json: {
         client_id: clientId,

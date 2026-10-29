@@ -75,12 +75,15 @@ const embed = vi.fn(async (texts) =>
 const titles = (papers) => papers.map((p) => p.title);
 
 let quiet;
+let said;
 beforeEach(() => {
   quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  said = vi.spyOn(console, "log").mockImplementation(() => {});
   embed.mockClear();
 });
 afterEach(() => {
   quiet.mockRestore();
+  said.mockRestore();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -402,6 +405,33 @@ describe("/mcp", () => {
     expect(status).toBe(200);
     expect(body.result.serverInfo).toMatchObject({ name: "afterword" });
     expect(body.result.capabilities).toEqual({ tools: {} });
+  });
+
+  // Claude opens with MCP-Protocol-Version 2026-07-28. @modelcontextprotocol/sdk
+  // 1.x (1.32.2 is the last) supports up to 2025-11-25; only the v2 packages
+  // (@modelcontextprotocol/server) speak 2026-07-28. Until the move to v2,
+  // initialize negotiates down to 2025-11-25, which Claude then uses, and any
+  // other request sent with the 2026-07-28 header gets the SDK's 400.
+  const INIT = (version) => ({ protocolVersion: version, capabilities: {}, clientInfo: { name: "claude-ai", version: "1" } });
+  it("initialize with MCP-Protocol-Version 2026-07-28 gets 200 and falls back to 2025-11-25", async () => {
+    const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "initialize", INIT("2026-07-28"), { "mcp-protocol-version": "2026-07-28" });
+    expect(status).toBe(200);
+    expect(body.result.protocolVersion).toBe("2025-11-25");
+    expect(body.result.serverInfo).toMatchObject({ name: "afterword" });
+  });
+
+  it("initialize with MCP-Protocol-Version 2025-06-18 gets 200 and keeps 2025-06-18", async () => {
+    const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "initialize", INIT("2025-06-18"), { "mcp-protocol-version": "2025-06-18" });
+    expect(status).toBe(200);
+    expect(body.result.protocolVersion).toBe("2025-06-18");
+  });
+
+  it("a request other than initialize with the 2026-07-28 header gets 400 until the SDK moves to v2", async () => {
+    const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { "mcp-protocol-version": "2026-07-28" });
+    expect(status).toBe(400);
+    expect(body.error.message).toContain("Unsupported protocol version: 2026-07-28");
+    const ok = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { "mcp-protocol-version": "2025-11-25" });
+    expect(ok.status).toBe(200);
   });
 
   it("finds five papers through the handler, with OpenAlex and embeddings stubbed", async () => {
