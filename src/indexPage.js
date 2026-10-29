@@ -19,22 +19,22 @@ export const DESCRIPTION =
 // read by hand, so these cards carry no "Checked by" pill.
 const EXAMPLES = [
   {
-    stuck: "My fine-tuned model aces the benchmark but fails when the questions are reworded.",
-    found: "Check for test-set contamination, then evaluate on paraphrased versions of each benchmark item.",
-    why: "Same pattern as yours: high scores on the original split, a sharp drop on rewordings.",
-    tryThis: "Paraphrase 50 test items and compare accuracy before and after.",
+    stuck: "My spiking network won’t train past a few layers. Gradients die at the spikes.",
+    found: "Use a surrogate gradient for the spike, and normalize membrane potentials across time steps.",
+    why: "Same setup as yours: LIF neurons, backprop through time, accuracy collapsing as depth grows.",
+    tryThis: "Widen the surrogate and log each layer’s firing rate to find the silent ones.",
   },
   {
-    stuck: "Training loss spikes and diverges a few thousand steps in.",
-    found: "Log gradient norms per layer to find the one that blows up, then add clipping and a longer warmup.",
-    why: "Their runs failed the same way: stable at first, then a sudden spike.",
-    tryThis: "Rerun from the last stable checkpoint with per-layer norms logged.",
+    stuck: "My VLA policy works in sim but jitters and stalls on the real arm.",
+    found: "Predict short chunks of actions instead of one step at a time, and blend overlapping chunks.",
+    why: "Their single-step policy jittered for the same reason: inference slower than the control loop.",
+    tryThis: "Predict 8-step chunks and rerun your ten hardest real-robot tasks.",
   },
   {
-    stuck: "My LLM judge’s scores don’t match what my human raters say.",
-    found: "Calibrate the judge on a small human-labeled set, and swap answer order to cancel position bias.",
-    why: "Your judge compares two answers at a time, which is where they found the bias.",
-    tryThis: "Score 100 pairs both ways round and count how often the verdict flips.",
+    stuck: "In my MoE model, a few experts get almost every token and the rest sit idle.",
+    found: "Add a load-balancing loss to the router, and cap each expert’s capacity so overflow tokens reroute.",
+    why: "Same symptom as yours: the router collapses early, before the experts specialize.",
+    tryThis: "Plot tokens per expert every 500 steps, then add the auxiliary loss at 0.01.",
   },
 ];
 export const DECK_SCRIPT = "/deck.js";
@@ -198,9 +198,9 @@ ${exampleDeck()}
 <div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
-<p class="msg you">During RLHF my policy keeps finding outputs that score high on the reward model but read badly. Has anyone figured this out?</p>
+<p class="msg you">My Mamba model is fine on short inputs but forgets facts placed early in long sequences. Has anyone figured this out?</p>
 <p class="tool">Afterword · finding papers</p>
-<p class="msg them">Five recent papers dealt with this kind of reward hacking. Start with the second: it tightens the penalty for drifting from the reference model as training goes on, which fits a run like yours.</p>
+<p class="msg them">Five recent papers tested recall in state-space models on long inputs. Start with the second: it adds a few attention layers to the SSM stack, a hybrid that fits a model like yours.</p>
 </div>
 </div>
 </section>
