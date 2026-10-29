@@ -1,6 +1,5 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
+import { ProtocolError, ProtocolErrorCode, Server, createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import { clientIp, hash, send } from "../src/accounts.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
@@ -16,11 +15,22 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // assistant can save, read, resolve and delete short notes about their work
 // (src/notes.js) with record_work, get_work_context, resolve_work and
 // forget_work.
-// Stateless Streamable HTTP: a new server and transport for every POST, JSON
-// responses, no session id. GET (the optional event stream) and every other
-// method get 405, which the MCP spec allows. A body holding several messages
-// (a JSON-RPC batch) gets 400: a batch would run every message before any was
-// counted, and would slip past the sign-in check below.
+// Stateless Streamable HTTP: a new server for every POST, JSON responses, no
+// session id. GET (the optional event stream) and every other method get 405,
+// which the MCP spec allows. A body holding several messages (a JSON-RPC
+// batch) gets 400: a batch would run every message before any was counted,
+// and would slip past the sign-in check below.
+//
+// Two protocol eras share the route. A 2026-07-28 request (Claude's) carries
+// its version in params._meta and the Mcp-Method header; the SDK's
+// createMcpHandler serves it. Every other request (initialize, and 2025-era
+// clients such as ChatGPT) goes to the stateless transport as before.
+// isLegacyRequest is the SDK's own routing test, with one exception:
+// initialize is the 2025 handshake whatever MCP-Protocol-Version it is sent
+// with, so it always gets the 2025 leg and settles on 2025-11-25 (the SDK
+// would answer a 2026-07-28 header without params._meta with a 400).
+// createMcpHandler's built-in 2025 fallback answers over an event stream, so
+// it is turned off (legacy: "reject") and the 2025 leg is wired here instead.
 //
 // Sign-in is lazy: initialize, tools/list and find_papers work without a
 // token. A request that carries a token must carry a live one for this
@@ -257,15 +267,15 @@ const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.m
 export function createServer({ ip, ranges, log, find, logTimeoutMs = LOG_TIMEOUT_MS, auth = null, notes = () => defaultNoteStore(), origin = PRODUCTION_ORIGIN }) {
   const server = new Server({ name: "afterword", title: "Afterword", version: "0.2.0" }, { capabilities: { tools: {} } });
   server.onerror = logProtocolError;
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+  server.setRequestHandler("tools/list", () => ({ tools: TOOLS }));
+  server.setRequestHandler("tools/call", async ({ params }) => {
     if (params.name === FIND_PAPERS.name) {
       const identity = identify(params._meta, ip, await ranges());
       // A signed-in reader is counted as their account, whatever address they call from.
       const caller = auth ? { caller: `user:${auth.userId}`, callerLimit: CALLS_PER_HOUR } : {};
       return findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin });
     }
-    if (!WORK_TOOLS.has(params.name)) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
+    if (!WORK_TOOLS.has(params.name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     if (!auth) {
       logTool(params.name, null, "signin_required");
       return signInError(origin);
@@ -296,6 +306,22 @@ function asked(body) {
   return `method=${method}${tool}`;
 }
 const OAUTH_ROUTES = new Set(["resource", "server", "register", "authorize", "token"]);
+
+// The 2026-07-28 leg. One handler for the module, made on first use: making
+// one per request would print the SDK's warning about responseMode "json"
+// (that it drops mid-call notifications, which we never send) on every call.
+// Its factory gets the web Request it is serving, and finds that request's
+// server in `servers` by it.
+const servers = new WeakMap();
+let modernHandler;
+function modern(server) {
+  modernHandler ??= createMcpHandler(({ requestInfo }) => servers.get(requestInfo), { legacy: "reject", responseMode: "json", onerror: logProtocolError });
+  const fetch = (request, options) => {
+    servers.set(request, server);
+    return modernHandler.fetch(request, options);
+  };
+  return toNodeHandler({ fetch }, { onerror: logProtocolError });
+}
 
 function oauthRoute(req) {
   const route = req.query?.oauth ?? new URL(req.url ?? "/", "http://x").searchParams.get("oauth");
@@ -353,13 +379,13 @@ export function createHandler({
     }
 
     const server = createServer({ ip: clientIp(req), ranges, log, find, logTimeoutMs, auth, notes, origin });
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    transport.onerror = logProtocolError;
-    res.on("close", () => {
-      transport.close();
-      server.close();
-    });
+    res.on("close", () => server.close());
     try {
+      const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));
+      if (!legacy) return await modern(server)(req, res, body);
+      const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      transport.onerror = logProtocolError;
+      res.on("close", () => transport.close());
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
     } catch (err) {
