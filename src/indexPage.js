@@ -19,22 +19,22 @@ export const DESCRIPTION =
 // read by hand, so these cards carry no "Checked by" pill.
 const EXAMPLES = [
   {
-    stuck: "My two coders keep disagreeing on the same codes.",
-    found: "Write a decision rule for every borderline code before the next round of coding.",
-    why: "Same setup as yours: two coders, interview data, a codebook still changing.",
-    tryThis: "Draft rules for your three most-disputed codes first.",
+    stuck: "My fine-tuned model aces the benchmark but fails when the questions are reworded.",
+    found: "Check for test-set contamination, then evaluate on paraphrased versions of each benchmark item.",
+    why: "Same pattern as yours: high scores on the original split, a sharp drop on rewordings.",
+    tryThis: "Paraphrase 50 test items and compare accuracy before and after.",
   },
   {
-    stuck: "Nobody signs up for my usability study of a technical manual.",
-    found: "Recruit through the manual’s own help pages instead of a participant panel.",
-    why: "Your participants already use the manual, and so did theirs.",
-    tryThis: "Add a one-line invite to the manual’s help page this week.",
+    stuck: "Training loss spikes and diverges a few thousand steps in.",
+    found: "Log gradient norms per layer to find the one that blows up, then add clipping and a longer warmup.",
+    why: "Their runs failed the same way: stable at first, then a sudden spike.",
+    tryThis: "Rerun from the last stable checkpoint with per-layer norms logged.",
   },
   {
-    stuck: "My survey of engineers gets answers too short to analyze.",
-    found: "Ask about one specific incident instead of habits in general.",
-    why: "Your open questions ask about habits, as theirs did before the change.",
-    tryThis: "Rewrite one question to ask about the last time it happened.",
+    stuck: "My LLM judge’s scores don’t match what my human raters say.",
+    found: "Calibrate the judge on a small human-labeled set, and swap answer order to cancel position bias.",
+    why: "Your judge compares two answers at a time, which is where they found the bias.",
+    tryThis: "Score 100 pairs both ways round and count how often the verdict flips.",
   },
 ];
 export const DECK_SCRIPT = "/deck.js";
@@ -198,9 +198,9 @@ ${exampleDeck()}
 <div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
-<p class="msg you">I’m stuck on recruiting participants for a usability study of a technical manual. Has anyone figured this out?</p>
+<p class="msg you">During RLHF my policy keeps finding outputs that score high on the reward model but read badly. Has anyone figured this out?</p>
 <p class="tool">Afterword · finding papers</p>
-<p class="msg them">Five recent papers dealt with the same problem. Start with the second: they recruited through the manual’s own help pages, which matches your setup.</p>
+<p class="msg them">Five recent papers dealt with this kind of reward hacking. Start with the second: it tightens the penalty for drifting from the reference model as training goes on, which fits a run like yours.</p>
 </div>
 </div>
 </section>
