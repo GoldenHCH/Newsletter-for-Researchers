@@ -138,7 +138,7 @@ components:
 **Product context:** Personal reading lists built from a researcher's own paper abstract: 5 recent papers, each with "Why" (at most 2 sentences) and "Try" (1 sentence). It launches at SIGDOC 2026 (Oct 23-24) to about 120 proceedings authors in technical communication, UX writing, document design and HCI. These readers notice typography and clumsy prose, and many distrust AI-generated text. It continues as a weekly email (Mondays 8am Central).
 
 **Mode per surface:**
-- Index (/): Operate. Find your paper or name.
+- Landing (/): Persuade. What Afterword is, then its two ways in: your paper (/start) and the connector (/connect). It lists no authors.
 - Paper page, author page (/a/), weekly page: Read.
 - /confirm, /feedback: Operate. One action each.
 - Weekly email: Read.
@@ -288,4 +288,5 @@ Flat. The page is the card, so nothing on it floats. No shadows on any product s
 | 2026-10-19 | Source Serif 4 600 titles + system sans body | User decision in plan-design-review (Issue 11, D14 = 11A) for first-paint speed on conference Wi-Fi; font verified on Google Fonts (OFL 1.1, RFN "Source"). |
 | 2026-10-19 | Memorable thing: "directions I missed, based on my past work" | User's own words in /design-consultation; drives the "→ Try:" direction mark and paper-title-first hierarchy. |
 | 2026-10-19 | Three risks kept: index-card rules, "→ Try" margin hang at 600px+, no explainer above the list | Approved after the HTML preview (D4 = A, D5 = A). |
+| 2026-10-28 | Landing page at / replaces the author index | Golden: make the landing page look sick, with no SIGDOC people on it. A hero with a display headline (76px desktop), an example index card with ruled lines, three numbered steps, the connector, and three trust points. Same tokens and faces; its CSS lives in src/indexPage.js. The "no hero" rule still holds for author, paper and weekly pages. |
 | 2026-10-22 | Study ideas as one-line cards | Golden: the five-label ideas read as a wall of text. One-line idea as the title, the author's own quote, one Why line, and a source line, on a flat tinted card. |
