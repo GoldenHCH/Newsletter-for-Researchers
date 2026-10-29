@@ -1,39 +1,40 @@
-import { CONTACT, REVIEWER, escapeHtml, layout } from "./site.js";
+import { CONTACT, escapeHtml, layout } from "./site.js";
 import { claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // The landing page at / (public/index.html, written by scripts/build-site.js).
-// It names the product and sends people to its two ways in: /start (their own
-// paper, when OPEN_SIGNUP is on) and the connector (/connect). It lists no
+// Positioning: find the paper that already figured out your current
+// bottleneck. The first way in is the connector (/connect); /start (study
+// ideas from your own paper) follows when OPEN_SIGNUP is on. It lists no
 // authors: the SIGDOC 2026 pages stay at /a/<slug>, reached from the printed
 // cards. Same tokens and faces as DESIGN.md (The Index Card); the landing
 // layout and its example card are styled here, so no other page changes.
 
-export const HEADLINE = "What to read after your paper.";
+export const HEADLINE = "Someone already figured out what you’re stuck on.";
 export const DESCRIPTION =
-  "Afterword reads the papers you’ve published and points to what you’ve missed: three ideas for your next study, each built on your own words, with a recent paper to start from.";
+  "Tell Afterword what’s blocking your research, in your own words. It finds the recent papers that already worked it out, and says which to read first and why.";
 
-// The example cards in the hero, one per idea, swiped through like the three
-// ideas on an author page: illustrative, built from no one's paper.
-const EXAMPLE_TOPIC = "Onboarding in open-source documentation";
+// The example cards in the hero, one bottleneck each, and what a recent paper
+// did about it: illustrative, from no one's research. Connector results aren't
+// read by hand, so these cards carry no "Checked by" pill.
 const EXAMPLES = [
   {
-    idea: "Test whether first-week contributors finish setup faster with task-ordered docs.",
-    quote: "Newcomers read the README last, not first.",
-    why: "A 2026 study of 40 projects found setup guides are the page newcomers abandon most.",
-    source: "With a 2026 paper on contributor guides",
+    stuck: "My two coders keep disagreeing on the same codes.",
+    found: "Write a decision rule for every borderline code before the next round of coding.",
+    why: "Same setup as yours: two coders, interview data, a codebook still changing.",
+    tryThis: "Draft rules for your three most-disputed codes first.",
   },
   {
-    idea: "Interview maintainers about the setup steps they no longer write down.",
-    quote: "The steps experts skip are the ones newcomers need.",
-    why: "Recent work on tacit knowledge finds the biggest gaps in contributor guides are steps maintainers stopped noticing.",
-    source: "With a 2026 paper on tacit knowledge in docs",
+    stuck: "Nobody signs up for my usability study of a technical manual.",
+    found: "Recruit through the manual’s own help pages instead of a participant panel.",
+    why: "Your participants already use the manual, and so did theirs.",
+    tryThis: "Add a one-line invite to the manual’s help page this week.",
   },
   {
-    idea: "Compare newcomers’ chat questions with what the docs already answer.",
-    quote: "Most questions in our chat were answered somewhere already.",
-    why: "Recent studies of developer chat read repeated questions as docs that are hard to find, not missing.",
-    source: "With a 2026 paper on developer chat logs",
+    stuck: "My survey of engineers gets answers too short to analyze.",
+    found: "Ask about one specific incident instead of habits in general.",
+    why: "Your open questions ask about habits, as theirs did before the change.",
+    tryThis: "Rewrite one question to ask about the last time it happened.",
   },
 ];
 export const DECK_SCRIPT = "/deck.js";
@@ -66,12 +67,12 @@ header.wrap{display:flex;align-items:center;justify-content:space-between;gap:16
 .card .eyebrow{display:flex;justify-content:space-between;gap:8px}
 .card h2{font:600 21px/26px var(--serif)}
 .card h3{margin-top:26px;font:600 19px/26px var(--serif);text-wrap:balance}
-.card .quote{margin-top:26px;padding-left:12px;border-left:2px solid var(--border);font-size:15px;color:var(--muted)}
+.card .found{margin-top:26px;font-size:15px;color:var(--muted)}
+.card .found+h3{margin-top:0}
 .card strong{color:var(--text);font-weight:600}
 .card .why,.card .source{font-size:15px}
 .card .source{color:var(--muted)}
 .card .arrow{color:var(--ink)}
-.card .checked{margin-top:26px}
 .deck-nav{position:relative;display:flex;align-items:center;justify-content:center;gap:4px;margin-top:20px}
 .deck-nav[hidden]{display:none}
 .deck-nav .step{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:3px;background:none;color:var(--ink);font:600 19px/1 var(--sans);cursor:pointer}
@@ -113,51 +114,58 @@ main+footer{margin-top:0}
 main+footer .col{max-width:none}
 @media (max-width:340px){.display{font-size:38px;line-height:40px}}
 @media (min-width:600px){.display{font-size:60px;line-height:60px}.steps,.principles{grid-template-columns:repeat(3,1fr)}.closer h2{font-size:52px;line-height:56px}}
-@media (min-width:900px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;padding:72px 0 96px}.display{font-size:76px;line-height:74px}.split{grid-template-columns:1fr 1fr;gap:64px}.section-head h2{font-size:40px;line-height:46px}.band{padding:96px 0}.closer{padding:112px 0}}
+@media (min-width:900px){.hero{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:center;padding:72px 0 96px}.display{font-size:64px;line-height:64px}.split{grid-template-columns:1fr 1fr;gap:64px}.section-head h2{font-size:40px;line-height:46px}.band{padding:96px 0}.closer{padding:112px 0}}
 `.trim();
 
 function exampleCard(e, n) {
-  return `<article class="card" id="idea-${n + 1}" aria-roledescription="slide" aria-label="Idea ${n + 1} of ${EXAMPLES.length}">
-<p class="eyebrow"><span>Study ideas for</span><span>${n + 1} of ${EXAMPLES.length}</span></p>
-<h2>${escapeHtml(EXAMPLE_TOPIC)}</h2>
-<h3>${escapeHtml(e.idea)}</h3>
-<p class="quote"><strong>You wrote:</strong> “${escapeHtml(e.quote)}”</p>
-<p class="why"><strong>Why:</strong> ${escapeHtml(e.why)}</p>
-<p class="source"><span class="arrow">→</span> ${escapeHtml(e.source)}</p>
-<p class="checked"><span class="pill">Checked by ${escapeHtml(REVIEWER)}</span></p>
+  return `<article class="card" id="idea-${n + 1}" aria-roledescription="slide" aria-label="Example ${n + 1} of ${EXAMPLES.length}">
+<p class="eyebrow"><span>You’re stuck on</span><span>${n + 1} of ${EXAMPLES.length}</span></p>
+<h2>“${escapeHtml(e.stuck)}”</h2>
+<p class="found">A recent paper got past it:</p>
+<h3>${escapeHtml(e.found)}</h3>
+<p class="why"><strong>Why it fits:</strong> ${escapeHtml(e.why)}</p>
+<p class="source"><span class="arrow">→</span> <strong>Try:</strong> ${escapeHtml(e.tryThis)}</p>
 </article>`;
 }
 
 // A row of cards that scroll-snap, so a phone swipes and a trackpad scrolls
 // through them with no JS. public/deck.js shows the arrows and dots.
 function exampleDeck() {
-  const dots = EXAMPLES.map((_, n) => `<button type="button" class="dot" data-deck-dot="${n}" aria-label="Idea ${n + 1}"${n ? "" : ' aria-current="true"'}></button>`).join("");
+  const dots = EXAMPLES.map((_, n) => `<button type="button" class="dot" data-deck-dot="${n}" aria-label="Example ${n + 1}"${n ? "" : ' aria-current="true"'}></button>`).join("");
   return `<figure class="stack" aria-labelledby="example-caption">
 <div class="pile">
-<div class="deck" id="ideas" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Three example study ideas" data-deck>
+<div class="deck" id="ideas" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Three example bottlenecks" data-deck>
 ${EXAMPLES.map(exampleCard).join("\n")}
 </div>
 </div>
-<div class="deck-nav" hidden data-deck-nav><button type="button" class="step" data-deck-step="-1" aria-controls="ideas" aria-label="Previous idea">←</button>${dots}<button type="button" class="step" data-deck-step="1" aria-controls="ideas" aria-label="Next idea">→</button></div>
-<figcaption class="caption" id="example-caption">Example ideas. Yours start from your own papers.</figcaption>
+<div class="deck-nav" hidden data-deck-nav><button type="button" class="step" data-deck-step="-1" aria-controls="ideas" aria-label="Previous example">←</button>${dots}<button type="button" class="step" data-deck-step="1" aria-controls="ideas" aria-label="Next example">→</button></div>
+<figcaption class="caption" id="example-caption">Examples. Yours can be anything you’re stuck on.</figcaption>
 </figure>`;
 }
 
-// openSignup: /start is live (OPEN_SIGNUP at build time). Without it the first
-// way in is the connector.
+// openSignup: /start is live (OPEN_SIGNUP at build time), so the page also
+// offers study ideas from your own paper.
 export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN) } = {}) {
-  const primary = openSignup
-    ? `<a class="button" href="/start">Find your paper</a>`
-    : `<a class="button" href="/connect">Use it in Claude or ChatGPT</a>`;
-  const secondary = openSignup ? `<a href="#assistant">Or use it in Claude or ChatGPT</a>` : `<a href="#how">How it works</a>`;
-  const firstStep = openSignup
-    ? `<h3>Start from a paper you wrote</h3><p>Search by your name or a title, or paste a DOI. Pick the paper that’s yours.</p>`
-    : `<h3>Start from what you’re working on</h3><p>Tell your assistant the project you’re on or the problem you’re stuck on, in your own words.</p>`;
+  const primary = `<a class="button" href="/connect">Use it in Claude or ChatGPT</a>`;
+  const secondary = openSignup ? `<a href="#published">Already published? Start from your paper</a>` : `<a href="#how">How it works</a>`;
+  const published = openSignup
+    ? `
+<section class="band" id="published" aria-labelledby="published-heading">
+<div class="wrap">
+<div class="section-head">
+<h2 id="published-heading">Already published? Start from your paper.</h2>
+<p>Afterword reads a paper you wrote and suggests three directions for your next study, each built on your own words, with a recent paper to start from.</p>
+</div>
+<div class="ctas"><a class="button ghost" href="/start">Find your paper</a></div>
+</div>
+</section>
+`
+    : "";
 
   const body = `<div class="landing">
 <section class="wrap hero">
 <div class="hero-copy">
-<p class="eyebrow">Reading lists for researchers</p>
+<p class="eyebrow">For researchers who are stuck</p>
 <h1 class="display">${escapeHtml(HEADLINE)}</h1>
 <p class="lede">${escapeHtml(DESCRIPTION)}</p>
 <div class="ctas">${primary}${secondary}</div>
@@ -168,13 +176,13 @@ ${exampleDeck()}
 <section class="band tint" id="how" aria-labelledby="how-heading">
 <div class="wrap">
 <div class="section-head">
-<h2 id="how-heading">Directions you missed, from work you’ve already done.</h2>
-<p>Most recommendations start from what’s popular. Afterword starts from you: your abstract, your phrasing, the question you left open.</p>
+<h2 id="how-heading">Describe the problem. Get the paper that cleared it.</h2>
+<p>Keyword search makes you guess what the answer is called. Afterword starts from the problem: what you tried, what broke, where you’re stuck.</p>
 </div>
 <ol class="steps">
-<li>${firstStep}</li>
-<li><h3>We read it against what’s new</h3><p>Your work is matched to papers from the past year, and a person reads every page before it goes out.</p></li>
-<li><h3>Get three directions</h3><p>Each idea quotes your own words, says why it matters now, and names a recent paper to start from. Want more? Five new picks every Monday.</p></li>
+<li><h3>Say what’s blocking you</h3><p>In Claude or ChatGPT, describe the bottleneck the way you’d tell a colleague.</p></li>
+<li><h3>It searches recent research</h3><p>Afterword looks through papers from the last three years for ones that hit the same wall.</p></li>
+<li><h3>Read the one that fits</h3><p>Your assistant says why each paper fits your situation and what to try first.</p></li>
 </ol>
 </div>
 </section>
@@ -184,34 +192,34 @@ ${exampleDeck()}
 <div>
 <div class="section-head">
 <h2 id="assistant-heading">Ask from inside Claude or ChatGPT.</h2>
-<p>Add Afterword as a connector. Tell your assistant what you’re working on or stuck on, and it finds recent research papers that bear on it, then explains how each one helps.</p>
+<p>Add Afterword as a connector once. Then, whenever you hit a wall, ask, and it brings back the papers that got past it.</p>
 </div>
 <div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
 <div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
-<p class="msg you">I’m stuck on recruiting participants for a usability study of a technical manual. What’s been published on that?</p>
+<p class="msg you">I’m stuck on recruiting participants for a usability study of a technical manual. Has anyone figured this out?</p>
 <p class="tool">Afterword · finding papers</p>
-<p class="msg them">Here are five recent papers on recruiting for usability studies. The second one tested the same kind of manual you’re writing for, so start there: it bears directly on who you invite.</p>
+<p class="msg them">Five recent papers dealt with the same problem. Start with the second: they recruited through the manual’s own help pages, which matches your setup.</p>
 </div>
 </div>
 </section>
-
+${published}
 <section class="band tint" aria-labelledby="trust-heading">
 <div class="wrap">
 <div class="section-head">
 <h2 id="trust-heading">Made for people who read closely.</h2>
 </div>
 <ul class="principles">
-<li><h3>Your words, not ours</h3><p>Every idea quotes what you wrote, so you can see exactly where it came from.</p></li>
-<li><h3>Read by a person</h3><p>Pages are read by hand before anyone sees them.</p><span class="pill">Checked by ${escapeHtml(REVIEWER)}</span></li>
+<li><h3>Your words, not keywords</h3><p>Describe the problem the way you’d explain it to a colleague. No search syntax.</p></li>
+<li><h3>Real, recent papers</h3><p>Every result is a published paper from the last three years, with a DOI you can check.</p></li>
 <li><h3>Yours to remove</h3><p>See, pause or delete your notes on <a href="/account">your account page</a>. Pages come down on request.</p></li>
 </ul>
 </div>
 </section>
 
 <section class="wrap closer" aria-labelledby="closer-heading">
-<h2 id="closer-heading">Your next study is probably hiding in your last paper.</h2>
+<h2 id="closer-heading">Before you solve it from scratch, check who already did.</h2>
 <div class="ctas">${primary}</div>
 </section>
 </div>`;

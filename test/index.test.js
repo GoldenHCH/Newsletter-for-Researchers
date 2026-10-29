@@ -35,12 +35,21 @@ describe("the landing page at /", () => {
     for (const entry of [...DATA.slugs, ...DATA.publicAuthors]) expect(html).not.toContain(entry.name);
   });
 
-  it("sends people to /start when open sign-up is on, and to /connect when it is off", () => {
+  it("leads with the connector, and offers /start only when open sign-up is on", () => {
     const on = renderIndexPage({ openSignup: true });
-    expect(on).toContain('<a class="button" href="/start">Find your paper</a>');
     const off = renderIndexPage();
+    for (const html of [on, off]) expect(html).toContain('<a class="button" href="/connect">Use it in Claude or ChatGPT</a>');
+    expect(on).toContain('<a class="button ghost" href="/start">Find your paper</a>');
+    expect(on).toContain('id="published"');
     expect(off).not.toContain('href="/start"');
-    expect(off).toContain('<a class="button" href="/connect">Use it in Claude or ChatGPT</a>');
+    expect(off).not.toContain('id="published"');
+  });
+
+  it("positions Afterword around the paper that already got past your bottleneck", () => {
+    const html = renderIndexPage();
+    expect(HEADLINE).toBe("Someone already figured out what you’re stuck on.");
+    expect(html.match(/<span>You’re stuck on<\/span>/g)).toHaveLength(3);
+    expect(html).not.toContain("Checked by");
   });
 
   it("keeps the connector section, with the address to copy and its script", () => {
