@@ -108,6 +108,24 @@ state.json                    # arXiv ids already included (gitignored)
 com.user.researchdigest.plist # launchd template
 ```
 
+## Connector env vars
+
+The `/mcp` connector (`api/mcp.js`) can join the Afterword app (the Firebase
+build) through three Vercel env vars. Never put them in the repo. With none of
+them set it keeps its notes in Neon and searches OpenAlex, as before.
+
+| Variable                   | What it switches on                                                       |
+|----------------------------|---------------------------------------------------------------------------|
+| `FIREBASE_SERVICE_ACCOUNT` | Notes go to the app's Firestore `notes/`. The service-account JSON as a string, or base64 of it. |
+| `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (e.g. `https://afterword-hackathon.web.app`). `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
+| `MCP_SHARED_KEY`           | Sent as `x-afterword-key` to both functions. The same value as the functions' `MCP_SHARED_KEY` secret. |
+
+A connected reader is matched to the app by email: the access token names a
+Neon Auth user, the connector reads that user's email from `neon_auth."user"`,
+and uses the Firebase Auth user with that email, creating a verified one if
+there is none (`src/firestoreNotes.js`). On the Firestore path there is no
+daily note cap and no 90-day expiry; the 200 open notes cap still holds.
+
 ## Out of scope for v1
 
 - Email delivery (the render step already produces clean HTML — easy follow-on).

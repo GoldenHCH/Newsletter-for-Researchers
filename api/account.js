@@ -39,8 +39,10 @@ export function createHandler({
 
   async function connectorAction(userId, body) {
     if (body.action === "delete_note") {
-      const id = Number(body.note_id);
-      if (Number.isInteger(id) && id > 0 && id <= Number.MAX_SAFE_INTEGER) await notes().forget(userId, { id });
+      // Passed on as a string: a Neon row id or a Firestore document id, and
+      // each store checks its own shape. This only drops what neither has.
+      const id = typeof body.note_id === "string" ? body.note_id.trim() : "";
+      if (/^[A-Za-z0-9_-]{1,128}$/.test(id)) await notes().forget(userId, { id });
     } else if (body.action === "pause") {
       await notes().setPaused(userId, body.paused === "1");
     } else if (body.action === "disconnect" && typeof body.client_id === "string") {
