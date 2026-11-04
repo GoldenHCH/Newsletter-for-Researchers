@@ -49,7 +49,7 @@ export function createHandler({ map = links, log = logEmailOpen } = {}) {
     const token = String(req.query?.t ?? "");
     const n = String(req.query?.n ?? "");
     const link = POSITION.test(n) ? emailTarget(token, Number(n), map) : null;
-    if (!link) return redirect(res, "/");
+    if (!link) return redirect(res, "/about");
     if ((req.method ?? "GET") === "GET") {
       try {
         await log({ token, kind: link.kind, fallback: link.fallback, position: link.position, url: link.url });

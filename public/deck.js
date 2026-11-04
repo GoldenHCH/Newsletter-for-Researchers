@@ -1,4 +1,4 @@
-// Arrows and dots for the example ideas on / (src/indexPage.js). The cards
+// Arrows and dots for the example ideas on /about (src/indexPage.js). The cards
 // already swipe and scroll-snap without this; it only shows the controls,
 // moves to a card when one is pressed and marks the card in view.
 (function () {

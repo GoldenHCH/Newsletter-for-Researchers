@@ -35,7 +35,7 @@ function redirect(res, location) {
 export function createHandler({ known = KNOWN_SLUGS, log = logScan } = {}) {
   return async function handler(req, res) {
     const slug = String(req.query?.slug ?? "");
-    if (!known.has(slug)) return redirect(res, "/");
+    if (!known.has(slug)) return redirect(res, "/about");
     if ((req.method ?? "GET") === "GET") {
       try {
         await log(slug);

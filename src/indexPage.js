@@ -247,7 +247,7 @@ ${published}
     footer,
     nav,
     bare: true,
-    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

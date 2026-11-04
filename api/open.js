@@ -52,7 +52,7 @@ function redirect(res, location) {
 export function createHandler({ known = KNOWN_SLUGS, target = openTarget, log = logOpen } = {}) {
   return async function handler(req, res) {
     const slug = String(req.query?.slug ?? "");
-    if (!known.has(slug)) return redirect(res, "/");
+    if (!known.has(slug)) return redirect(res, "/about");
     const kind = String(req.query?.kind ?? "");
     const n = String(req.query?.n ?? "");
     let url = null;

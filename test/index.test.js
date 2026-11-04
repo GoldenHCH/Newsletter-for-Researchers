@@ -6,7 +6,7 @@ import { DATA } from "../src/site.js";
 import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
-describe("the landing page at /", () => {
+describe("the landing page at /about", () => {
   it("is the one indexable page: headline, description, no find field", () => {
     const html = renderIndexPage();
     expect(html).not.toContain('name="robots"');
