@@ -3,7 +3,7 @@ import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DATA } from "../src/site.js";
-import { DECK_SCRIPT, DESCRIPTION, HEADLINE, renderIndexPage } from "../src/indexPage.js";
+import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
 describe("the landing page at /", () => {
@@ -35,12 +35,30 @@ describe("the landing page at /", () => {
     for (const entry of [...DATA.slugs, ...DATA.publicAuthors]) expect(html).not.toContain(entry.name);
   });
 
-  it("sends people to /start when open sign-up is on, and to /connect when it is off", () => {
+  it("leads with the connector, and offers /start only when open sign-up is on", () => {
     const on = renderIndexPage({ openSignup: true });
-    expect(on).toContain('<a class="button" href="/start">Find your paper</a>');
     const off = renderIndexPage();
+    for (const html of [on, off]) expect(html).toContain('<a class="button" href="/connect">Use it in Claude or ChatGPT</a>');
+    expect(on).toContain('<a class="button ghost" href="/start">Find your paper</a>');
+    expect(on).toContain('id="published"');
     expect(off).not.toContain('href="/start"');
-    expect(off).toContain('<a class="button" href="/connect">Use it in Claude or ChatGPT</a>');
+    expect(off).not.toContain('id="published"');
+  });
+
+  it("positions Afterword around the paper that already got past your bottleneck", () => {
+    const html = renderIndexPage();
+    expect(HEADLINE).toBe("Someone already figured out what you’re stuck on.");
+    expect(html.match(/<span>You’re stuck on<\/span>/g)).toHaveLength(3);
+    expect(html).not.toContain("Checked by");
+  });
+
+  it("cites a real paper on every example card, linked to arXiv", () => {
+    const html = renderIndexPage();
+    for (const e of EXAMPLES) {
+      expect(e.url).toMatch(/^https:\/\/arxiv\.org\/abs\/\d{4}\.\d{4,5}$/);
+      expect(html).toContain(`<a href="${e.url}">${e.cite}</a> got past it:`);
+      expect(html).toContain(`<h3>${e.title}</h3>`);
+    }
   });
 
   it("keeps the connector section, with the address to copy and its script", () => {
@@ -57,7 +75,7 @@ describe("the landing page at /", () => {
     const html = renderIndexPage();
     expect(html).toContain('<a href="/privacy">Privacy</a>');
     expect(html).toContain('<a href="/account">');
-    expect(html).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
+    expect(ownCopy(html)).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
   });
 
   it("the build writes public/index.html, which is never committed", async () => {
