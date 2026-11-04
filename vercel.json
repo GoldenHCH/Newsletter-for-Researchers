@@ -63,23 +63,23 @@
     },
     {
       "source": "/sign-in",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/notes",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/briefings",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/briefings/:id",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/library",
-      "destination": "/index.html"
+      "destination": "/"
     }
   ],
   "headers": [
