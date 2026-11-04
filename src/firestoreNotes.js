@@ -54,16 +54,19 @@ export const toItem = (snap) => {
 // Neon user id → Firebase uid, by the reader's email. The email comes from
 // Neon Auth (as src/accounts.js sessionUser joins it); a reader with no
 // Firebase user yet gets one, verified, since Neon Auth already checked the
-// address with a code. The map lives as long as the function instance.
-const UIDS = new Map();
-export function createUidFor({ auth, sql, cache = UIDS }) {
+// address with a code. An existing Firebase user is adopted only if its email
+// is verified: an unverified one may have been registered by someone else
+// with that address. Looked up on every call, not cached, so a changed email
+// or a re-linked Firebase user takes effect at once.
+export const UNVERIFIED = "this email has an unverified Afterword app account";
+export function createUidFor({ auth, sql }) {
   return async function uidFor(userId) {
-    if (cache.has(userId)) return cache.get(userId);
     const [row] = await sql`select email from neon_auth."user" where id = ${userId}`;
     if (!row?.email) throw new Error("no Neon Auth user for this account");
     let user;
     try {
       user = await auth.getUserByEmail(row.email);
+      if (user.emailVerified !== true) throw new Error(UNVERIFIED);
     } catch (err) {
       if (err?.code !== "auth/user-not-found") throw err;
       try {
@@ -72,9 +75,9 @@ export function createUidFor({ auth, sql, cache = UIDS }) {
         // Another call made it first.
         if (again?.code !== "auth/email-already-exists") throw again;
         user = await auth.getUserByEmail(row.email);
+        if (user.emailVerified !== true) throw new Error(UNVERIFIED);
       }
     }
-    cache.set(userId, user.uid);
     return user.uid;
   };
 }

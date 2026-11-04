@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { Timestamp } from "firebase-admin/firestore";
-import { createFirestoreNoteStore, createUidFor, toDoc } from "../src/firestoreNotes.js";
+import { UNVERIFIED, createFirestoreNoteStore, createUidFor, toDoc } from "../src/firestoreNotes.js";
 import { OPEN_NOTES, checkNote, defaultNoteStore } from "../src/notes.js";
 import { readServiceAccount } from "../src/firebase.js";
 
@@ -192,36 +192,53 @@ describe("Neon user → Firebase uid", () => {
   const neonEmail = () => fakeSql({ 'select email from neon_auth."user"': (values) => (values[0] === USER ? [{ email: "ann@umn.edu" }] : []) });
   const notFound = () => Object.assign(new Error("no user"), { code: "auth/user-not-found" });
 
-  it("finds the Firebase user by the reader's Neon Auth email, and caches the uid", async () => {
+  it("finds the verified Firebase user by the reader's Neon Auth email, afresh on every call", async () => {
     const { sql, queries } = neonEmail();
-    const auth = { getUserByEmail: vi.fn().mockResolvedValue({ uid: "demo-researcher" }), createUser: vi.fn() };
-    const uidFor = createUidFor({ auth, sql, cache: new Map() });
+    const auth = { getUserByEmail: vi.fn().mockResolvedValueOnce({ uid: "demo-researcher", emailVerified: true }).mockResolvedValueOnce({ uid: "relinked", emailVerified: true }), createUser: vi.fn() };
+    const uidFor = createUidFor({ auth, sql });
     expect(await uidFor(USER)).toBe("demo-researcher");
-    expect(await uidFor(USER)).toBe("demo-researcher");
-    expect(auth.getUserByEmail).toHaveBeenCalledTimes(1);
+    // No cache: a re-linked Firebase user is used on the next call.
+    expect(await uidFor(USER)).toBe("relinked");
+    expect(auth.getUserByEmail).toHaveBeenCalledTimes(2);
     expect(auth.getUserByEmail).toHaveBeenCalledWith("ann@umn.edu");
-    expect(queries).toEqual([{ text: 'select email from neon_auth."user" where id = ?', values: [USER] }]);
+    expect(queries).toEqual([
+      { text: 'select email from neon_auth."user" where id = ?', values: [USER] },
+      { text: 'select email from neon_auth."user" where id = ?', values: [USER] },
+    ]);
     expect(auth.createUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Firebase user whose email isn't verified, and creates none in its place", async () => {
+    const { sql } = neonEmail();
+    const auth = { getUserByEmail: vi.fn().mockResolvedValue({ uid: "someone-else", emailVerified: false }), createUser: vi.fn() };
+    await expect(createUidFor({ auth, sql })(USER)).rejects.toThrow(UNVERIFIED);
+    expect(UNVERIFIED).toBe("this email has an unverified Afterword app account");
+    expect(auth.createUser).not.toHaveBeenCalled();
+    const raced = {
+      getUserByEmail: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValueOnce({ uid: "raced", emailVerified: false }),
+      createUser: vi.fn().mockRejectedValue(Object.assign(new Error("exists"), { code: "auth/email-already-exists" })),
+    };
+    await expect(createUidFor({ auth: raced, sql })(USER)).rejects.toThrow(UNVERIFIED);
   });
 
   it("creates a verified Firebase user when there is none, and uses its uid", async () => {
     const { sql } = neonEmail();
     const auth = { getUserByEmail: vi.fn().mockRejectedValue(notFound()), createUser: vi.fn().mockResolvedValue({ uid: "new-uid" }) };
-    expect(await createUidFor({ auth, sql, cache: new Map() })(USER)).toBe("new-uid");
+    expect(await createUidFor({ auth, sql })(USER)).toBe("new-uid");
     expect(auth.createUser).toHaveBeenCalledWith({ email: "ann@umn.edu", emailVerified: true });
   });
 
   it("reads the user again when another call created it first, and passes other errors on", async () => {
     const { sql } = neonEmail();
     const raced = {
-      getUserByEmail: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValueOnce({ uid: "raced-uid" }),
+      getUserByEmail: vi.fn().mockRejectedValueOnce(notFound()).mockResolvedValueOnce({ uid: "raced-uid", emailVerified: true }),
       createUser: vi.fn().mockRejectedValue(Object.assign(new Error("exists"), { code: "auth/email-already-exists" })),
     };
-    expect(await createUidFor({ auth: raced, sql, cache: new Map() })(USER)).toBe("raced-uid");
+    expect(await createUidFor({ auth: raced, sql })(USER)).toBe("raced-uid");
     const broken = { getUserByEmail: vi.fn().mockRejectedValue(Object.assign(new Error("quota"), { code: "auth/internal-error" })), createUser: vi.fn() };
-    await expect(createUidFor({ auth: broken, sql, cache: new Map() })(USER)).rejects.toThrow("quota");
+    await expect(createUidFor({ auth: broken, sql })(USER)).rejects.toThrow("quota");
     expect(broken.createUser).not.toHaveBeenCalled();
-    await expect(createUidFor({ auth: broken, sql, cache: new Map() })(OTHER)).rejects.toThrow("no Neon Auth user for this account");
+    await expect(createUidFor({ auth: broken, sql })(OTHER)).rejects.toThrow("no Neon Auth user for this account");
   });
 });
 

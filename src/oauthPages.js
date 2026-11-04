@@ -50,6 +50,7 @@ ${unverified}${local}<section class="prose">
 <li>save short notes about what you’re working on and stuck on</li>
 <li>read and delete the notes on your account, including ones another assistant saved</li>
 <li>search papers</li>
+<li>read what you saved to your Afterword Library</li>
 </ul>
 <h2>It won’t be able to</h2>
 <ul>

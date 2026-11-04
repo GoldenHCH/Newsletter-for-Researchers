@@ -355,7 +355,7 @@ describe("authorize", () => {
     expect(res.body).toContain("you go back to <strong>app.example</strong>");
     expect(res.body).toContain('<span class="pill">Unverified app</span>');
     expect(res.body).toContain("Signed in as a•••@umn.edu");
-    for (const s of ["save short notes about what you’re working on and stuck on", "read and delete the notes on your account", "search papers", "read your chats", "see your email address", "see the papers you follow"]) {
+    for (const s of ["save short notes about what you’re working on and stuck on", "read and delete the notes on your account", "search papers", "read what you saved to your Afterword Library", "read your chats", "see your email address", "see the papers you follow"]) {
       expect(res.body).toContain(s);
     }
     expect(res.body).toContain('value="allow">Allow</button>');

@@ -15,7 +15,7 @@ import {
   formatLibrary,
   noteId,
 } from "../api/mcp.js";
-import { afterwordFind, defaultLibrary, fromAfterwordPaper, searchLibrary, searchPapers } from "../src/afterwordApi.js";
+import { afterwordFind, defaultLibrary, fromAfterwordPaper, noteSearch, searchLibrary, searchPapers } from "../src/afterwordApi.js";
 import { ANTHROPIC_RANGES, ASSISTANT_CALLS_PER_HOUR, RANGES_RETRY_MS, RANGES_TTL_MS, blockList, createRangeSource, identify, inRanges, parseRanges } from "../src/callers.js";
 import {
   ABOUT_MAX,
@@ -817,6 +817,18 @@ describe("find_papers through the Afterword app", () => {
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ angle: "intercoder reliability", keywords: ["kappa"], limit: 5 });
     await find("ignored words", { angle: null, summary: "Kappa drops", keywords: [] });
     expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ angle: "Kappa drops", keywords: [], limit: 5 });
+  });
+
+  it("keeps a note's search within searchPapers' caps: a short angle falls back to the note's query", async () => {
+    const fetchImpl = vi.fn(async () => json({ papers: [] }));
+    const find = afterwordFind(APP_ENV, { results: 5, fetchImpl });
+    await find("ML kappa coding", { angle: " ML ", summary: "Kappa drops", keywords: ["kappa", "coding"] });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ angle: "ML kappa coding", keywords: ["kappa", "coding"], limit: 5 });
+    const keywords = ["  a  b ", "", "   ", "x".repeat(80), ...Array.from({ length: 10 }, (_, i) => `k${i}`)];
+    const bounded = noteSearch({ angle: "y".repeat(600), keywords }, "about words");
+    expect(bounded.angle).toBe("y".repeat(500));
+    expect(bounded.keywords).toEqual(["a b", "x".repeat(60), "k0", "k1", "k2", "k3", "k4", "k5"]);
+    expect(noteSearch({ angle: null, summary: "", keywords: null }, "the note query")).toEqual({ angle: "the note query", keywords: [] });
   });
 
   it("a failed searchPapers is a tool error that logs the status, never the words", async () => {

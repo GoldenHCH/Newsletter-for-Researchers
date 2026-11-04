@@ -186,8 +186,8 @@ const neonSql = (env) => {
 };
 
 // Neon user id → Firebase uid (src/firestoreNotes.js createUidFor), for the
-// Firestore notes and for search_library. One mapper per instance, so its
-// cache is shared.
+// Firestore notes and for search_library. Set up once per instance; each
+// call still looks the uid up afresh.
 let uidFor = null;
 export function defaultUidFor(env = process.env) {
   return async (userId) => {

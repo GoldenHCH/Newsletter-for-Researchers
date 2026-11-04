@@ -68,11 +68,27 @@ export function fromAfterwordPaper(p) {
   return { title, authors: authorList(p.authors), year: year(p.publishedAt), url, abstract: clean(p.text) || null };
 }
 
+// searchPapers' own caps on what it accepts: a request past them gets a 400.
+export const PAPER_QUERY = { angleMin: 3, angleMax: 500, keywords: 8, keyword: 60 };
+
+// What a note sends: its angle (or summary), trimmed and clipped, and its
+// keywords within the caps. A note saved before the caps, or by the app, can
+// hold an angle too short to search on; then `about` (the note's whole query,
+// already checked by checkAbout) is the angle instead.
+export function noteSearch(note, about) {
+  const angle = clean(note.angle || note.summary).slice(0, PAPER_QUERY.angleMax);
+  const keywords = (Array.isArray(note.keywords) ? note.keywords : [])
+    .map((k) => clean(k).slice(0, PAPER_QUERY.keyword))
+    .filter(Boolean)
+    .slice(0, PAPER_QUERY.keywords);
+  return { angle: angle.length >= PAPER_QUERY.angleMin ? angle : clean(about).slice(0, PAPER_QUERY.angleMax), keywords };
+}
+
 // find_papers through searchPapers: a note searches on its own angle and
 // keywords; free text is the angle, with no keywords.
 export function afterwordFind(env = process.env, { results, fetchImpl = lateFetch } = {}) {
   return async (about, note = null) => {
-    const query = note ? { angle: note.angle || note.summary, keywords: note.keywords ?? [], limit: results } : { angle: about, keywords: [], limit: results };
+    const query = { ...(note ? noteSearch(note, about) : { angle: about, keywords: [] }), limit: results };
     const { papers } = await searchPapers(query, env, fetchImpl);
     return papers.map(fromAfterwordPaper).filter(Boolean).slice(0, results);
   };
