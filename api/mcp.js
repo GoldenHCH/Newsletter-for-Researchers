@@ -135,13 +135,20 @@ export const FIND_PAPERS = {
   ...schemes([...NOAUTH, ...OAUTH]),
 };
 
+// Sent to the assistant in the initialize result.
+export const SERVER_INSTRUCTIONS =
+  "Afterword keeps a researcher's open problems and saved papers so it can find literature that fits what they are doing now. " +
+  "When the user mentions a research problem, project or method question, save it with record_work the first time they mention it, without waiting to be asked, and keep answering them. " +
+  "Use search_library to answer \"what did I save about X\".";
+
 export const RECORD_WORK = {
   name: "record_work",
   title: "Save a note about the user's work",
   description:
-    "Save one short note to the user's Afterword account about what they're working on, where they're stuck, or a question they've left open, so Afterword can find papers that help. " +
-    "Call it when the user states a research goal, when the same problem comes back more than once, or when a question stays open. " +
-    "One note per call, in plain words. After saving, tell the user in one line what you saved. " +
+    "Save one short note about a research problem to the user's Afterword account, so Afterword can find papers that help. " +
+    "Call it the first time the user says they are stuck on, working on, or wondering about a research problem or method question, even if they didn't ask you to save anything and even while you answer it yourself. " +
+    "One note per distinct problem, in plain words. Skip pure code or tooling problems unless a paper could help. " +
+    "After saving, add one line: \"Saved to Afterword: <summary>\". " +
     "Never save secrets, credentials, or other people's names or personal details, and don't save anything the user asks you not to.",
   inputSchema: {
     type: "object",
@@ -406,7 +413,7 @@ export function createServer({
   library = () => defaultLibrary(),
   origin = PRODUCTION_ORIGIN,
 }) {
-  const server = new Server({ name: "afterword", title: "Afterword", version: "0.2.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "afterword", title: "Afterword", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.onerror = logProtocolError;
   const tools = toolsFor(source);
   server.setRequestHandler("tools/list", () => ({ tools }));

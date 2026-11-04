@@ -117,7 +117,7 @@ The tools keep the prototype's names and inputs:
 | Tool | Auth | What it does |
 |---|---|---|
 | `find_papers` | **none** (lazy auth) | Takes `about`, a stuck point in plain words (from Phase 1, also an `item_id`). Runs an OpenAlex search over the last 3 years and ranks the top 25 by embedding similarity to the stuck point. Returns 5 papers with title, authors, year, DOI link and the first 60 words of the abstract. **No model writes anything on our side**; the assistant explains the fit. Read-only. |
-| `record_work` | `work` | Saves one note. Its description tells the assistant when to call it: the user states a goal, a problem comes back, or a question stays open. The assistant must tell the user in one line what it saved and never save secrets or other people's details. Refused while `work_paused` is on. Limits: 30 notes a day, 200 open notes per account. |
+| `record_work` | `work` | Saves one note. Its description tells the assistant to call it on the first mention of a research problem the user is stuck on, working on or wondering about (not only when a goal is stated or a problem recurs), even while it answers, and the server's `initialize` instructions repeat this. The assistant must tell the user in one line ("Saved to Afterword: <summary>") what it saved and never save secrets or other people's details. Refused while `work_paused` is on. Limits: 30 notes a day, 200 open notes per account. |
 | `get_work_context` | `work` | The reader's open notes, as `contextText` returns them, plus the angles their briefing ranks against. |
 | `resolve_work` | `work` | Marks a note solved, so papers stop being picked for it. |
 | `forget_work` | `work` | Deletes one note, or all of them. Marked `destructiveHint`. |
