@@ -130,6 +130,8 @@ them set it keeps its notes in Neon and searches OpenAlex, as before.
 | `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (e.g. `https://afterword-hackathon.web.app`). `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
 | `MCP_SHARED_KEY`           | Sent as `x-afterword-key` to both functions. The same value as the functions' `MCP_SHARED_KEY` secret. |
 
+`package.json` pins `jose` to `^5` for `jwks-rsa` (an `overrides` entry): `firebase-admin` pulls in `jwks-rsa`, which `require()`s `jose`, and `jose` 6 is ESM-only, which Vercel's Node 24 runtime refuses to `require()` (it works locally on newer Node, so tests never catch it). Drop the override once `jwks-rsa` ships a build that imports it dynamically.
+
 A connected reader is matched to the app by email: the access token names a
 Neon Auth user, the connector reads that user's email from `neon_auth."user"`,
 and uses the Firebase Auth user with that email, creating a verified one if

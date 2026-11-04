@@ -43,6 +43,11 @@
   "engines": {
     "node": "24.x"
   },
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "^5.10.0"
+    }
+  },
   "devDependencies": {
     "vitest": "^5.0.5"
   }
