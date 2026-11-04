@@ -8,6 +8,17 @@ scripts/out/
 .env*
 !.env.example
 public/index.html
+public/about.html
+# The web app build (scripts/build-app.js) drops these into public/
+public/chunk-*.js
+public/main-*.js
+public/polyfills-*.js
+public/styles-*.css
+public/favicon.svg
+public/manifest.webmanifest
+public/3rdpartylicenses.txt
+public/prerendered-routes.json
+public/media/
 public/a/
 public/r/
 public/.well-known/

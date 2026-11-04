@@ -60,6 +60,26 @@
     {
       "source": "/oauth/token",
       "destination": "/api/mcp?oauth=token"
+    },
+    {
+      "source": "/sign-in",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/notes",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/briefings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/briefings/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/library",
+      "destination": "/index.html"
     }
   ],
   "headers": [
@@ -76,6 +96,14 @@
         { "key": "X-Robots-Tag", "value": "noindex" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
+    },
+    {
+      "source": "/(chunk|main|polyfills)-(.*)\\.js",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/styles-(.*)\\.css",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     }
   ]
 }

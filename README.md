@@ -108,6 +108,12 @@ state.json                    # arXiv ids already included (gitignored)
 com.user.researchdigest.plist # launchd template
 ```
 
+## The web app at /
+
+`https://afterword.fyi/` serves the Afterword web app, an Angular static site that lives in its own repo, [GoldenHCH/afterword_build_doc](https://github.com/GoldenHCH/afterword_build_doc) (`app/`). `npm run build` runs `scripts/build-site.js` (landing page, privacy, connect, author pages, OAuth discovery), then `scripts/build-app.js`, which shallow-clones the app repo at `main`, runs `yarn install --frozen-lockfile` and `yarn build` in `app/`, and copies `app/dist/afterword/browser/*` into `public/`. The app's `index.html` is what `/` serves; `vercel.json` rewrites its client routes (`/sign-in`, `/notes`, `/briefings`, `/briefings/:id`, `/library`) to it. All of that output is gitignored.
+
+To pin a version, set `AFTERWORD_APP_REF` (a branch, tag or commit SHA) in the Vercel project's environment variables; the default is `main`, so every deploy builds the app's latest `main`. The old landing page is now at `/about` (`public/about.html`).
+
 ## Connector env vars
 
 The `/mcp` connector (`api/mcp.js`) can join the Afterword app (the Firebase
