@@ -170,7 +170,9 @@ export async function findPapers(about, { fetchJson = fetchOpenAlex, embed = def
   return ranked.slice(0, RESULTS);
 }
 
-export function formatPapers(papers) {
+// source names where the papers came from: OpenAlex here, "Afterword" when
+// find_papers goes through the app's searchPapers (src/afterwordApi.js).
+export function formatPapers(papers, source = "OpenAlex") {
   if (!papers.length) {
     return "No papers from the last three years matched these words. Try naming the method, the setting or the outcome instead.";
   }
@@ -179,11 +181,11 @@ export function formatPapers(papers) {
       `${i + 1}. ${p.title}`,
       `   ${[p.authors, p.year].filter(Boolean).join(" · ")}`,
       `   ${p.url}`,
-      `   ${p.abstract ? firstWords(p.abstract) : "No abstract on OpenAlex."}`,
+      `   ${p.abstract ? firstWords(p.abstract) : `No abstract on ${source}.`}`,
     ].join("\n"),
   );
   const count = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
-  return `${count} from OpenAlex, published in the last three years:\n\n${items.join("\n\n")}`;
+  return `${count} from ${source}, published in the last three years:\n\n${items.join("\n\n")}`;
 }
 
 // --- The call log (db/migrations/007_mcp_calls.sql) ---

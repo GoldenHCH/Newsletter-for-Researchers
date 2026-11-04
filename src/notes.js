@@ -7,6 +7,12 @@ import { KINDS, redact } from "./work.js";
 // a model, so they are untrusted: capped, redacted, stored as data and never
 // pasted into a prompt as instructions. Kept 90 days, renewed when a note is
 // read or resolved (db/migrations/008_connector.sql).
+//
+// Since Phase 05 the notes can live in the Afterword app's Firestore instead
+// (src/firestoreNotes.js): defaultNoteStore picks that store when
+// FIREBASE_SERVICE_ACCOUNT is set, and this Neon one otherwise. Note ids are
+// strings at the tool boundary for both; here they are the integer row ids,
+// written as text.
 
 export const NOTES_PER_DAY = 30;
 export const OPEN_NOTES = 200;
@@ -42,9 +48,19 @@ export function checkNote(args) {
   return { note: { kind: a.kind, summary: fields.summary.value, detail: fields.detail.value, angle: fields.angle.value, keywords, project: fields.project.value } };
 }
 
+// A note id as this store keeps it: a positive integer, from the string the
+// tools pass (or a number, from a client that still has the old schema). Null
+// for anything else, which no row matches.
+export function rowId(id) {
+  const s = typeof id === "number" ? String(id) : id;
+  if (typeof s !== "string" || !/^[1-9][0-9]{0,15}$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
 // A row as src/work.js's contextText and focusAngles read it.
 export const toItem = (row) => ({
-  id: Number(row.id),
+  id: String(row.id),
   kind: row.kind,
   summary: row.summary,
   detail: row.detail,
@@ -86,7 +102,7 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
         insert into work_items (user_id, client_id, kind, summary, detail, angle, keywords, project)
         values (${userId}, ${clientId}, ${note.kind}, ${note.summary}, ${note.detail}, ${note.angle}, ${note.keywords}::text[], ${note.project})
         returning id`;
-      return { id: Number(row.id) };
+      return { id: String(row.id) };
     },
 
     // The open notes, newest first. Reading them renews them for 90 days, but
@@ -104,7 +120,9 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
     },
 
     // One of the reader's own notes (renewed), or null.
-    async item(userId, id) {
+    async item(userId, noteId) {
+      const id = rowId(noteId);
+      if (!id) return null;
       const [row] = await sql`
         with renewed as (
           update work_items set expires_at = now() + interval '90 days'
@@ -114,7 +132,9 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
       return row ? toItem(row) : null;
     },
 
-    async resolve(userId, id) {
+    async resolve(userId, noteId) {
+      const id = rowId(noteId);
+      if (!id) return false;
       const [row] = await sql`
         update work_items set status = 'resolved', resolved_at = coalesce(resolved_at, now()), expires_at = now() + interval '90 days'
         where id = ${id} and user_id = ${userId} and expires_at > now()
@@ -123,7 +143,9 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
     },
 
     // Deletes one note, or every note on the account. Returns how many.
-    async forget(userId, { id = null, all = false } = {}) {
+    async forget(userId, { id: noteId = null, all = false } = {}) {
+      const id = all ? null : rowId(noteId);
+      if (!all && !id) return 0;
       const rows = all
         ? await sql`delete from work_items where user_id = ${userId} returning id`
         : await sql`delete from work_items where id = ${id} and user_id = ${userId} returning id`;
@@ -143,7 +165,51 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
   };
 }
 
-export function defaultNoteStore(env = process.env) {
+const METHODS = ["paused", "setPaused", "record", "openItems", "item", "resolve", "forget", "notes"];
+
+// A store whose methods wait for `load` the first time any is called, so
+// making one costs nothing and firebase-admin loads only when a note is used.
+// A failed load is tried again on the next call.
+function lazyStore(load) {
+  let loading = null;
+  const store = () =>
+    (loading ??= load().catch((err) => {
+      loading = null;
+      throw err;
+    }));
+  return Object.fromEntries(METHODS.map((m) => [m, async (...args) => (await store())[m](...args)]));
+}
+
+const neonSql = (env) => {
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  return createNoteStore(neon(env.DATABASE_URL));
+  return neon(env.DATABASE_URL);
+};
+
+// Neon user id → Firebase uid (src/firestoreNotes.js createUidFor), for the
+// Firestore notes and for search_library. One mapper per instance, so its
+// cache is shared.
+let uidFor = null;
+export function defaultUidFor(env = process.env) {
+  return async (userId) => {
+    uidFor ??= (async () => {
+      const [{ getFirebase }, { createUidFor }] = await Promise.all([import("./firebase.js"), import("./firestoreNotes.js")]);
+      const { auth } = await getFirebase(env);
+      return createUidFor({ auth, sql: neonSql(env) });
+    })().catch((err) => {
+      uidFor = null;
+      throw err;
+    });
+    return (await uidFor)(userId);
+  };
+}
+
+export function defaultNoteStore(env = process.env) {
+  if (env.FIREBASE_SERVICE_ACCOUNT) {
+    return lazyStore(async () => {
+      const [{ getFirebase }, { createFirestoreNoteStore }] = await Promise.all([import("./firebase.js"), import("./firestoreNotes.js")]);
+      const { firestore, auth } = await getFirebase(env);
+      return createFirestoreNoteStore({ firestore, auth, sql: neonSql(env), uidFor: defaultUidFor(env) });
+    });
+  }
+  return createNoteStore(neonSql(env));
 }

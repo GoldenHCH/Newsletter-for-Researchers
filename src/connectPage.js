@@ -70,6 +70,7 @@ ${promptsSection(serverUrl)}
 <ul>
 <li>“Find recent papers on getting reliable agreement between coders in a thematic analysis.”</li>
 <li>“I’m stuck on how to recruit participants for a usability study of a technical manual. What has been published on that?”</li>
+<li>“What did I save to my Afterword Library about intercoder reliability?” Your assistant searches the papers and posts you saved from your briefings.</li>
 </ul>
 <p>Searching needs no account. The first time your assistant saves a note about your work, it asks you to sign in with your email: we send a 6-digit code, no password. You can see, delete or pause your notes on <a href="/account">your account page</a>, and the <a href="/privacy">privacy page</a> says exactly what is kept.</p>
 </section>
