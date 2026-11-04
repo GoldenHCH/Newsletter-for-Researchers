@@ -2,7 +2,7 @@ import { CONTACT, escapeHtml, layout } from "./site.js";
 import { claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
-// The landing page at / (public/index.html, written by scripts/build-site.js).
+// The landing page at /about (public/about.html, written by scripts/build-site.js).
 // Positioning: find the paper that already figured out your current
 // bottleneck. The first way in is the connector (/connect); /start (study
 // ideas from your own paper) follows when OPEN_SIGNUP is on. It lists no
@@ -247,7 +247,7 @@ ${published}
     footer,
     nav,
     bare: true,
-    head: `<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

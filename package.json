@@ -6,7 +6,8 @@
   "description": "Personal arXiv newsletter — fetches recent papers, ranks against your research interests, and writes a Claude-authored digest.",
   "scripts": {
     "start": "node src/index.js",
-    "build": "node scripts/build-site.js",
+    "build": "node scripts/build-app.js && node scripts/build-site.js",
+    "build:site": "node scripts/build-site.js",
     "test": "vitest run",
     "authors": "node src/authors.js",
     "papers": "node scripts/papers.js",
@@ -40,7 +41,7 @@
     "zod": "^3.25.76"
   },
   "engines": {
-    "node": ">=22"
+    "node": "24.x"
   },
   "devDependencies": {
     "vitest": "^5.0.5"

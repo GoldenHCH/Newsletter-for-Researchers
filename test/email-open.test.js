@@ -77,7 +77,7 @@ describe("/e/<token>/<n> email open route", () => {
       const res = fakeRes();
       await createHandler({ map, log })(get(query), res);
       expect(res.statusCode).toBe(302);
-      expect(res.headers.location).toBe("/");
+      expect(res.headers.location).toBe("/about");
       expect(res.headers["cache-control"]).toBe("no-store");
     }
     expect(log).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("/e/<token>/<n> email open route", () => {
     expect(typeof deployed).toBe("object");
     const res = fakeRes();
     await createHandler({ log: vi.fn() })(get({ n: "1", t: "nosuchtokenhere0" }), res);
-    expect(res.headers.location).toBe("/");
+    expect(res.headers.location).toBe("/about");
   });
 
   it("emailTarget accepts only own keys of the map", () => {

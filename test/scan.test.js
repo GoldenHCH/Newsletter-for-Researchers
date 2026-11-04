@@ -45,7 +45,7 @@ describe("/c/<slug> scan route", () => {
     for (const slug of ["nobody-here", "", "../etc", undefined]) {
       const res = fakeRes();
       await createHandler({ known, log })({ query: { slug } }, res);
-      expect(res.headers.location).toBe("/");
+      expect(res.headers.location).toBe("/about");
     }
     expect(log).not.toHaveBeenCalled();
   });
@@ -74,7 +74,7 @@ describe("/c/<slug> scan route", () => {
     const res = fakeRes();
     await createHandler({ known, log })({ method: "HEAD", query: { slug: "nobody-here" } }, res);
     expect(log).not.toHaveBeenCalled();
-    expect(res.headers.location).toBe("/");
+    expect(res.headers.location).toBe("/about");
   });
 
   it("knows every frozen slug by default", async () => {

@@ -108,6 +108,16 @@ state.json                    # arXiv ids already included (gitignored)
 com.user.researchdigest.plist # launchd template
 ```
 
+## The web app at /
+
+`https://afterword.fyi/` serves the Afterword web app, an Angular static site that lives in its own repo, [GoldenHCH/afterword_build_doc](https://github.com/GoldenHCH/afterword_build_doc) (`app/`). `npm run build` runs `scripts/build-app.js` first: it shallow-clones the app repo, runs `yarn install --frozen-lockfile --ignore-scripts` and `yarn build` in `app/` (with a scrubbed environment, so none of this project's secrets reach the app's code), and copies `app/dist/afterword/browser/*` into `public/`. Only an allowlist of files is copied (`index.html`, favicons, the manifest and the hashed `chunk`/`main`/`polyfills`/`styles` assets); any other file fails the build. `scripts/build-site.js` runs second, so its generated pages win any collision. The app's `index.html` is what `/` serves; `vercel.json` rewrites its client routes (`/sign-in`, `/notes`, `/briefings`, `/briefings/:id`, `/library`) to it. All of that output is gitignored. For local site work without the app, run `npm run build:site`.
+
+The old landing page is now at `/about` (`public/about.html`).
+
+**Which version.** The default ref is `main`, and the build log prints the commit it resolved. To pin, set `AFTERWORD_APP_REF` in the Vercel project's environment variables to a branch, a tag or a 40-character commit SHA.
+
+**Going live.** A change to the app repo reaches the site only when this project redeploys. Push to this repo's `main`, or run `vercel redeploy <current production deployment url>` (that rebuilds with the app's latest `main`).
+
 ## Connector env vars
 
 The `/mcp` connector (`api/mcp.js`) can join the Afterword app (the Firebase

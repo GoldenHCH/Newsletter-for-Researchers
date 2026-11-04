@@ -6,7 +6,7 @@ import { DATA } from "../src/site.js";
 import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
-describe("the landing page at /", () => {
+describe("the landing page at /about", () => {
   it("is the one indexable page: headline, description, no find field", () => {
     const html = renderIndexPage();
     expect(html).not.toContain('name="robots"');
@@ -78,14 +78,14 @@ describe("the landing page at /", () => {
     expect(ownCopy(html)).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
   });
 
-  it("the build writes public/index.html, which is never committed", async () => {
+  it("the build writes public/about.html, which is never committed", async () => {
     const out = mkdtempSync(path.join(tmpdir(), "afterword-index-"));
     try {
       await writeIndexPage(out, { openSignup: true });
-      expect(readFileSync(path.join(out, "index.html"), "utf8")).toBe(renderIndexPage({ openSignup: true }));
+      expect(readFileSync(path.join(out, "about.html"), "utf8")).toBe(renderIndexPage({ openSignup: true }));
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
-    expect(readFileSync(new URL("../.gitignore", import.meta.url), "utf8").split("\n")).toContain("public/index.html");
+    expect(readFileSync(new URL("../.gitignore", import.meta.url), "utf8").split("\n")).toContain("public/about.html");
   });
 });

@@ -87,7 +87,7 @@ describe("/o/<slug>/<kind>/<n> paper open route", () => {
     for (const slug of ["nobody-here", "", "../etc", undefined]) {
       const res = fakeRes();
       await createHandler({ known, target, log })({ query: { slug, kind: "idea", n: "1" } }, res);
-      expect(res.headers.location).toBe("/");
+      expect(res.headers.location).toBe("/about");
     }
     expect(log).not.toHaveBeenCalled();
   });
