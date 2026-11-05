@@ -1,8 +1,10 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { isProceedingsDoi, paperLabel, paperTitle } from "./accounts.js";
 import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
-import { KIND_LABELS } from "./notes.js";
+import { CALLS_PER_HOUR } from "./connector.js";
+import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
+import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
 // form), /unsubscribe and /privacy. All follow DESIGN.md (The Index Card).
@@ -116,9 +118,38 @@ ${apps}
 ${list}`;
 }
 
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// The reader's assistant limits at a multiplier (src/referrals.js).
+export const limitsText = (m) =>
+  `${scaled(CALLS_PER_HOUR, m)} paper searches an hour, ${scaled(NOTES_PER_DAY, m)} notes a day and ${scaled(OPEN_NOTES, m)} open notes`;
+
+// "Invite a colleague": the reader's invite link, what it has earned and
+// their limits now. invite is referrals.summary(), or null when it couldn't
+// be loaded (the section is left out then).
+export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
+  if (!invite?.code) return "";
+  const { code, counted, waiting, invited, multiplier: m } = invite;
+  const earned = [
+    counted ? `${plural(counted, "colleague")} joined and used Afterword` : "",
+    waiting ? `${plural(waiting, "colleague")} joined and ${waiting === 1 ? "hasn’t" : "haven’t"} used it yet` : "",
+    invited ? "you joined through an invite" : "",
+  ].filter(Boolean);
+  const meta = [
+    earned.length ? `${earned.join(" · ")}.` : "",
+    `Your assistant’s limits now: ${limitsText(m)}.`,
+    m >= MAX_MULTIPLIER ? "That’s the most invites can raise them." : "",
+  ].filter(Boolean);
+  return `<h2 class="title" id="invite">Invite a colleague</h2>
+<p>Send a labmate your link. Each colleague who joins through it and uses Afterword in their assistant raises your limits by half, up to ${MAX_MULTIPLIER} times the usual. They start with half again on theirs.</p>
+<p class="server"><code>${escapeHtml(inviteUrl(origin, code))}</code></p>
+<p class="meta">${escapeHtml(meta.join(" "))}</p>`;
+}
+
 // openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
 // connector: { notes, paused, connections } for the notes block, or null when
-// they couldn't be loaded. serverUrl: this deployment's /mcp.
+// they couldn't be loaded. invite: referrals.summary(), or null. origin: this
+// deployment's origin, for the invite link. serverUrl: this deployment's /mcp.
 export function renderAccountPage({
   email,
   account,
@@ -127,6 +158,8 @@ export function renderAccountPage({
   openSignup = false,
   request = null,
   connector = { notes: [], paused: false, connections: [] },
+  invite = null,
+  origin = PRODUCTION_ORIGIN,
   serverUrl = resourceUrl(PRODUCTION_ORIGIN),
 }) {
   const list = follows.length
@@ -153,6 +186,7 @@ ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
 ${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
 ${notesBlock(connector)}
+${inviteBlock(invite, origin)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });
@@ -184,7 +218,7 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false 
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
-<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it.</p>
+<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
 <p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
@@ -210,6 +244,7 @@ ${
 ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one, with the time you saved it;</li>
 <li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
 <li>if you connect an AI assistant: the notes it saves, each with the app that saved it, kept 90 days from when your assistant last read it and deletable one by one on your account page, and whether you’ve paused saving;</li>
+<li>your invite code, made when you first see it on your account page. If someone joins through your link, we store that they did, whether they’ve used Afterword in their assistant yet, and a one-way hash of their email address with dots and “+” tags removed, so one inbox counts once. You see only how many joined, never who. If you joined through someone’s link, the same row records that.</li>
 <li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>

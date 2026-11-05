@@ -3,6 +3,7 @@ import { renderAccountPage, renderSignInPage } from "../src/accountPages.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
+import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 
 // /account (vercel.json rewrite). GET: the signed-in view (followed papers,
 // the next briefing date, the connector card and what the reader's assistant
@@ -13,6 +14,10 @@ import { openSignupEnabled } from "../src/openSignup.js";
 // connector controls (src/notes.js, src/oauth.js), then back to the card.
 // With OPEN_SIGNUP on it also shows the reader's page request and the
 // "Not at SIGDOC?" link.
+// GET ?invite=<code> (vercel.json rewrites /invite/<code> here): sets the
+// aw_ref cookie for 30 days and goes to /connect, so an account the visitor
+// makes is credited to the inviter (api/verify.js, src/referrals.js). A code
+// of the wrong shape goes to /connect with no cookie.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
@@ -22,6 +27,7 @@ export function createHandler({
   store = () => defaultStore(),
   notes = () => defaultNoteStore(),
   oauth = () => defaultOAuthStore(),
+  referrals = () => defaultReferralStore(),
   now = () => new Date(),
   env = process.env,
 } = {}) {
@@ -33,6 +39,17 @@ export function createHandler({
       return { notes: list, paused, connections };
     } catch (err) {
       console.error(`[account] connector: ${err.message}`);
+      return null;
+    }
+  }
+
+  // The invite link and what it has earned, or null when it can't be loaded
+  // (before migration 009 has run), so the rest of the page still shows.
+  async function invite(userId) {
+    try {
+      return await referrals().summary(userId);
+    } catch (err) {
+      console.error(`[account] invite: ${err.message}`);
       return null;
     }
   }
@@ -51,6 +68,8 @@ export function createHandler({
   }
 
   return async function handler(req, res) {
+    const code = req.method === "GET" ? req.query?.invite : undefined;
+    if (code !== undefined) return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     const token = readCookie(req, SESSION_COOKIE);
     try {
       const db = store();
@@ -84,6 +103,8 @@ export function createHandler({
           openSignup,
           request,
           connector: await connector(user.user_id),
+          invite: await invite(user.user_id),
+          origin: connectorOrigin(req, env),
           serverUrl: resourceUrl(connectorOrigin(req, env)),
         }),
         headers: NO_FRAME,

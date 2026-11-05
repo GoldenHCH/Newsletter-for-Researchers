@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { Timestamp } from "firebase-admin/firestore";
 import { UNVERIFIED, createFirestoreNoteStore, createUidFor, toDoc } from "../src/firestoreNotes.js";
-import { OPEN_NOTES, checkNote, defaultNoteStore } from "../src/notes.js";
+import { NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore } from "../src/notes.js";
+import { hash } from "../src/accounts.js";
 import { readServiceAccount } from "../src/firebase.js";
 
 const USER = "8f4e2c1a-0000-4000-8000-000000000001";
@@ -76,10 +77,13 @@ const fakeSql = (rows = {}) => {
   return { sql, queries };
 };
 
-function setup({ docs = [] } = {}) {
+function setup({ docs = [], today = 0 } = {}) {
   const firestore = fakeFirestore();
   for (const [id, data] of docs) firestore.docs.set(id, data);
-  const { sql, queries } = fakeSql({ "select work_paused": () => [{ work_paused: true }] });
+  const { sql, queries } = fakeSql({
+    "select work_paused": () => [{ work_paused: true }],
+    "select count(*)::int as today from mcp_calls": () => [{ today }],
+  });
   const uidFor = vi.fn(async (userId) => UIDS[userId]);
   const store = createFirestoreNoteStore({ firestore, auth: null, sql, uidFor });
   return { firestore, store, sql, queries, uidFor };
@@ -122,6 +126,42 @@ describe("Firestore notes: record", () => {
     expect(firestore.docs.size).toBe(OPEN_NOTES + 1);
     firestore.docs.set("n0", { ...firestore.docs.get("n0"), status: "resolved" });
     expect(await store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }))).toEqual({ id: "note1" });
+  });
+
+  it(`refuses at ${NOTES_PER_DAY} saves a day, counted in Neon's mcp_calls under the account's hash`, async () => {
+    const caller = hash(`user:${USER}`);
+    const full = setup({ today: NOTES_PER_DAY });
+    expect(await full.store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }))).toEqual({ limited: "day" });
+    expect(full.firestore.docs.size).toBe(0);
+    expect(full.queries[0].values).toEqual([caller]);
+
+    const room = setup({ today: NOTES_PER_DAY - 1 });
+    expect(await room.store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }))).toEqual({ id: "note1" });
+    const logged = room.queries.find((q) => q.text.startsWith("insert into mcp_calls"));
+    expect(logged.text).toContain("values ('record_work', ?, ?)");
+    expect(logged.values).toEqual([caller, caller]);
+  });
+
+  it("takes the account's raised limits when given", async () => {
+    const day = setup({ today: NOTES_PER_DAY });
+    expect(await day.store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }), { perDay: NOTES_PER_DAY + 1, open: OPEN_NOTES })).toEqual({ id: "note1" });
+    const full = Array.from({ length: OPEN_NOTES }, (_, i) => [`n${i}`, appNote("uid-ann")]);
+    const open = setup({ docs: full });
+    expect(await open.store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }), { perDay: NOTES_PER_DAY, open: OPEN_NOTES + 1 })).toEqual({ id: "note1" });
+  });
+
+  it("keeps the note when the day's log can't be written", async () => {
+    const { store, sql, firestore } = setup();
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const original = sql.getMockImplementation();
+    sql.mockImplementation(async (strings, ...values) => {
+      if (strings.join("?").includes("insert into mcp_calls")) throw new Error("down");
+      return original(strings, ...values);
+    });
+    expect(await store.record(USER, "dcr_x", note({ kind: "stuck", summary: "x y z" }))).toEqual({ id: "note1" });
+    expect(firestore.docs.size).toBe(1);
+    expect(quiet).toHaveBeenCalledWith("[notes] day count: down");
+    quiet.mockRestore();
   });
 });
 

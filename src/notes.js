@@ -90,14 +90,15 @@ export function createNoteStore(sql, { random = Math.random } = {}) {
     },
 
     // Saves a note unless the account is over a limit: { id } or { limited: "day" | "open" }.
-    async record(userId, clientId, note) {
+    // limits: this account's caps, raised by invites (src/referrals.js).
+    async record(userId, clientId, note, limits = { perDay: NOTES_PER_DAY, open: OPEN_NOTES }) {
       await maybePurge();
       const [counts] = await sql`
         select count(*) filter (where observed_at > now() - interval '1 day')::int as today,
                count(*) filter (where status = 'open' and expires_at > now())::int as open
         from work_items where user_id = ${userId}`;
-      if (counts.today >= NOTES_PER_DAY) return { limited: "day" };
-      if (counts.open >= OPEN_NOTES) return { limited: "open" };
+      if (counts.today >= limits.perDay) return { limited: "day" };
+      if (counts.open >= limits.open) return { limited: "open" };
       const [row] = await sql`
         insert into work_items (user_id, client_id, kind, summary, detail, angle, keywords, project)
         values (${userId}, ${clientId}, ${note.kind}, ${note.summary}, ${note.detail}, ${note.angle}, ${note.keywords}::text[], ${note.project})

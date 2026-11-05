@@ -188,16 +188,19 @@ export function createStore(sql) {
 
     // Creates the account row if needed and follows the papers. Following
     // again after an unsubscribe is a new request, so it turns emails back on.
+    // created: this call made the account row (api/verify.js credits an invite then).
     async follow(userId, dois, isAuthor) {
-      await sql`
+      const made = await sql`
         insert into accounts (user_id, unsubscribe_token) values (${userId}, ${newUnsubscribeToken()})
-        on conflict (user_id) do nothing`;
-      if (!dois.length) return;
+        on conflict (user_id) do nothing returning user_id`;
+      const created = made.length > 0;
+      if (!dois.length) return { created };
       await sql`update accounts set unsubscribed_at = null where user_id = ${userId}`;
       await sql`
         insert into follows (user_id, doi, is_author)
         select ${userId}::uuid, doi, ${isAuthor} from unnest(${dois}::text[]) as doi
         on conflict (user_id, doi) do update set is_author = follows.is_author or excluded.is_author`;
+      return { created };
     },
 
     async sessionUser(token) {
