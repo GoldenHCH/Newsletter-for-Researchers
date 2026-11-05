@@ -15,7 +15,7 @@ export const OPENAI_RANGES_URL = "https://openai.com/chatgpt-connectors.json";
 // Claude's hosted apps call connectors from this range (Claude connector docs,
 // "Network reference").
 export const ANTHROPIC_RANGES = ["160.79.104.0/21"];
-export const ASSISTANT_CALLS_PER_HOUR = 200; // one assistant address serves many readers
+export const ASSISTANT_CALLS_PER_HOUR = 100; // one assistant address serves many readers
 export const RANGES_TTL_MS = 24 * 3600 * 1000;
 export const RANGES_RETRY_MS = 5 * 60 * 1000;
 const RANGES_TIMEOUT_MS = 3000;

@@ -610,7 +610,7 @@ describe("/mcp", () => {
     expect(status).toBe(200);
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toBe(LIMITED);
-    expect(LIMITED).toBe("Afterword answers 20 paper searches an hour from one user or network address, and this one has used them. Try again in an hour.");
+    expect(LIMITED).toBe("Afterword answers 10 paper searches an hour from one user or network address, and this one has used them. Try again in an hour.");
     expect(find).not.toHaveBeenCalled();
   });
 

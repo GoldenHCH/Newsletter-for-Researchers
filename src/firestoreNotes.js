@@ -1,5 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
-import { OPEN_NOTES } from "./notes.js";
+import { hash } from "./accounts.js";
+import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 
 // The connector's notes in the Afterword app's Firestore (Phase 05): what the
 // reader's assistant saves with record_work lands in `notes/`, the collection
@@ -11,10 +12,10 @@ import { OPEN_NOTES } from "./notes.js";
 // see createUidFor). Pausing stays in Neon (accounts.work_paused), next to the
 // rest of the account.
 //
-// Documents carry exactly the app's INote fields, with source "mcp". Two
-// things the Neon store does are dropped here: the daily cap (NOTES_PER_DAY)
-// and the 90-day expiry. The app owns the notes now and shows them until the
-// reader resolves or deletes them, so only the open-notes cap holds.
+// Documents carry exactly the app's INote fields, with source "mcp". The
+// Neon store's 90-day expiry is dropped here: the app owns the notes now and
+// shows them until the reader resolves or deletes them. Both caps hold: the
+// open notes are counted in Firestore, the day's saves in Neon (see record).
 //
 // Note ids are Firestore document ids. One that isn't the shape of one (a
 // slash would reach another collection) is treated as no note at all.
@@ -101,12 +102,27 @@ export function createFirestoreNoteStore({ firestore, auth, sql, uidFor = create
       await sql`update accounts set work_paused = ${paused} where user_id = ${userId}`;
     },
 
-    // Saves a note unless the reader has OPEN_NOTES open: { id } or { limited: "open" }.
-    async record(userId, clientId, note) {
+    // Saves a note unless the account is over a limit: { id } or { limited: "day" | "open" }.
+    // limits: this account's caps, raised by invites (src/referrals.js).
+    // The day's saves are counted in Neon's mcp_calls (tool record_work, the
+    // account's hash standing in for the address), not in Firestore: counting
+    // them there would need a new composite index in the app's project.
+    async record(userId, clientId, note, limits = { perDay: NOTES_PER_DAY, open: OPEN_NOTES }) {
+      const caller = hash(`user:${userId}`);
+      const [day] = await sql`
+        select count(*)::int as today from mcp_calls
+        where tool = 'record_work' and caller_hash = ${caller} and ts > now() - interval '1 day'`;
+      if (day.today >= limits.perDay) return { limited: "day" };
       const uid = await uidFor(userId);
       const counted = await notes().where("userId", "==", uid).where("status", "==", "open").count().get();
-      if (counted.data().count >= OPEN_NOTES) return { limited: "open" };
+      if (counted.data().count >= limits.open) return { limited: "open" };
       const ref = await notes().add(toDoc(uid, note));
+      // The note is saved either way: a save the log missed only loosens today's cap.
+      try {
+        await sql`insert into mcp_calls (tool, caller_hash, ip_hash) values ('record_work', ${caller}, ${caller})`;
+      } catch (err) {
+        console.error(`[notes] day count: ${err.message}`);
+      }
       return { id: ref.id };
     },
 

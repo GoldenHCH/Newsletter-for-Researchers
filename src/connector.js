@@ -23,7 +23,7 @@ export const ABOUT_MAX = 500;
 export const RESULTS = 5;
 export const POOL = 25;
 export const YEARS = 3;
-export const CALLS_PER_HOUR = 20;
+export const CALLS_PER_HOUR = 10;
 export const PURGE_EVERY = 20; // calls, on average, between purges of rows past 15 days
 export const ABSTRACT_WORDS = 60;
 // Up to ten words of the reader's text go to OpenAlex, never the whole text,

@@ -7,6 +7,7 @@ import {
   normalizeEmail,
   pickDois,
   readBody,
+  readCookie,
   redirect,
   send,
   sessionCookie,
@@ -15,6 +16,8 @@ import {
 import { codeStep, doneStep, emailStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
 import { safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
+import { REF_COOKIE, clearRefCookie, defaultReferralStore } from "../src/referrals.js";
+import { trackSignup } from "../src/analytics.js";
 
 // POST /api/verify: check the 6-digit code. A good code verifies the email,
 // creates or signs in the Neon Auth account, follows the papers and sets the
@@ -25,10 +28,21 @@ import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 // A sign-in goes to /account, or to return_to when that is a same-origin
 // /oauth/authorize path (src/oauth.js safeReturnTo): the connector's consent
 // page. Anything else in return_to is dropped, so it can't be an open redirect.
+// A new account made while the aw_ref cookie is set (an invite link, opened
+// in the last 30 days) is recorded as the inviter's referral
+// (src/referrals.js), and the cookie is cleared on any good code. A referral
+// that can't be saved never blocks the sign-in.
+// A new account also sends a signed_up event to PostHog (src/analytics.js).
 
 const CODE_ERRORS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS"]);
 
-export function createHandler({ store = () => defaultStore(), auth = () => neonAuth(), now = () => new Date() } = {}) {
+export function createHandler({
+  store = () => defaultStore(),
+  auth = () => neonAuth(),
+  referrals = () => defaultReferralStore(),
+  track = trackSignup,
+  now = () => new Date(),
+} = {}) {
   return async function handler(req, res) {
     if (req.method !== "POST") {
       return send(res, 405, { json: { error: "method_not_allowed" }, headers: { Allow: "POST" } });
@@ -41,6 +55,7 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
     const request = openSignupEnabled() && mode === "follow" ? pickRequest(body) : null;
     const dois = pickDois(body.doi, undefined, request?.doi);
     const author = isChecked(body.author);
+    const invite = readCookie(req, REF_COOKIE);
     const json = wantsJson(req);
     const reply = (status, fragment, error, headers) =>
       json
@@ -66,15 +81,26 @@ export function createHandler({ store = () => defaultStore(), auth = () => neonA
         throw new Error(`Neon Auth ${result.status}: ${result.data?.code ?? "no session"}`);
       }
       // Picking their name on the paper's author list is the author claim.
-      await store().follow(userId, dois, author || Boolean(request?.authorId));
+      const followed = await store().follow(userId, dois, author || Boolean(request?.authorId));
       if (request) created = Boolean(await store().createPageRequest(userId, request));
+      if (followed?.created && invite) {
+        try {
+          await referrals().attribute(userId, invite, email);
+        } catch (err) {
+          console.error(`[verify] referral: ${err.message}`);
+        }
+      }
+      if (followed?.created) {
+        await track({ userId, flow: mode, paperCount: dois.length, invited: Boolean(invite), pageRequest: Boolean(request) });
+      }
       session = result.data;
     } catch (err) {
       console.error(`[verify] ${err.message}`);
       return reply(502, codeStep({ email, dois, author, mode, request, returnTo, error: "send_failed" }), "send_failed");
     }
 
-    const cookie = { "Set-Cookie": sessionCookie(session.token, session.session?.expiresAt) };
+    const signedIn = sessionCookie(session.token, session.session?.expiresAt);
+    const cookie = { "Set-Cookie": invite ? [signedIn, clearRefCookie()] : signedIn };
     if (mode === "signin") {
       const next = returnTo ?? "/account";
       return json ? send(res, 200, { json: { ok: true, redirect: next }, headers: cookie }) : redirect(res, next, cookie);

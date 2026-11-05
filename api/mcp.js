@@ -7,6 +7,7 @@ import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallL
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
+import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
 // /mcp (vercel.json rewrites it here): Afterword as a remote MCP connector for
@@ -240,18 +241,27 @@ export const NOTES_UNAVAILABLE = "Afterword couldn't reach the user's notes just
 export const SIGN_IN = "This needs the user's Afterword account. Ask them to connect it: sign in when the Connect button appears.";
 export const ITEM_NEEDS_SIGN_IN = "item_id needs the user's Afterword account connected. Describe the problem in `about` instead.";
 export const paused = (account) => `The user has paused saving on their Afterword account, so nothing was saved. They can turn it back on at ${account}.`;
-export const DAY_LIMIT = `Afterword saves up to ${NOTES_PER_DAY} notes a day per account, and today's are used. Try again tomorrow.`;
+// A signed-in reader's limits scale with their invites (src/referrals.js), so
+// their messages say the number that applies and, below the most invites can
+// give, how to raise it. link is their invite link, or null.
+const invitePitch = (link) =>
+  link ? ` The user can raise it: each colleague who joins Afterword through their invite link, ${link}, and uses it adds half again, up to ${MAX_MULTIPLIER} times the usual.` : "";
+export const accountLimited = (n, link = null) =>
+  `Afterword answers ${n} paper searches an hour on this account, and this hour's are used. Try again in an hour.${invitePitch(link)}`;
+export const dayLimit = (n, link = null) =>
+  `Afterword saves up to ${n} notes a day on this account, and today's are used. Try again tomorrow.${invitePitch(link)}`;
 export const LIBRARY_OFF = "The Library isn't connected on this deployment yet.";
 export const LIBRARY_UNAVAILABLE = "Afterword couldn't reach the Library just now. Try again in a minute.";
 export const LIBRARY_EMPTY = "Nothing in the Library matched those words yet. The user saves items from their briefing in the Afterword app.";
-export const openLimit = (account) => `This account already has ${OPEN_NOTES} open notes, the most Afterword keeps. Ask the user to resolve or delete some, here or at ${account}.`;
+export const openLimit = (account, n = OPEN_NOTES, link = null) =>
+  `This account already has ${n} open notes, the most Afterword keeps for it. Ask the user to resolve or delete some, here or at ${account}.${invitePitch(link)}`;
 
 // The tool error that makes ChatGPT show its sign-in button.
 export function signInError(origin) {
   return { ...toolError(SIGN_IN), _meta: { "mcp/www_authenticate": [wwwAuthenticate(origin, { error: "invalid_token", description: "Connect your Afterword account to use this tool" })] } };
 }
 
-async function findPapersTool(args, { identity, log, find, source, logTimeoutMs, auth, notes, chatgpt, origin }) {
+async function findPapersTool(args, { identity, log, find, source, logTimeoutMs, auth, notes, chatgpt, origin, limitedText = async () => LIMITED }) {
   let words = args?.about;
   let item = null;
   if (args?.item_id != null) {
@@ -272,7 +282,7 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
   if (error) return toolError(error);
   try {
     const { limited } = await withTimeout(log().logCall({ tool: FIND_PAPERS.name, ...identity }), logTimeoutMs, "call log");
-    if (limited) return toolError(LIMITED);
+    if (limited) return toolError(await limitedText());
   } catch (err) {
     console.error(`[mcp] call log: ${err.message}`);
     if (err.code !== "TIMEOUT") return toolError(UNAVAILABLE);
@@ -287,7 +297,7 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
   }
 }
 
-async function workTool(name, args, { auth, notes, origin }) {
+async function workTool(name, args, { auth, notes, origin, tierOf, linkFor }) {
   const db = notes();
   const account = `${origin}/account`;
   const { userId } = auth;
@@ -295,9 +305,11 @@ async function workTool(name, args, { auth, notes, origin }) {
     if (await db.paused(userId)) return toolError(paused(account));
     const { note, error } = checkNote(args);
     if (error) return toolError(error);
-    const saved = await db.record(userId, auth.clientId, note);
-    if (saved.limited === "day") return toolError(DAY_LIMIT);
-    if (saved.limited === "open") return toolError(openLimit(account));
+    const m = await tierOf(userId);
+    const limits = { perDay: scaled(NOTES_PER_DAY, m), open: scaled(OPEN_NOTES, m) };
+    const saved = await db.record(userId, auth.clientId, note, limits);
+    if (saved.limited === "day") return toolError(dayLimit(limits.perDay, await linkFor(userId, m)));
+    if (saved.limited === "open") return toolError(openLimit(account, limits.open, await linkFor(userId, m)));
     return text(`Saved note ${saved.id} (${KIND_LABELS[note.kind].toLowerCase()}): ${note.summary}\nTell the user in one line what you saved. They can see and delete notes, or pause saving, at ${account}.`);
   }
   if (name === GET_WORK_CONTEXT.name) {
@@ -411,8 +423,31 @@ export function createServer({
   auth = null,
   notes = () => defaultNoteStore(),
   library = () => defaultLibrary(),
+  referrals = () => defaultReferralStore(),
   origin = PRODUCTION_ORIGIN,
 }) {
+  // The reader's limit multiplier (src/referrals.js), counting their own
+  // referral on first use. 1 when it can't be read (before migration 009).
+  async function tierOf(userId) {
+    try {
+      return await referrals().use(userId);
+    } catch (err) {
+      console.error(`[mcp] referrals: ${err.message}`);
+      return 1;
+    }
+  }
+  // The reader's invite link for a limit message: null once invites can't
+  // raise the limit further, or when the link can't be made.
+  async function linkFor(userId, m) {
+    if (m >= MAX_MULTIPLIER) return null;
+    try {
+      const code = await referrals().code(userId);
+      return code ? inviteUrl(origin, code) : null;
+    } catch (err) {
+      console.error(`[mcp] invite link: ${err.message}`);
+      return null;
+    }
+  }
   const server = new Server({ name: "afterword", title: "Afterword", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.onerror = logProtocolError;
   const tools = toolsFor(source);
@@ -420,9 +455,18 @@ export function createServer({
   server.setRequestHandler("tools/call", async ({ params }) => {
     if (params.name === FIND_PAPERS.name) {
       const identity = identify(params._meta, ip, await ranges());
-      // A signed-in reader is counted as their account, whatever address they call from.
-      const caller = auth ? { caller: `user:${auth.userId}`, callerLimit: CALLS_PER_HOUR } : {};
-      return findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin });
+      let caller = {};
+      let limitedText;
+      if (auth) {
+        // A signed-in reader is counted as their account, whatever address
+        // they call from, at their own limit. The address cap doesn't apply:
+        // everyone on claude.ai calls from Anthropic's few addresses.
+        const m = await tierOf(auth.userId);
+        const n = scaled(CALLS_PER_HOUR, m);
+        caller = { caller: `user:${auth.userId}`, callerLimit: n, ipLimit: Infinity };
+        limitedText = async () => accountLimited(n, await linkFor(auth.userId, m));
+      }
+      return findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin, limitedText });
     }
     if (!WORK_TOOLS.has(params.name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     if (!auth) {
@@ -435,7 +479,7 @@ export function createServer({
       return result;
     }
     try {
-      const result = await workTool(params.name, params.arguments, { auth, notes, origin });
+      const result = await workTool(params.name, params.arguments, { auth, notes, origin, tierOf, linkFor });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
       return result;
     } catch (err) {
@@ -493,6 +537,7 @@ export function createHandler({
   env = process.env,
   notes = () => defaultNoteStore(env),
   library = () => defaultLibrary(env),
+  referrals = () => defaultReferralStore(env),
   oauthServer = createOAuthHandler({ ranges, env }),
 } = {}) {
   const source = env.AFTERWORD_API_ORIGIN ? "Afterword" : "OpenAlex";
@@ -537,7 +582,7 @@ export function createHandler({
       return send(res, 401, { ...rpcError(-32001, "This tool needs the user's Afterword account. Connect it to continue.", body?.id), headers: challenge() });
     }
 
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, origin });
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, origin });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

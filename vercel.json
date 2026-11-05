@@ -30,6 +30,10 @@
       "destination": "/api/account"
     },
     {
+      "source": "/invite/:code",
+      "destination": "/api/account?invite=:code"
+    },
+    {
       "source": "/unsubscribe",
       "destination": "/api/unsubscribe"
     },

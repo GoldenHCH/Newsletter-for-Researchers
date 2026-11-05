@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, DAY_LIMIT, SIGN_IN, createHandler as mcpHandler } from "../api/mcp.js";
+import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
 import { createHandler as signupHandler } from "../api/signup.js";
@@ -824,8 +824,13 @@ async function serve(handler) {
 
 const MCP_HEADERS = { "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "198.51.100.7", host: "afterword.fyi" };
 
+// The referral store at the usual limits, unless a test says otherwise.
+function fakeReferrals(over = {}) {
+  return { use: vi.fn().mockResolvedValue(1), code: vi.fn().mockResolvedValue("AbCd1234"), ...over };
+}
+
 async function mcpCall(deps, method, params, headers = {}) {
-  const { url, close } = await serve(mcpHandler({ ranges, env: ENV, log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: false }) }), find: vi.fn().mockResolvedValue([]), ...deps }));
+  const { url, close } = await serve(mcpHandler({ ranges, env: ENV, log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: false }) }), find: vi.fn().mockResolvedValue([]), referrals: () => fakeReferrals(), ...deps }));
   try {
     const res = await fetch(url, { method: "POST", headers: { ...MCP_HEADERS, ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) });
     return { status: res.status, headers: res.headers, body: await res.json() };
@@ -920,7 +925,8 @@ describe("/mcp sign-in", () => {
       bearer,
     );
     expect(res.body.result.isError).toBeUndefined();
-    expect(notes.record).toHaveBeenCalledWith(USER, DCR, {
+    expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), { perDay: NOTES_PER_DAY, open: OPEN_NOTES });
+    expect(notes.record.mock.calls[0][2]).toEqual({
       kind: "stuck",
       summary: "Coding agreement drops after round two; key [secret]",
       detail: null,
@@ -941,13 +947,60 @@ describe("/mcp sign-in", () => {
 
     const day = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) });
     const b = await callTool({ oauth: () => liveToken(), notes: () => day }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
-    expect(b.body.result.content[0].text).toBe(DAY_LIMIT);
-    expect(DAY_LIMIT).toContain(`${NOTES_PER_DAY} notes a day`);
+    expect(b.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY, `${ORIGIN}/invite/AbCd1234`));
+    expect(b.body.result.content[0].text).toContain(`${NOTES_PER_DAY} notes a day`);
 
     const open = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "open" }) });
     const c = await callTool({ oauth: () => liveToken(), notes: () => open }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
     expect(c.body.result.isError).toBe(true);
     expect(c.body.result.content[0].text).toContain(`${OPEN_NOTES} open notes`);
+  });
+
+  it("record_work scales the limits by the reader's invites, and names their invite link until the most", async () => {
+    const notes = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) });
+    const twice = fakeReferrals({ use: vi.fn().mockResolvedValue(2) });
+    const a = await callTool({ oauth: () => liveToken(), notes: () => notes, referrals: () => twice }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
+    expect(twice.use).toHaveBeenCalledWith(USER);
+    expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), { perDay: NOTES_PER_DAY * 2, open: OPEN_NOTES * 2 });
+    expect(a.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY * 2, `${ORIGIN}/invite/AbCd1234`));
+    expect(a.body.result.content[0].text).toContain(`each colleague who joins Afterword through their invite link, ${ORIGIN}/invite/AbCd1234, and uses it adds half again, up to 3 times the usual.`);
+
+    const open = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "open" }) });
+    const most = fakeReferrals({ use: vi.fn().mockResolvedValue(3) });
+    const b = await callTool({ oauth: () => liveToken(), notes: () => open, referrals: () => most }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
+    expect(b.body.result.content[0].text).toBe(openLimit(`${ORIGIN}/account`, OPEN_NOTES * 3, null));
+    expect(b.body.result.content[0].text).not.toContain("invite");
+    expect(most.code).not.toHaveBeenCalled();
+  });
+
+  it("record_work keeps the usual limits when the invites can't be read", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const notes = fakeNotes();
+    const broken = fakeReferrals({ use: vi.fn().mockRejectedValue(new Error("relation \"referrals\" does not exist")) });
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, referrals: () => broken }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
+    expect(res.body.result.isError).toBeUndefined();
+    expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), { perDay: NOTES_PER_DAY, open: OPEN_NOTES });
+    expect(quiet).toHaveBeenCalledWith('[mcp] referrals: relation "referrals" does not exist');
+    quiet.mockRestore();
+  });
+
+  it("a signed-in find_papers counts the account at its own scaled limit, free of the address cap", async () => {
+    const logCall = vi.fn().mockResolvedValue({ limited: false });
+    const twice = fakeReferrals({ use: vi.fn().mockResolvedValue(1.5) });
+    await callTool({ oauth: () => liveToken(), log: () => ({ logCall }), referrals: () => twice }, "find_papers", { about: "intercoder reliability" }, bearer);
+    expect(logCall).toHaveBeenCalledWith(expect.objectContaining({ caller: `user:${USER}`, callerLimit: Math.floor(CALLS_PER_HOUR * 1.5), ipLimit: Infinity }));
+
+    const limited = vi.fn().mockResolvedValue({ limited: true });
+    const res = await callTool({ oauth: () => liveToken(), log: () => ({ logCall: limited }), referrals: () => twice }, "find_papers", { about: "intercoder reliability" }, bearer);
+    expect(res.body.result.content[0].text).toBe(accountLimited(Math.floor(CALLS_PER_HOUR * 1.5), `${ORIGIN}/invite/AbCd1234`));
+
+    // Without a token the caller is the address, at the usual caps, and no invite is read.
+    const anon = vi.fn().mockResolvedValue({ limited: false });
+    const none = fakeReferrals();
+    await callTool({ log: () => ({ logCall: anon }), referrals: () => none }, "find_papers", { about: "intercoder reliability" });
+    expect(anon.mock.calls[0][0].callerLimit).toBe(CALLS_PER_HOUR);
+    expect(anon.mock.calls[0][0].ipLimit).toBe(CALLS_PER_HOUR);
+    expect(none.use).not.toHaveBeenCalled();
   });
 
   it("record_work refuses bad input in plain words", async () => {
