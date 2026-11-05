@@ -33,8 +33,8 @@ export const CIMD_MAX_BYTES = 64 * 1024;
 export const CIMD_TTL_MS = 24 * 3600 * 1000;
 // DCR registrations an hour from one IP; a known assistant address (OpenAI's
 // or Anthropic's ranges, src/callers.js) serves many readers.
-export const DCR_PER_HOUR = 10;
-export const DCR_ASSISTANT_PER_HOUR = 200;
+export const DCR_PER_HOUR = 5;
+export const DCR_ASSISTANT_PER_HOUR = 100;
 const MAX_URI = 512;
 const MAX_REDIRECTS = 10;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);

@@ -12,7 +12,7 @@ import { publicPapers } from "./publicAuthors.js";
 // optional "working on" answer and the code-send log.
 
 // Eng A2 (D7 = A), applied to code sends.
-export const LIMITS = { perAddress: 3, perIp: 10 };
+export const LIMITS = { perAddress: 2, perIp: 5 };
 export const FIRST_BRIEFING = "2026-11-02";
 export const SESSION_COOKIE = "aw_session";
 const NEON_TIMEOUT_MS = 10_000;

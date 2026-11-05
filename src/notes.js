@@ -14,8 +14,8 @@ import { KINDS, redact } from "./work.js";
 // strings at the tool boundary for both; here they are the integer row ids,
 // written as text.
 
-export const NOTES_PER_DAY = 30;
-export const OPEN_NOTES = 200;
+export const NOTES_PER_DAY = 15;
+export const OPEN_NOTES = 100;
 export const PURGE_EVERY = 20; // note calls, on average, between purges of expired notes
 export const LIMITS = { summary: 300, detail: 800, angle: 300, keyword: 60, keywords: 8, project: 100 };
 export const KIND_LABELS = { working_on: "Working on", stuck: "Stuck on", question: "Open question" };
