@@ -11,6 +11,7 @@ import { defaultUidFor } from "./notes.js";
 // body holds the reader's words and is never put in an error or a log.
 
 const TIMEOUT_MS = 10000;
+export const KEY_HEADER = "x-afterword-key";
 // The global fetch when called, not when a factory below was made.
 const lateFetch = (...args) => fetch(...args);
 
@@ -19,7 +20,7 @@ async function call(path, body, env, fetchImpl) {
   if (!env.MCP_SHARED_KEY) throw new Error("MCP_SHARED_KEY is not set");
   const res = await fetchImpl(`${env.AFTERWORD_API_ORIGIN.replace(/\/+$/, "")}/${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-afterword-key": env.MCP_SHARED_KEY },
+    headers: { "content-type": "application/json", [KEY_HEADER]: env.MCP_SHARED_KEY },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -69,7 +70,14 @@ export function fromAfterwordPaper(p) {
 }
 
 // searchPapers' own caps on what it accepts: a request past them gets a 400.
+// These and the library caps below are copies of the app's
+// functions/src/mcp/connector.contract.json; src/afterwordContract.js checks
+// them against it on every Vercel build.
 export const PAPER_QUERY = { angleMin: 3, angleMax: 500, keywords: 8, keyword: 60 };
+
+// searchLibrary's caps, which search_library's schema repeats.
+export const LIBRARY_QUERY_MAX = 300;
+export const LIBRARY_LIMIT_MAX = 50;
 
 // What a note sends: its angle (or summary), trimmed and clipped, and its
 // keywords within the caps. A note saved before the caps, or by the app, can

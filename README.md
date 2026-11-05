@@ -118,6 +118,8 @@ The old landing page is now at `/about` (`public/about.html`).
 
 **Going live.** A change to the app repo reaches the site only when this project redeploys. Push to this repo's `main`, or run `vercel redeploy <current production deployment url>` (that rebuilds with the app's latest `main`).
 
+**The contract.** The app repo owns what its functions and this connector agree on (the `x-afterword-key` header, the `searchPapers` and `searchLibrary` caps, the `notes/` document fields and values) in `functions/src/mcp/connector.contract.json`. This project's copies live in `src/afterwordApi.js`, `src/firestoreNotes.js` and `src/work.js`; `src/afterwordContract.js` compares them, and `scripts/build-app.js` runs it against the app ref it builds, so a mismatch fails the Vercel build before it reaches the live connector. `test/afterwordContract.test.js` runs the same check against a checkout of the app next to this one (`../afterword_build_doc`, or `AFTERWORD_REPO`) and skips without one.
+
 ## Connector env vars
 
 The `/mcp` connector (`api/mcp.js`) can join the Afterword app (the Firebase
@@ -127,7 +129,7 @@ them set it keeps its notes in Neon and searches OpenAlex, as before.
 | Variable                   | What it switches on                                                       |
 |----------------------------|---------------------------------------------------------------------------|
 | `FIREBASE_SERVICE_ACCOUNT` | Notes go to the app's Firestore `notes/`. The service-account JSON as a string, or base64 of it. |
-| `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (e.g. `https://afterword-hackathon.web.app`). `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
+| `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (production: `https://afterword-fyi.web.app`). `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
 | `MCP_SHARED_KEY`           | Sent as `x-afterword-key` to both functions. The same value as the functions' `MCP_SHARED_KEY` secret. |
 
 `package.json` pins `jose` to `^5` for `jwks-rsa` (an `overrides` entry): `firebase-admin` pulls in `jwks-rsa`, which `require()`s `jose`, and `jose` 6 is ESM-only, which Vercel's Node 24 runtime refuses to `require()` (it works locally on newer Node, so tests never catch it). Drop the override once `jwks-rsa` ships a build that imports it dynamically.

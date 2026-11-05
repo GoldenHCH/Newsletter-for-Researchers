@@ -1,7 +1,7 @@
 import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
 import { ProtocolError, ProtocolErrorCode, Server, createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import { clientIp, hash, send } from "../src/accounts.js";
-import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
+import { LIBRARY_LIMIT_MAX, LIBRARY_QUERY_MAX, afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
@@ -201,9 +201,6 @@ export const FORGET_WORK = {
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   ...schemes(OAUTH),
 };
-
-export const LIBRARY_QUERY_MAX = 300;
-export const LIBRARY_LIMIT_MAX = 50;
 
 export const SEARCH_LIBRARY = {
   name: "search_library",

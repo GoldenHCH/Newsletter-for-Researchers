@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
+import { CONTRACT_PATH, contractProblems, readContract } from "../src/afterwordContract.js";
 
 // Vercel build step, run before build-site.js: builds the Afterword web app
 // (the Angular SPA in https://github.com/GoldenHCH/afterword_build_doc, app/)
@@ -76,6 +77,19 @@ function cloneRef(ref, dir) {
   }
 }
 
+// The app's connector contract against this project's copies of it (see
+// src/afterwordContract.js). A ref from before the contract existed only warns.
+export async function checkContract(src) {
+  const file = path.join(src, CONTRACT_PATH);
+  if (!existsSync(file)) {
+    console.warn(`[app] no ${CONTRACT_PATH} at this ref; skipped the contract check`);
+    return;
+  }
+  const problems = contractProblems(await readContract(file));
+  if (problems.length) throw new Error(`the connector no longer matches the app's ${CONTRACT_PATH}:\n- ${problems.join("\n- ")}`);
+  console.log("[app] connector matches the app's contract");
+}
+
 export async function buildApp({ env = process.env, outDir = path.join(ROOT, "public") } = {}) {
   const ref = appRef(env);
   const work = await mkdtemp(path.join(tmpdir(), "afterword-app-"));
@@ -83,6 +97,7 @@ export async function buildApp({ env = process.env, outDir = path.join(ROOT, "pu
     const src = path.join(work, "src");
     cloneRef(ref, src);
     console.log(`[app] ${APP_REPO}@${ref} = ${capture("git", ["-C", src, "rev-parse", "HEAD"])}`);
+    await checkContract(src);
     const appDir = path.join(src, "app");
     for (const f of ["package.json", "yarn.lock"]) {
       if (!existsSync(path.join(appDir, f))) throw new Error(`no app/${f} in ${APP_REPO}@${ref}`);

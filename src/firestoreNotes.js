@@ -19,7 +19,7 @@ import { OPEN_NOTES } from "./notes.js";
 // Note ids are Firestore document ids. One that isn't the shape of one (a
 // slash would reach another collection) is treated as no note at all.
 
-const NOTES = "notes";
+export const NOTES = "notes";
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const validId = (id) => typeof id === "string" && ID.test(id);
 
