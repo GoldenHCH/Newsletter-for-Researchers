@@ -998,19 +998,29 @@ describe("call log in Postgres", () => {
     return { sql, queries };
   }
   const SELECT =
-    "select count(*) filter (where caller_hash = ?)::int as caller, count(*) filter (where ip_hash = ?)::int as ip from mcp_calls where ts > now() - interval '1 hour' and (caller_hash = ? or ip_hash = ?)";
+    "select count(*) filter (where caller_hash = ?)::int as caller, count(*) filter (where ip_hash = ?)::int as ip from mcp_calls where tool = ? and ts > now() - interval '1 hour' and (caller_hash = ? or ip_hash = ?)";
 
   it("purges rows older than 15 days on one call in twenty, counts the last hour for the caller and the address, then logs the call", async () => {
     const { sql, queries } = fakeSql({ caller: 3, ip: 3 });
     expect(await createCallLog(sql, { random: () => 0 }).logCall(identity())).toEqual({ limited: false });
     expect(queries.map((q) => q.text)).toEqual(["delete from mcp_calls where ts < now() - interval '15 days'", SELECT, "insert into mcp_calls (tool, caller_hash, ip_hash) values (?, ?, ?)"]);
-    expect(queries[1].values).toEqual([hash(IP), hash(IP), hash(IP), hash(IP)]);
+    expect(queries[1].values).toEqual([hash(IP), hash(IP), "find_papers", hash(IP), hash(IP)]);
     expect(queries[2].values).toEqual(["find_papers", hash(IP), hash(IP)]);
     expect(JSON.stringify(queries)).not.toContain(IP);
 
     const skip = fakeSql();
     await createCallLog(skip.sql, { random: () => 1 / PURGE_EVERY }).logCall(identity());
     expect(skip.queries.map((q) => q.text)).toEqual([SELECT, "insert into mcp_calls (tool, caller_hash, ip_hash) values (?, ?, ?)"]);
+  });
+
+  it("counts only this tool's rows, so a signed-in reader's record_work saves don't use up their searches", async () => {
+    // record_work logs its daily-cap rows as tool record_work under hash("user:<id>")
+    // (src/firestoreNotes.js), the same caller find_papers uses for a signed-in reader.
+    const reader = identity({ caller: "user:u-1", ip: IP });
+    const { sql, queries } = fakeSql();
+    await createCallLog(sql, { random: () => 1 }).logCall(reader);
+    expect(queries[0].text).toBe(SELECT);
+    expect(queries[0].values).toEqual([hash("user:u-1"), hash(IP), "find_papers", hash("user:u-1"), hash(IP)]);
   });
 
   it("stores a ChatGPT user id and OpenAI's address only as hashes", async () => {
