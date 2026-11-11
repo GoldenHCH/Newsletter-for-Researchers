@@ -136,33 +136,33 @@ com.user.researchdigest.plist # launchd template
 
 ## The web app at /
 
-`https://afterword.fyi/` serves the Afterword web app, an Angular static site that lives in its own repo, [GoldenHCH/afterword_build_doc](https://github.com/GoldenHCH/afterword_build_doc) (`app/`). `npm run build` runs `scripts/build-app.js` first: it shallow-clones the app repo, runs `yarn install --frozen-lockfile --ignore-scripts` and `yarn build` in `app/` (with a scrubbed environment, so none of this project's secrets reach the app's code), and copies `app/dist/afterword/browser/*` into `public/`. Only an allowlist of files is copied (`index.html`, favicons, the manifest and the hashed `chunk`/`main`/`polyfills`/`styles` assets); any other file fails the build. `scripts/build-site.js` runs second, so its generated pages win any collision. The app's `index.html` is what `/` serves; `vercel.json` rewrites its client routes (`/sign-in`, `/notes`, `/briefings`, `/briefings/:id`, `/library`) to it. All of that output is gitignored. For local site work without the app, run `npm run build:site`.
+`https://afterword.fyi/` serves the Afterword web app, the Angular static site in this repo's `app/`. `npm run build` runs `scripts/build-app.js` first: it runs `npx yarn@1.22.22 --cwd app install --frozen-lockfile --ignore-scripts` and `npx yarn@1.22.22 --cwd app build` (with a scrubbed environment, so none of this project's secrets reach the app's build), and copies `app/dist/afterword/browser/*` into `public/`. Only an allowlist of files is copied (`index.html`, favicons, the manifest and the hashed `chunk`/`main`/`polyfills`/`styles` assets); any other file fails the build. `scripts/build-site.js` runs second, so its generated pages win any collision. The app's `index.html` is what `/` serves; `vercel.json` rewrites its client routes (`/sign-in`, `/notes`, `/briefings`, `/briefings/:id`, `/library`) to it. All of that output is gitignored. For local site work without the app, run `npm run build:site`.
 
 The old landing page is now at `/about` (`public/about.html`).
 
-**Which version.** The default ref is `main`, and the build log prints the commit it resolved. To pin, set `AFTERWORD_APP_REF` in the Vercel project's environment variables to a branch, a tag or a 40-character commit SHA.
-
-**Going live.** A change to the app repo reaches the site only when this project redeploys. Push to this repo's `main`, or run `vercel redeploy <current production deployment url>` (that rebuilds with the app's latest `main`).
+**Going live.** The app is built from the same commit as the rest of the site, so an app change reaches afterword.fyi when this project redeploys (a push to `main`, or `vercel redeploy`). The Cloud Functions and Firestore rules in `functions/` and at the root deploy separately with `firebase deploy` (see `AGENTS.md`).
 
 ## Connector env vars
 
-The `/mcp` connector (`api/mcp.js`) can join the Afterword app (the Firebase
-build) through three Vercel env vars. Never put them in the repo. With none of
-them set it keeps its notes in Neon and searches OpenAlex, as before.
+The `/mcp` connector (`api/mcp.js`) uses these Vercel env vars. Never put them
+in the repo.
 
-| Variable                   | What it switches on                                                       |
+| Variable                   | What it does                                                              |
 |----------------------------|---------------------------------------------------------------------------|
-| `FIREBASE_SERVICE_ACCOUNT` | Notes go to the app's Firestore `notes/`. The service-account JSON as a string, or base64 of it. |
-| `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (e.g. `https://afterword-hackathon.web.app`). `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
-| `MCP_SHARED_KEY`           | Sent as `x-afterword-key` to both functions. The same value as the functions' `MCP_SHARED_KEY` secret. |
+| `FIREBASE_SERVICE_ACCOUNT` | Required for notes: they live only in the app's Firestore `notes/`. The service-account JSON as a string, or base64 of it. Without it, `record_work`, `get_work_context`, `resolve_work`, `forget_work` and `find_papers` with a note answer `NOTES_UNAVAILABLE` ("Afterword couldn't reach the user's notes just now"), and `/account` shows the page without its notes. |
+| `AFTERWORD_API_ORIGIN`     | `find_papers` calls the app's `searchPapers`, and `search_library` its `searchLibrary`, at this origin (the Firebase Hosting origin, e.g. `https://afterword-fyi.web.app`, whose `firebase.json` rewrites route to the functions). Without it, `find_papers` searches OpenAlex and `search_library` is off. `search_library` also needs `FIREBASE_SERVICE_ACCOUNT`. |
+| `MCP_SHARED_KEY`           | Sent in the contract's header (`x-afterword-key`) to both functions. The same value as the functions' `MCP_SHARED_KEY` secret. |
 
 `package.json` pins `jose` to `^5` for `jwks-rsa` (an `overrides` entry): `firebase-admin` pulls in `jwks-rsa`, which `require()`s `jose`, and `jose` 6 is ESM-only, which Vercel's Node 24 runtime refuses to `require()` (it works locally on newer Node, so tests never catch it). Drop the override once `jwks-rsa` ships a build that imports it dynamically.
 
 A connected reader is matched to the app by email: the access token names a
 Neon Auth user, the connector reads that user's email from `neon_auth."user"`,
 and uses the Firebase Auth user with that email, creating a verified one if
-there is none (`src/firestoreNotes.js`). On the Firestore path there is no
-daily note cap and no 90-day expiry; the 200 open notes cap still holds.
+there is none (`src/firestoreNotes.js`). Two caps hold, both raised by invites
+(`src/referrals.js`): `NOTES_PER_DAY` (15) saves a day, counted in Neon's
+`mcp_calls`, and `OPEN_NOTES` (100) open notes, counted in Firestore
+(`src/notes.js`). Notes don't expire: a note stays until the reader resolves
+or deletes it, in the app, on `/account` or through `forget_work`.
 
 ## Out of scope for v1
 
