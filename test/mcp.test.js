@@ -433,7 +433,9 @@ describe("/mcp", () => {
     expect(body.result.serverInfo).toMatchObject({ name: "afterword" });
     expect(body.result.capabilities).toEqual({ tools: {} });
     expect(body.result.instructions).toBe(SERVER_INSTRUCTIONS);
-    expect(body.result.instructions).toContain("record_work the first time they mention it");
+    expect(body.result.instructions).toContain("you can offer once to save it to Afterword");
+    expect(body.result.instructions).toContain("Call record_work only if they agree or ask you to save it");
+    expect(body.result.instructions).not.toContain("without waiting to be asked");
     expect(body.result.instructions).toContain("search_library");
   });
 
@@ -883,14 +885,15 @@ describe("search_library", () => {
     expect(context.description).toContain("What the user has saved from their briefings is reachable with search_library.");
   });
 
-  it("tells the assistant to call record_work on the first mention of a research problem", () => {
+  it("tells the assistant to call record_work only when the user asks or agrees", () => {
     const d = RECORD_WORK.description;
-    expect(d).toContain("the first time the user says they are stuck on, working on, or wondering about a research problem");
-    expect(d).toContain("even if they didn't ask you to save anything and even while you answer it yourself");
+    expect(d).toContain("Call it only when the user asks you to save a problem to Afterword, or says yes after you offer to save one they described");
+    expect(d).toContain("Don't save anything they haven't agreed to.");
+    expect(d).not.toContain("even if they didn't ask");
     expect(d).toContain("One note per distinct problem");
     expect(d).toContain("Skip pure code or tooling problems unless a paper could help");
     expect(d).toContain('Saved to Afterword: <summary>');
-    expect(d).toContain("Never save secrets, credentials, or other people's names or personal details, and don't save anything the user asks you not to.");
+    expect(d).toContain("Never save secrets, credentials, or other people's names or personal details.");
     expect(d.split(/\s+/).length).toBeLessThan(110);
   });
 

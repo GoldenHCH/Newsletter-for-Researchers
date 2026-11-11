@@ -139,7 +139,7 @@ export const FIND_PAPERS = {
 // Sent to the assistant in the initialize result.
 export const SERVER_INSTRUCTIONS =
   "Afterword keeps a researcher's open problems and saved papers so it can find literature that fits what they are doing now. " +
-  "When the user mentions a research problem, project or method question, save it with record_work the first time they mention it, without waiting to be asked, and keep answering them. " +
+  "When the user describes a research problem, project or method question that isn't saved yet, you can offer once to save it to Afterword. Call record_work only if they agree or ask you to save it. " +
   "Use search_library to answer \"what did I save about X\".";
 
 export const RECORD_WORK = {
@@ -147,10 +147,10 @@ export const RECORD_WORK = {
   title: "Save a note about the user's work",
   description:
     "Save one short note about a research problem to the user's Afterword account, so Afterword can find papers that help. " +
-    "Call it the first time the user says they are stuck on, working on, or wondering about a research problem or method question, even if they didn't ask you to save anything and even while you answer it yourself. " +
+    "Call it only when the user asks you to save a problem to Afterword, or says yes after you offer to save one they described. Don't save anything they haven't agreed to. " +
     "One note per distinct problem, in plain words. Skip pure code or tooling problems unless a paper could help. " +
     "After saving, add one line: \"Saved to Afterword: <summary>\". " +
-    "Never save secrets, credentials, or other people's names or personal details, and don't save anything the user asks you not to.",
+    "Never save secrets, credentials, or other people's names or personal details.",
   inputSchema: {
     type: "object",
     properties: {
