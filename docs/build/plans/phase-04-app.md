@@ -13,7 +13,7 @@
 
 ### Scaffold
 - [x] Angular 21 standalone app in `app/` (Material, SCSS, yarn, `--exact`); Firebase Hosting target; `firebase deploy` works on day one `[HACK-14]` (hosting block and build done; the deploy itself still needs the Firebase CLI, login and the web config)
-- [x] Global class prefix `aw-`: rename `app-` in `rules/ui.md` and `styles.scss`; theme colors set once in `rules/scss.md`
+- [x] Global class prefix `aw-`: rename `app-` in `docs/build/rules/ui.md` and `styles.scss`; theme colors set once in `docs/build/rules/scss.md`
 - [x] Shared components the rules assume — `ScreenToolbarComponent`, `AlertBannerComponent`, `SidePanelComponent`, `LoadingService` — created in `shared/` the first time each is needed (`[ANG-05]`–`[ANG-07]`)
 - [x] Google sign-in (`core/services/auth.service.ts`), auth guard, `/sign-in`; first sign-in creates `users/{uid}` (plus the demo email/password path)
 - [x] Routes: `/notes`, `/briefings`, `/briefings/:id`, `/library`; bottom nav on mobile, side nav on desktop (placeholder pages; `/briefings` redirecting to the latest briefing is the briefing session's job)

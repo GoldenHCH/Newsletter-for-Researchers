@@ -3,7 +3,7 @@
 After the demo path works. Budget two to three hours. Uses the `frontend-design` plugin.
 
 ```
-Use the frontend-design skill. Read rules/ui.md and rules/scss.md.
+Use the frontend-design skill. Read docs/build/rules/ui.md and docs/build/rules/scss.md.
 
 Refine the UI of the demo path: [list screens]. Goals:
 - Clear visual hierarchy and one obvious primary action per screen

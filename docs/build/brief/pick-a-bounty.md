@@ -12,7 +12,7 @@ For every bounty: the brief, the judging rubric, the prize, and any data or APIs
 
 ## 2. Research
 
-Run a deep research pass on each brief (`prompts/01-research-bounties.md`). You want: who the sponsor is, what they actually care about, what already exists, and where the hard part is.
+Run a deep research pass on each brief (`docs/build/prompts/01-research-bounties.md`). You want: who the sponsor is, what they actually care about, what already exists, and where the hard part is.
 
 ## 3. Check the data exists
 
@@ -45,4 +45,4 @@ Write one sentence: "The hard part of this bounty is ___." If you can't, you don
 
 ## Decision
 
-Copy the winner's brief and rubric into `brief/brief.md`.
+Copy the winner's brief and rubric into `docs/build/brief/brief.md`.

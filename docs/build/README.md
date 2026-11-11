@@ -128,14 +128,14 @@ Agent rules, prompts, and templates for building winning hackathon projects fast
 
 **Built for Angular.** The rules target **Angular 21+ (standalone) · Angular Material · SCSS · Firebase Cloud Functions · Firestore**.
 
-> **Using a different framework?** Keep `rules/hackathon.md`, `rules/ai.md`, `rules/git.md`, the agent workflow in `AGENTS.md`, the prompts, and the templates — those are framework-agnostic. Then rewrite or replace `angular.md`, `scss.md`, `ui.md`, and `firebase.md` for your stack (e.g., `react.md`, `tailwind.md`, `supabase.md`), adjust `typescript.md` as needed, and update the rule-file table in `AGENTS.md` to match.
+> **Using a different framework?** Keep `docs/build/rules/hackathon.md`, `docs/build/rules/ai.md`, `docs/build/rules/git.md`, the agent workflow in `AGENTS.md`, the prompts, and the templates — those are framework-agnostic. Then rewrite or replace `angular.md`, `scss.md`, `ui.md`, and `firebase.md` for your stack (e.g., `react.md`, `tailwind.md`, `supabase.md`), adjust `typescript.md` as needed, and update the rule-file table in `AGENTS.md` to match.
 
 ### Use it tonight
 
 1. Click **Use this template** (or copy the files into your project).
-2. Pick your bounty with `brief/pick-a-bounty.md`.
-3. Fill in `brief/brief.md` and the **Project Overview** in `AGENTS.md`.
-4. Follow the prompts in `prompts/` in order.
+2. Pick your bounty with `docs/build/brief/pick-a-bounty.md`.
+3. Fill in `docs/build/brief/brief.md` and the **Project Overview** in `AGENTS.md`.
+4. Follow the prompts in `docs/build/prompts/` in order.
 
 ### Day 0 — before the clock starts
 
@@ -154,11 +154,11 @@ Tokens are a budget. Small sessions with less context burn fewer of them.
 
 | Step | What | Where |
 |------|------|-------|
-| 1 | Read the rubric, research every brief, pick one | `brief/pick-a-bounty.md`, `prompts/01-research-bounties.md` |
-| 2 | Fill in the brief | `brief/brief.md` |
-| 3 | General plan: phases built to run in parallel, blocking work first | `plans/00-general.md`, `prompts/02-general-plan.md` |
-| 4 | Per phase, in a new session: plan, build, skim, commit, PR | `plans/phase-template.md`, `prompts/03-phase-plan.md`, `prompts/04-parallel-phases.md` |
-| 5 | Last mile: audit, persona reviews, UI polish with the `frontend-design` plugin, mobile, live URL | `prompts/05-audit.md`, `prompts/06-persona-review.md`, `prompts/07-ui-polish.md` |
+| 1 | Read the rubric, research every brief, pick one | `docs/build/brief/pick-a-bounty.md`, `docs/build/prompts/01-research-bounties.md` |
+| 2 | Fill in the brief | `docs/build/brief/brief.md` |
+| 3 | General plan: phases built to run in parallel, blocking work first | `docs/build/plans/00-general.md`, `docs/build/prompts/02-general-plan.md` |
+| 4 | Per phase, in a new session: plan, build, skim, commit, PR | `docs/build/plans/phase-template.md`, `docs/build/prompts/03-phase-plan.md`, `docs/build/prompts/04-parallel-phases.md` |
+| 5 | Last mile: audit, persona reviews, UI polish with the `frontend-design` plugin, mobile, live URL | `docs/build/prompts/05-audit.md`, `docs/build/prompts/06-persona-review.md`, `docs/build/prompts/07-ui-polish.md` |
 
 What it skips on purpose: subagent-driven development, test suites written for coverage, full code reviews, and cosmetic fixes. Polish what the judge sees, not what the judge might read.
 
@@ -166,7 +166,7 @@ What it skips on purpose: subagent-driven development, test suites written for c
 
 ### Why it's split
 
-One giant `AGENTS.md` eats context on every turn. Here `AGENTS.md` is a short index, and the detailed rules live in `rules/`. The agent loads only the files that matter for the task at hand.
+One giant `AGENTS.md` eats context on every turn. Here `AGENTS.md` is a short index, and the detailed rules live in `docs/build/rules/`. The agent loads only the files that matter for the task at hand.
 
 ```
 .
@@ -194,9 +194,9 @@ One giant `AGENTS.md` eats context on every turn. Here `AGENTS.md` is a short in
 ### Per-project swaps
 
 - `AGENTS.md` — Project Overview (a few lines only)
-- `rules/typescript.md` — Firestore namespace (`ProductName.Firestore...`)
-- `rules/ui.md` — global class prefix (`app-`)
-- `rules/scss.md` — theme colors
+- `docs/build/rules/typescript.md` — Firestore namespace (`ProductName.Firestore...`)
+- `docs/build/rules/ui.md` — global class prefix (`app-`)
+- `docs/build/rules/scss.md` — theme colors
 - Delete rule files you won't use (e.g., `firebase.md` for a frontend-only build) and remove their rows from the table in `AGENTS.md`.
 
 ### Claude Code plugins & skills
@@ -206,7 +206,7 @@ One giant `AGENTS.md` eats context on every turn. Here `AGENTS.md` is a short in
 | Plugin | What it's for |
 |--------|---------------|
 | `superpowers` | Process skills for the whole build — brainstorming, systematic debugging, parallel agents, verification before claiming done |
-| `frontend-design` | The UI refinement pass — two to three hours after the demo path works, so it doesn't look like a template (`prompts/07-ui-polish.md`) |
+| `frontend-design` | The UI refinement pass — two to three hours after the demo path works, so it doesn't look like a template (`docs/build/prompts/07-ui-polish.md`) |
 | `code-review` | Quick review pass before merging or pitching |
 
 Install manually if needed:
@@ -225,14 +225,14 @@ Install manually if needed:
 
 ### Stack variants
 
-- **Tailwind instead of Material/SCSS**: drop `scss.md` and the `MAT` section, then add your Tailwind conventions as `rules/tailwind.md`.
-- **Signals**: flip `[ANG-03]` in `rules/angular.md` to "Use signals for reactive state (`signal()`, `computed()`, `effect()`)".
+- **Tailwind instead of Material/SCSS**: drop `scss.md` and the `MAT` section, then add your Tailwind conventions as `docs/build/rules/tailwind.md`.
+- **Signals**: flip `[ANG-03]` in `docs/build/rules/angular.md` to "Use signals for reactive state (`signal()`, `computed()`, `effect()`)".
 
 ### Adding rules
 
 - Use the `[CATEGORY-##]` format so rules can be referenced in reviews ("violates `[TS-05]`").
 - Put a new category in its own file and add a row to the table in `AGENTS.md` saying when to load it.
-- Keep `AGENTS.md` itself short. If something only applies to some tasks, it belongs in `rules/`.
+- Keep `AGENTS.md` itself short. If something only applies to some tasks, it belongs in `docs/build/rules/`.
 
 #### Say hi
 

@@ -7,14 +7,14 @@
 ## Checklist
 
 ### Audit and reviews (no live project needed) `[HACK-19]` `[HACK-20]`
-- [x] Audit against every brief requirement (`prompts/05-audit.md`), ranked fix list
+- [x] Audit against every brief requirement (`docs/build/prompts/05-audit.md`), ranked fix list
 - [x] Staff-architect persona review: structure, bugs, exposed keys, unvalidated input, missing auth checks
 - [x] Fix the blocking findings from both
 
 ### Deploy readiness `[HACK-14]`
 - [x] Firestore indexes match every query the app and the functions run; rules cover every collection the app touches
 - [x] Hosting rewrites reach the functions (region, names); `firebase deploy` works end to end from a clean checkout (manifest checked offline; the real deploy needs the project)
-- [x] A go-live runbook (`docs/go-live.md`): project creation, Blaze, Auth providers, secrets, web config, seed, demo auth user, Vercel env vars, smoke test
+- [x] A go-live runbook (`docs/build/go-live.md`): project creation, Blaze, Auth providers, secrets, web config, seed, demo auth user, Vercel env vars, smoke test
 
 ### UI polish `[HACK-21]` `[HACK-16]`
 - [x] Sign-in, Notes, Briefing, Library: one primary action per screen, consistent spacing and type, loading / empty / error states, right at 375px

@@ -15,7 +15,7 @@
 - [x] Secrets declared on the project, values set outside the repo (`[HACK-13]`, `[FB-05]`): `PAPERCLIP_API_KEY`, `X_BEARER_TOKEN`, `RESEND_API_KEY`, `ANTHROPIC_API_KEY`, `MCP_SHARED_KEY`
 - [x] `functions/src/constants.ts`: `collections` lookup (`collections.NOTES = 'notes'` …), `demoUser` (uid, email) `[TS-19]`
 
-### Firestore collections — `Afterword.Firestore.*` in `functions/lib/firestore/index.d.ts` and `app/src/types/firestore.d.ts` (`[TS-10]`, namespace pattern in `rules/typescript.md`)
+### Firestore collections — `Afterword.Firestore.*` in `functions/lib/firestore/index.d.ts` and `app/src/types/firestore.d.ts` (`[TS-10]`, namespace pattern in `docs/build/rules/typescript.md`)
 - [x] `users/{uid}` — `User.IUser`: `id?`, `email`, `displayName`, `createdAt`
 - [x] `notes/{noteId}` — `Note.INote`: `id?`, `userId`, `kind: NoteKind` (`working_on | stuck | question`), `summary`, `detail?`, `angle?`, `keywords: string[]`, `project?`, `status: NoteStatus` (`open | resolved`), `source: NoteSource` (`mcp | app`), `createdAt`, `resolvedAt?`. Field names match `record_work`'s arguments exactly
 - [x] `sources/{sourceId}` — `Source.ISource`: `id?`, `kind: 'x_account'`, `handle`, `displayName`, `topics: string[]`, `weight` (0–1), `createdAt`. The curated thought-leader list, global
@@ -48,8 +48,8 @@
 - [x] `yarn seed` (or a `firebase functions:shell` recipe) written into README's demo shortcuts `[HACK-18]`
 
 ### Hand-off
-- [x] Paste the collection names, type names and seam interfaces into the PR description — phases 02–05 copy from there, not from memory. Written to `plans/phase-01-handoff.md`; paste or link it in the PR description
-- [x] `rules/typescript.md`: Firestore namespace set to `Afterword.Firestore` (per-project swap)
+- [x] Paste the collection names, type names and seam interfaces into the PR description — phases 02–05 copy from there, not from memory. Written to `docs/build/plans/phase-01-handoff.md`; paste or link it in the PR description
+- [x] `docs/build/rules/typescript.md`: Firestore namespace set to `Afterword.Firestore` (per-project swap)
 
 ## Done when
 

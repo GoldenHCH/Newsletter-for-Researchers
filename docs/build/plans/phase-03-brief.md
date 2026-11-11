@@ -6,7 +6,7 @@
 
 ## Checklist
 
-### Explain (model at the edge — `rules/ai.md`)
+### Explain (model at the edge — `docs/build/rules/ai.md`)
 - [x] `brief.constants.ts`: model id (`claude-sonnet-5-5`), `maxEntriesPerCall`, the prompt `[AI-10]`, `[TS-13]`. The prompt gets the note (`kind`, `summary`, `detail`, `angle`, `keywords`) and the section's entries (`itemId`, `kind`, `title`, `authors`, `publishedAt`, `text`) and asks for JSON: `{ entries: [{ itemId, whyThis, readingNote }], order: itemId[] }` — `whyThis` ≤ 25 words, second person, names the bottleneck; `readingNote` ≤ 12 words on why this position ("start here: defines the measure", "after #1: applies it to interviews")
 - [x] `briefing-explainer.service.ts`: one model call per section; validate against `IExplainResponse` in `brief.interfaces.ts` — every `itemId` exists in the section and `order` is a permutation of them — else retry once, then keep phase 02's fallback `whyThis` and score order `[AI-08]`. Secret `ANTHROPIC_API_KEY` `[AI-09]`
 - [x] Reorder `entries` by `order`, rewrite `rank`, write back to the briefing. Never add or drop an entry: the scorer decides what's in, the model explains and orders `[AI-05]`

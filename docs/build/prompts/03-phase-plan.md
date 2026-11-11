@@ -3,9 +3,9 @@
 New session per phase.
 
 ```
-Read brief/brief.md, plans/00-general.md, and AGENTS.md (then only the rules/ files this phase needs).
+Read docs/build/brief/brief.md, docs/build/plans/00-general.md, and AGENTS.md (then only the docs/build/rules/ files this phase needs).
 
-Write plans/phase-[##]-[name].md from plans/phase-template.md for phase [##]: a short checklist that covers only this phase's requirements.
+Write docs/build/plans/phase-[##]-[name].md from docs/build/plans/phase-template.md for phase [##]: a short checklist that covers only this phase's requirements.
 
 Then build it. Use subagents for independent parts. When done, run the app, walk the demo path for this phase, and tell me what you clicked and what you saw.
 ```

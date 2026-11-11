@@ -3,7 +3,7 @@
 New session — the session that built it will defend it.
 
 ```
-Read brief/brief.md and plans/00-general.md. Then audit this codebase and the running app against every requirement in the brief.
+Read docs/build/brief/brief.md and docs/build/plans/00-general.md. Then audit this codebase and the running app against every requirement in the brief.
 
 For each requirement:
 - Score it 0–100% implemented

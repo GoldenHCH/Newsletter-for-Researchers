@@ -84,7 +84,7 @@ No files from the event. Everything comes from APIs or is seeded.
 
 ## 8. AI approach
 
-<!-- Model at the edges (rules/ai.md). Rules decide; the model adapts input and explains output. -->
+<!-- Model at the edges (docs/build/rules/ai.md). Rules decide; the model adapts input and explains output. -->
 
 - **Unstructured → structured (model):** free text about a research problem → a note (`kind`, `summary`, `angle`, `keywords`). Over MCP the assistant already does this; the in-app "describe instead" box calls a Cloud Function that returns the same shape, validated against the shared `Note` type.
 - **Code:** fetching from Paperclip / OpenAlex / X, de-duplication, scoring (recency, source weight, keyword overlap with the note), ranking, reading order, briefing assembly, email rendering, saving, Library search (Firestore query + keyword match).

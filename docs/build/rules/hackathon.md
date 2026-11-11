@@ -36,7 +36,7 @@ These rules win over any stricter rule in other files. This is not production co
 
 The hours saved by cutting scope go here. This is where projects win.
 
-- `[HACK-19]` Once it works, audit the build against the brief in a fresh session, scoring each requirement as a percentage (`prompts/05-audit.md`).
-- `[HACK-20]` Run persona reviews — staff architect, UX lead, the sponsor (`prompts/06-persona-review.md`).
-- `[HACK-21]` Reserve two to three hours for UI refinement after the demo path works (`prompts/07-ui-polish.md`).
+- `[HACK-19]` Once it works, audit the build against the brief in a fresh session, scoring each requirement as a percentage (`docs/build/prompts/05-audit.md`).
+- `[HACK-20]` Run persona reviews — staff architect, UX lead, the sponsor (`docs/build/prompts/06-persona-review.md`).
+- `[HACK-21]` Reserve two to three hours for UI refinement after the demo path works (`docs/build/prompts/07-ui-polish.md`).
 - `[HACK-22]` Ship a live URL the judge can touch. Not a video, not slides.

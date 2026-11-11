@@ -1,9 +1,9 @@
 # General Plan
 
-New session. Attach `brief/brief.md`.
+New session. Attach `docs/build/brief/brief.md`.
 
 ```
-Read brief/brief.md and AGENTS.md. Write plans/00-general.md following the template already in that file.
+Read docs/build/brief/brief.md and AGENTS.md. Write docs/build/plans/00-general.md following the template already in that file.
 
 - High-level phases only, no implementation detail
 - Design the phases so they can run in parallel wherever possible
