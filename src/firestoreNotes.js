@@ -1,5 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { hash } from "./accounts.js";
+import { NOTES_COLLECTION, NOTE_SOURCE_MCP } from "./contract.js";
 import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 
 // The connector's notes in the Afterword app's Firestore: what the reader's
@@ -19,7 +20,7 @@ import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 // Note ids are Firestore document ids. One that isn't the shape of one (a
 // slash would reach another collection) is treated as no note at all.
 
-const NOTES = "notes";
+const NOTES = NOTES_COLLECTION;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const validId = (id) => typeof id === "string" && ID.test(id);
 
@@ -32,7 +33,7 @@ export function toDoc(uid, note, now = Timestamp.now()) {
   for (const field of ["detail", "angle"]) if (note[field]) doc[field] = note[field];
   doc.keywords = (note.keywords ?? []).filter(Boolean);
   if (note.project) doc.project = note.project;
-  return { ...doc, status: "open", source: "mcp", createdAt: now };
+  return { ...doc, status: "open", source: NOTE_SOURCE_MCP, createdAt: now };
 }
 
 // A document as src/work.js's contextText and focusAngles read an item.

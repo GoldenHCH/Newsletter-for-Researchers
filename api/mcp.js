@@ -4,6 +4,7 @@ import { clientIp, hash, send } from "../src/accounts.js";
 import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
+import { CONTRACT } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
@@ -201,8 +202,8 @@ export const FORGET_WORK = {
   ...schemes(OAUTH),
 };
 
-export const LIBRARY_QUERY_MAX = 300;
-export const LIBRARY_LIMIT_MAX = 50;
+export const LIBRARY_QUERY_MAX = CONTRACT.searchLibrary.query.maxLength;
+export const LIBRARY_LIMIT_MAX = CONTRACT.searchLibrary.limit.max;
 
 export const SEARCH_LIBRARY = {
   name: "search_library",
