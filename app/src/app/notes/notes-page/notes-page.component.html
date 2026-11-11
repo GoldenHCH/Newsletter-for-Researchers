@@ -1,0 +1,92 @@
+<aw-screen-toolbar [title]="copy.TITLE" [subtitle]="subtitle">
+  <button mat-flat-button type="button" class="describe-button" (click)="onOpenDescribe()">
+    <div class="aw-btn-content">
+      <mat-icon>edit_note</mat-icon>
+      <span>{{ copy.DESCRIBE_BUTTON }}</span>
+    </div>
+  </button>
+</aw-screen-toolbar>
+
+@if (hasLoaded && !loadError && notes.length > 0) {
+  <p class="build-cue"><a routerLink="/briefings">{{ copy.BUILD_LINK }}</a></p>
+}
+
+@if (loadError) {
+  <aw-alert-banner [message]="loadError"></aw-alert-banner>
+} @else if (!hasLoaded) {
+  <aw-skeleton-list [count]="3" [label]="copy.LOADING"></aw-skeleton-list>
+} @else {
+  @if (actionError) {
+    <div class="banner-gap">
+      <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
+    </div>
+  }
+
+  @if (notes.length === 0) {
+    <section class="aw-empty">
+      <p class="aw-kicker">{{ copy.EMPTY_KICKER }}</p>
+      <h2 class="aw-empty-title">{{ copy.EMPTY_TITLE }}</h2>
+      <p class="aw-empty-text">
+        {{ copy.EMPTY_CONNECT_BEFORE }}
+        <a [href]="copy.CONNECT_URL" target="_blank" rel="noopener">{{ copy.CONNECT_LINK }}</a>{{ copy.EMPTY_AFTER_LINK }}
+      </p>
+      <p class="aw-empty-example">{{ copy.EMPTY_EXAMPLE }}</p>
+    </section>
+  }
+
+  <ul class="aw-card-grid">
+    @for (note of notes; track note.id) {
+      <li>
+        <mat-card class="aw-card" appearance="outlined">
+          <mat-card-content>
+            <div class="note-top">
+              <aw-kind-label [kind]="note.kind"></aw-kind-label>
+              <span class="note-source">
+                <mat-icon class="note-source-icon" aria-hidden="true">{{ sourceDisplay[note.source].icon }}</mat-icon>
+                {{ sourceDisplay[note.source].label }}
+              </span>
+            </div>
+            <h2 class="note-summary">{{ note.summary }}</h2>
+            @if (note.angle) {
+              <p class="note-angle">{{ note.angle }}</p>
+            }
+            @if (note.keywords.length > 0) {
+              <ul class="aw-tags note-keywords" aria-label="Keywords">
+                @for (keyword of note.keywords; track keyword) {
+                  <li class="aw-tag">{{ keyword }}</li>
+                }
+              </ul>
+            }
+            <div class="note-footer">
+              <p class="note-meta">
+                @if (note.project) {
+                  <span class="note-project">{{ note.project }}</span>
+                  <span class="note-meta-sep" aria-hidden="true">·</span>
+                }
+                <span class="note-date">{{ formatDate(note.createdAt) }}</span>
+              </p>
+              <button
+                mat-button
+                type="button"
+                class="resolve-button"
+                [disabled]="isResolving(note)"
+                (click)="onResolve(note)"
+              >
+                @if (isResolving(note)) {
+                  <mat-spinner diameter="20"></mat-spinner>
+                } @else {
+                  <div class="aw-btn-content">
+                    <mat-icon>check</mat-icon>
+                    <span>{{ copy.RESOLVE_BUTTON }}</span>
+                  </div>
+                }
+              </button>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      </li>
+    }
+  </ul>
+}
+
+<aw-describe-panel [open]="isDescribeOpen" (closed)="onCloseDescribe()"></aw-describe-panel>
