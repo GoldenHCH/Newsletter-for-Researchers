@@ -1,8 +1,8 @@
-// Firebase Admin for the connector's Phase 05 path: notes in the Afterword
-// app's Firestore (src/firestoreNotes.js) and a Firebase uid for each reader
-// (src/notes.js defaultUidFor). Only used when FIREBASE_SERVICE_ACCOUNT is set
-// on Vercel, so firebase-admin is imported here on first use, not at module
-// load: a deployment without it never pays for loading the SDK.
+// Firebase Admin for the connector: notes in the Afterword app's Firestore
+// (src/firestoreNotes.js) and a Firebase uid for each reader (src/notes.js
+// defaultUidFor). FIREBASE_SERVICE_ACCOUNT must be set on Vercel. firebase-admin
+// is imported here on first use, not at module load, so routes that never
+// touch notes don't pay for loading the SDK.
 //
 // FIREBASE_SERVICE_ACCOUNT holds the service-account JSON, as is or base64.
 // It is never logged: a credential that can't be read throws a message that

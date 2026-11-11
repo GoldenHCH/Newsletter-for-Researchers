@@ -283,8 +283,9 @@ describe("Neon user → Firebase uid", () => {
 });
 
 describe("which store", () => {
-  it("is Neon without FIREBASE_SERVICE_ACCOUNT, and the Firestore store with it, loaded only on first use", async () => {
-    expect(() => defaultNoteStore({})).toThrow("DATABASE_URL is not set");
+  it("is always the Firestore store, needs both settings, and loads only on first use", async () => {
+    expect(() => defaultNoteStore({})).toThrow("FIREBASE_SERVICE_ACCOUNT is not set");
+    expect(() => defaultNoteStore({ FIREBASE_SERVICE_ACCOUNT: "x" })).toThrow("DATABASE_URL is not set");
     const lazy = defaultNoteStore({ FIREBASE_SERVICE_ACCOUNT: "not json", DATABASE_URL: "postgres://u:p@localhost/db" });
     expect(Object.keys(lazy).sort()).toEqual(["forget", "item", "notes", "openItems", "paused", "record", "resolve", "setPaused"]);
     await expect(lazy.openItems(USER)).rejects.toThrow("FIREBASE_SERVICE_ACCOUNT is neither service-account JSON nor base64 of it");

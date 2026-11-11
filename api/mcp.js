@@ -18,12 +18,10 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // (src/notes.js) with record_work, get_work_context, resolve_work and
 // forget_work.
 //
-// Phase 05 joins the connector to the Afterword app (the hackathon build on
-// Firebase), each part switched on by its own Vercel env var, so a deployment
-// without them behaves as before:
-//   FIREBASE_SERVICE_ACCOUNT  notes go to the app's Firestore `notes/`
-//                             (src/firestoreNotes.js) instead of Neon, so the
-//                             app's Notes page and briefing see them.
+// Phase 05 joins the connector to the Afterword app (app/, functions/):
+//   FIREBASE_SERVICE_ACCOUNT  required: notes live in the app's Firestore
+//                             `notes/` (src/firestoreNotes.js), so the app's
+//                             Notes page and briefing see them.
 //   AFTERWORD_API_ORIGIN      find_papers searches through the app's
 //   + MCP_SHARED_KEY          searchPapers function instead of OpenAlex, and
 //                             search_library answers "what did I save about
