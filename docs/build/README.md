@@ -106,7 +106,7 @@ The assistant talks to Afterword over a remote MCP connector. It lives at the ro
 - `forget_work`: deletes one note or all of them.
 - `search_library`: "what did I save about X?" searches the researcher's Library (`searchLibrary`).
 
-**HTTP functions** (`functions/src/mcp/`, reachable through hosting rewrites at `https://afterword-fyi.web.app/searchPapers` and `/searchLibrary`)
+**HTTP functions** (`functions/src/mcp/`, reachable through hosting rewrites at `https://afterword-fyi.web.app/searchPapers` and `/searchLibrary`; the connector's `AFTERWORD_API_ORIGIN` is that origin, so deploy `hosting` with `functions` whenever a function or a rewrite in `firebase.json` changes)
 
 - `POST /searchPapers` takes `{ angle, keywords?, limit? }` and returns `{ papers }`.
 - `POST /searchLibrary` takes `{ userId, query?, noteId?, limit? }` and returns `{ items }`, newest first, ranked by how many words of `query` appear in the title, the why line, the note summary and the keywords.

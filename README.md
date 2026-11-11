@@ -14,7 +14,7 @@ This repo holds all of it:
 - **`functions/`** — Firebase Cloud Functions (briefing builder,
   `searchPapers`, `searchLibrary`) and, at the root, the Firestore rules and
   indexes. `npx -y yarn@1.22.22 --cwd functions build`, deployed with
-  `firebase deploy`.
+  `firebase deploy` (with `hosting`, whose rewrites route to the functions).
 
 The app and functions were built in `afterword_build_doc`, merged here with
 their history; that repo's README, with the demo flow and the Firebase setup,
@@ -140,7 +140,7 @@ com.user.researchdigest.plist # launchd template
 
 The old landing page is now at `/about` (`public/about.html`).
 
-**Going live.** The app is built from the same commit as the rest of the site, so an app change reaches afterword.fyi when this project redeploys (a push to `main`, or `vercel redeploy`). The Cloud Functions and Firestore rules in `functions/` and at the root deploy separately with `firebase deploy` (see `AGENTS.md`).
+**Going live.** The app is built from the same commit as the rest of the site, so an app change reaches afterword.fyi when this project redeploys (a push to `main`, or `vercel redeploy`). The Cloud Functions, Firestore rules and Firebase Hosting deploy separately with `firebase deploy --only firestore,functions,hosting`. Hosting matters to the connector: it reaches `searchPapers` and `searchLibrary` through the Hosting rewrites in `firebase.json` (see `AGENTS.md`).
 
 ## Connector env vars
 
