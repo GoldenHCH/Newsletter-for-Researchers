@@ -193,8 +193,10 @@ export function formatPapers(papers, source = "OpenAlex") {
 export function createCallLog(sql, { random = Math.random } = {}) {
   return {
     // Logs this call and says whether its caller, or its address, is over the
-    // hourly cap (src/callers.js picks both). Every call counts, limited ones
-    // too, as in send_log (src/accounts.js). Rows stay 15 days: the Phase 1
+    // hourly cap (src/callers.js picks both). Every call to this tool counts,
+    // limited ones too, as in send_log (src/accounts.js). Only this tool's rows
+    // count: record_work logs its daily-cap rows under the same "user:<id>"
+    // caller (src/firestoreNotes.js), and saving notes must not use up searches. Rows stay 15 days: the Phase 1
     // decision reads two weeks of calls. The purge runs on one call in
     // PURGE_EVERY, not every call.
     async logCall({ tool, caller, ip, callerLimit = CALLS_PER_HOUR, ipLimit = CALLS_PER_HOUR }) {
@@ -205,7 +207,7 @@ export function createCallLog(sql, { random = Math.random } = {}) {
         select count(*) filter (where caller_hash = ${callerHash})::int as caller,
                count(*) filter (where ip_hash = ${ipHash})::int as ip
         from mcp_calls
-        where ts > now() - interval '1 hour' and (caller_hash = ${callerHash} or ip_hash = ${ipHash})`;
+        where tool = ${tool} and ts > now() - interval '1 hour' and (caller_hash = ${callerHash} or ip_hash = ${ipHash})`;
       await sql`insert into mcp_calls (tool, caller_hash, ip_hash) values (${tool}, ${callerHash}, ${ipHash})`;
       return { limited: counts.caller >= callerLimit || counts.ip >= ipLimit };
     },
