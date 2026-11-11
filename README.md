@@ -1,4 +1,30 @@
-# Research Digest
+# Afterword
+
+Afterword turns what a researcher is stuck on into a weekly briefing of the
+papers and posts that move it forward, in reading order, and a saved library
+their AI can reach over MCP. Live at https://afterword.fyi.
+
+This repo holds all of it:
+
+- **`api/`, `src/`, `scripts/`, `db/`** — the MCP connector (`api/mcp.js`) and
+  its OAuth, the server-rendered pages and the weekly email, deployed on
+  Vercel. `npm install && npm test`.
+- **`app/`** — the Angular web app, built into `public/` by `npm run build`
+  (`scripts/build-app.js`). `npx -y yarn@1.22.22 --cwd app start`.
+- **`functions/`** — Firebase Cloud Functions (briefing builder,
+  `searchPapers`, `searchLibrary`) and, at the root, the Firestore rules and
+  indexes. `npx -y yarn@1.22.22 --cwd functions build`, deployed with
+  `firebase deploy`.
+
+The app and functions were built in `afterword_build_doc`, merged here with
+their history; that repo's README, with the demo flow and the Firebase setup,
+is [`docs/build/README.md`](docs/build/README.md). How the parts fit together,
+and how to run each one, is in [`AGENTS.md`](AGENTS.md).
+
+The rest of this file describes the original local digest script
+(`npm start`), which still works on its own.
+
+## Research Digest (local script)
 
 A personal arXiv newsletter. Once a day or week it:
 

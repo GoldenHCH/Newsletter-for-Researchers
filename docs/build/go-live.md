@@ -134,12 +134,12 @@ curl -s "https://us-central1-afterword-fyi.cloudfunctions.net/seedDemo" \
   -H "Authorization: Bearer $ID_TOKEN" -H 'Content-Type: application/json' -d '{"data":{}}'
 ```
 
-## 10. Connect the MCP connector (Newsletter repo, Vercel)
+## 10. Connect the MCP connector (repo root, Vercel)
 
-The connector is a separate repo, deployed on Vercel at https://afterword.fyi/mcp. It needs three environment variables in the Vercel project's **Production** environment. Run these in the same shell as step 5 (so `$MCP_SHARED_KEY` is set), from the Newsletter repo:
+The connector is the root of this repo, deployed on Vercel at https://afterword.fyi/mcp. It needs three environment variables in the Vercel project's **Production** environment. Run these in the same shell as step 5 (so `$MCP_SHARED_KEY` is set), from the repo root:
 
 ```bash
-cd ~/Desktop/Newsletter-for-Researchers
+cd "$(git rev-parse --show-toplevel)"
 vercel env add FIREBASE_SERVICE_ACCOUNT production < "$GOOGLE_APPLICATION_CREDENTIALS"
 printf '%s' 'https://afterword-fyi.web.app' | vercel env add AFTERWORD_API_ORIGIN production
 printf '%s' "$MCP_SHARED_KEY" | vercel env add MCP_SHARED_KEY production
