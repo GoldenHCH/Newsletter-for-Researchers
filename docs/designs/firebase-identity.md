@@ -77,28 +77,59 @@ email (created if missing).
 - Migration 011: for each user column above, drop the `neon_auth` foreign
   key and change the type to `text` (`alter column … type text using
   user_id::text`). Add `accounts.email text` for the send.
-- Legacy rows keep working through a resolver used wherever a stored user id
-  is read: an id that parses as a uuid is a Neon id, mapped to a Firebase uid
-  with the existing `createUidFor` logic; anything else is already a uid.
-  Access tokens issued before the switch carry Neon ids, so `api/mcp.js`
-  resolves `auth.userId` the same way until those tokens expire (the longest
-  is the refresh-token family lifetime in `src/oauth.js`).
+- **One resolver, one direction.** Every request that carries a Neon user id
+  (a Neon session while it still exists, or a pre-switch access token)
+  resolves it to the Firebase uid first, with the existing `createUidFor`
+  logic, and from then on reads and writes only by uid. Nothing new is ever
+  written under a Neon id once this code ships.
+- **Migrate on touch.** When the resolver maps a Neon id and finds rows still
+  keyed by it, it rewrites them to the uid in one transaction before going
+  on, using the merge rules below. A returning reader therefore never sees an
+  empty account, whatever sign-in they used.
+- **Merge rules** (used by migrate-on-touch and the backfill alike, so a uid
+  that already has rows never hits a key conflict): `accounts` keeps the uid
+  row and fills only its null newsletter fields from the legacy row, keeping
+  the earlier `unsubscribe_token` and `referral_code` if the uid row has none;
+  `follows` inserts the legacy pairs `on conflict do nothing` (OR-ing
+  `is_author`) and deletes the legacy rows; `page_requests` and `referrals`
+  (one row per user) keep the existing uid row and delete the legacy one;
+  `oauth_families`, `oauth_codes` and `oauth_tokens` have no per-user unique
+  key and are simply updated.
+- **Token rotation maps the id.** `issueTokens` copies the family's
+  `user_id` into each new pair, so without a change a Neon-id family would
+  live forever by rotating. The refresh grant resolves the family's user id
+  and, if it was a Neon id, rewrites the family (and its live tokens) to the
+  uid before issuing the new pair. Access tokens still in flight resolve on
+  use as above.
 - `scripts/backfill-firebase-uids.js`: dry run by default. For each Neon user
-  id found in the tables above, look up the email in `neon_auth.user`, find
-  or create the verified Firebase user, and print the planned `update … set
-  user_id = <uid> where user_id = <neon id>` per table. With `--apply` it runs
-  them in one transaction per user and fills `accounts.email`. Refuses to run
-  without `--apply` writing anything, and never touches Firestore except to
-  create missing Auth users when applying.
-- After the backfill, the resolver and `createUidFor` go, and `neon_auth`
-  stops being read anywhere.
+  id still found in the tables above, look up the email in `neon_auth.user`,
+  find or create the verified Firebase user, and print the planned moves per
+  table under the merge rules. With `--apply` it runs them in one transaction
+  per user and fills `accounts.email`. It never writes without `--apply`, and
+  touches Firebase only to create missing Auth users when applying.
+  Re-running it is safe: a user with nothing left under a Neon id is skipped.
 
 ### Order for a deploy
 
 1. Run migration 011 (type change only; no data moves).
-2. Deploy the code that accepts both id shapes and the new sign-in.
-3. Run the backfill dry run, review, then `--apply`.
-4. Turn off Neon Auth's webhook, remove `NEON_AUTH_URL`.
+2. Deploy the resolver, migrate-on-touch and the rotation fix, with sign-in
+   still on Neon Auth. From here every new row is uid-keyed and every touched
+   legacy row is moved.
+3. Backfill: dry run, review, then `--apply`. This moves the readers who
+   haven't come back since step 2.
+4. Deploy the Firebase sign-in (`/api/session`, the app's return path, the
+   in-house email code) and remove the Neon Auth sign-in.
+5. Run the backfill again (dry run, then `--apply`) to catch any legacy row
+   written between steps 3 and 4. Expect it to find nothing; the merge rules
+   cover it if it does.
+6. Turn off Neon Auth's webhook and remove `NEON_AUTH_URL`.
+
+**When the resolver can go:** after step 5, once a check across `accounts`,
+`follows`, `page_requests`, `referrals` and the three `oauth_*` tables finds
+no `user_id` that parses as a uuid. Neon sign-in is gone by then, so no new
+Neon id can appear; a pre-switch access token that is still live was mapped
+when its family was rewritten. Then the resolver, `createUidFor` and every
+read of `neon_auth` are deleted in one change.
 
 ## Decisions needed
 
