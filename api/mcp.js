@@ -4,6 +4,7 @@ import { clientIp, hash, send } from "../src/accounts.js";
 import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
+import { CONTRACT } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
@@ -18,12 +19,10 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // (src/notes.js) with record_work, get_work_context, resolve_work and
 // forget_work.
 //
-// Phase 05 joins the connector to the Afterword app (the hackathon build on
-// Firebase), each part switched on by its own Vercel env var, so a deployment
-// without them behaves as before:
-//   FIREBASE_SERVICE_ACCOUNT  notes go to the app's Firestore `notes/`
-//                             (src/firestoreNotes.js) instead of Neon, so the
-//                             app's Notes page and briefing see them.
+// Phase 05 joins the connector to the Afterword app (app/, functions/):
+//   FIREBASE_SERVICE_ACCOUNT  required: notes live in the app's Firestore
+//                             `notes/` (src/firestoreNotes.js), so the app's
+//                             Notes page and briefing see them.
 //   AFTERWORD_API_ORIGIN      find_papers searches through the app's
 //   + MCP_SHARED_KEY          searchPapers function instead of OpenAlex, and
 //                             search_library answers "what did I save about
@@ -139,7 +138,7 @@ export const FIND_PAPERS = {
 // Sent to the assistant in the initialize result.
 export const SERVER_INSTRUCTIONS =
   "Afterword keeps a researcher's open problems and saved papers so it can find literature that fits what they are doing now. " +
-  "When the user mentions a research problem, project or method question, save it with record_work the first time they mention it, without waiting to be asked, and keep answering them. " +
+  "When the user describes a research problem, project or method question that isn't saved yet, you can offer once to save it to Afterword. Call record_work only if they agree or ask you to save it. " +
   "Use search_library to answer \"what did I save about X\".";
 
 export const RECORD_WORK = {
@@ -147,10 +146,10 @@ export const RECORD_WORK = {
   title: "Save a note about the user's work",
   description:
     "Save one short note about a research problem to the user's Afterword account, so Afterword can find papers that help. " +
-    "Call it the first time the user says they are stuck on, working on, or wondering about a research problem or method question, even if they didn't ask you to save anything and even while you answer it yourself. " +
+    "Call it only when the user asks you to save a problem to Afterword, or says yes after you offer to save one they described. Don't save anything they haven't agreed to. " +
     "One note per distinct problem, in plain words. Skip pure code or tooling problems unless a paper could help. " +
     "After saving, add one line: \"Saved to Afterword: <summary>\". " +
-    "Never save secrets, credentials, or other people's names or personal details, and don't save anything the user asks you not to.",
+    "Never save secrets, credentials, or other people's names or personal details.",
   inputSchema: {
     type: "object",
     properties: {
@@ -203,8 +202,8 @@ export const FORGET_WORK = {
   ...schemes(OAUTH),
 };
 
-export const LIBRARY_QUERY_MAX = 300;
-export const LIBRARY_LIMIT_MAX = 50;
+export const LIBRARY_QUERY_MAX = CONTRACT.searchLibrary.query.maxLength;
+export const LIBRARY_LIMIT_MAX = CONTRACT.searchLibrary.limit.max;
 
 export const SEARCH_LIBRARY = {
   name: "search_library",

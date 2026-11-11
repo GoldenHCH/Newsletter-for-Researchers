@@ -1,8 +1,9 @@
+import { CONTRACT, KEY_HEADER } from "./contract.js";
 import { defaultUidFor } from "./notes.js";
 
 // The Afterword app's two HTTP functions the connector calls (Phase 05), on
 // AFTERWORD_API_ORIGIN (the app's Firebase Hosting origin), each with the
-// shared key MCP_SHARED_KEY in x-afterword-key:
+// shared key MCP_SHARED_KEY in the contract's header (x-afterword-key):
 //   POST /searchPapers  { angle, keywords, limit }           → { papers: [...] }
 //   POST /searchLibrary { userId, query?, noteId?, limit? }  → { items: [...] }
 // searchPapers is the same paper source the weekly briefing uses, so
@@ -17,9 +18,9 @@ const lateFetch = (...args) => fetch(...args);
 async function call(path, body, env, fetchImpl) {
   if (!env.AFTERWORD_API_ORIGIN) throw new Error("AFTERWORD_API_ORIGIN is not set");
   if (!env.MCP_SHARED_KEY) throw new Error("MCP_SHARED_KEY is not set");
-  const res = await fetchImpl(`${env.AFTERWORD_API_ORIGIN.replace(/\/+$/, "")}/${path}`, {
+  const res = await fetchImpl(`${env.AFTERWORD_API_ORIGIN.replace(/\/+$/, "")}/${CONTRACT[path].path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-afterword-key": env.MCP_SHARED_KEY },
+    headers: { "content-type": "application/json", [KEY_HEADER]: env.MCP_SHARED_KEY },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -68,8 +69,9 @@ export function fromAfterwordPaper(p) {
   return { title, authors: authorList(p.authors), year: year(p.publishedAt), url, abstract: clean(p.text) || null };
 }
 
-// searchPapers' own caps on what it accepts: a request past them gets a 400.
-export const PAPER_QUERY = { angleMin: 3, angleMax: 500, keywords: 8, keyword: 60 };
+// searchPapers' own caps on what it accepts (the connector contract): a request past them gets a 400.
+const PAPERS = CONTRACT.searchPapers;
+export const PAPER_QUERY = { angleMin: PAPERS.angle.minLength, angleMax: PAPERS.angle.maxLength, keywords: PAPERS.keywords.maxCount, keyword: PAPERS.keywords.maxLength };
 
 // What a note sends: its angle (or summary), trimmed and clipped, and its
 // keywords within the caps. A note saved before the caps, or by the app, can

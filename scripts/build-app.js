@@ -1,25 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 // Vercel build step, run before build-site.js: builds the Afterword web app
-// (the Angular SPA in https://github.com/GoldenHCH/afterword_build_doc, app/)
-// and copies its output into public/, so the app's index.html is what /
-// serves. The landing page that used to live there is public/about.html
-// (/about), written afterwards by build-site.js.
-// AFTERWORD_APP_REF picks the branch, tag or 40-hex commit; default main.
+// (the Angular SPA in app/) and copies its output into public/, so the app's
+// index.html is what / serves. The landing page that used to live there is
+// public/about.html (/about), written afterwards by build-site.js.
 // Everything copied here is gitignored (see .gitignore).
 //
-// The app repo's code runs during the build (yarn install scripts, ng build),
-// so every child process gets a scrubbed environment: none of this project's
-// secrets (DATABASE_URL, FIREBASE_SERVICE_ACCOUNT, RESEND_API_KEY, ...) reach
-// it, and a project-level NODE_ENV=production can't make yarn skip devDependencies.
+// The app's install scripts and ng build run during the build, so every child
+// process gets a scrubbed environment: none of this project's secrets
+// (DATABASE_URL, FIREBASE_SERVICE_ACCOUNT, RESEND_API_KEY, ...) reach it, and a
+// project-level NODE_ENV=production can't make yarn skip devDependencies.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const APP_REPO = "GoldenHCH/afterword_build_doc";
+export const APP_DIR = path.join(ROOT, "app");
 export const YARN = "yarn@1.22.22";
 const TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -35,14 +32,8 @@ export const ALLOWED_OUTPUT = [
   /^styles-[A-Za-z0-9_-]+\.css$/,
 ];
 
-export function appRef(env = process.env) {
-  const ref = env.AFTERWORD_APP_REF?.trim() || "main";
-  if (!/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(ref)) throw new Error(`AFTERWORD_APP_REF is not a branch, tag or commit: ${ref}`);
-  return ref;
-}
-
 export function childEnv(env = process.env) {
-  const out = { NG_CLI_ANALYTICS: "false", GIT_TERMINAL_PROMPT: "0" };
+  const out = { NG_CLI_ANALYTICS: "false" };
   for (const k of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "CI"]) if (env[k] !== undefined) out[k] = env[k];
   return out;
 }
@@ -51,55 +42,33 @@ export function unexpectedOutput(files) {
   return files.filter((f) => !ALLOWED_OUTPUT.some((re) => re.test(f)));
 }
 
+// The yarn commands, run from the repo root with --cwd app.
+export function yarnSteps(appDir = APP_DIR) {
+  return [
+    ["-y", YARN, "--cwd", appDir, "install", "--frozen-lockfile", "--ignore-scripts"],
+    ["-y", YARN, "--cwd", appDir, "build"],
+  ];
+}
+
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: "inherit", env: childEnv(), timeout: TIMEOUT_MS, ...opts });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited with ${r.status}`);
 }
 
-function capture(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: "utf8", env: childEnv(), timeout: TIMEOUT_MS, ...opts });
-  if (r.error || r.status !== 0) throw r.error || new Error(`${cmd} ${args.join(" ")} exited with ${r.status}`);
-  return r.stdout.trim();
-}
-
-// Shallow clone of the ref (a branch or tag). A commit SHA can't be cloned with
-// --branch, so fetch it by hand.
-function cloneRef(ref, dir) {
-  const url = `https://github.com/${APP_REPO}.git`;
-  if (/^[0-9a-f]{40}$/i.test(ref)) {
-    run("git", ["init", "-q", dir]);
-    run("git", ["-C", dir, "fetch", "--depth", "1", url, ref]);
-    run("git", ["-C", dir, "checkout", "-q", "FETCH_HEAD"]);
-  } else {
-    run("git", ["clone", "--depth", "1", "--branch", ref, url, dir]);
+export async function buildApp({ appDir = APP_DIR, outDir = path.join(ROOT, "public"), exec = run } = {}) {
+  for (const f of ["package.json", "yarn.lock"]) {
+    if (!existsSync(path.join(appDir, f))) throw new Error(`no ${f} in ${appDir}`);
   }
-}
-
-export async function buildApp({ env = process.env, outDir = path.join(ROOT, "public") } = {}) {
-  const ref = appRef(env);
-  const work = await mkdtemp(path.join(tmpdir(), "afterword-app-"));
-  try {
-    const src = path.join(work, "src");
-    cloneRef(ref, src);
-    console.log(`[app] ${APP_REPO}@${ref} = ${capture("git", ["-C", src, "rev-parse", "HEAD"])}`);
-    const appDir = path.join(src, "app");
-    for (const f of ["package.json", "yarn.lock"]) {
-      if (!existsSync(path.join(appDir, f))) throw new Error(`no app/${f} in ${APP_REPO}@${ref}`);
-    }
-    run("npx", ["-y", YARN, "install", "--frozen-lockfile", "--ignore-scripts"], { cwd: appDir });
-    run("npx", ["-y", YARN, "build"], { cwd: appDir });
-    const dist = path.join(appDir, "dist", "afterword", "browser");
-    if (!existsSync(path.join(dist, "index.html"))) throw new Error(`build produced no index.html in ${dist}`);
-    const files = await readdir(dist);
-    const extra = unexpectedOutput(files);
-    if (extra.length) throw new Error(`the app build emitted files outside the allowlist (${extra.join(", ")}); add them to ALLOWED_OUTPUT in scripts/build-app.js if they belong in public/`);
-    await cp(dist, outDir, { recursive: true, force: true });
-    console.log(`[app] ${files.length} files from the app build → public/`);
-    return files;
-  } finally {
-    await rm(work, { recursive: true, force: true });
-  }
+  for (const args of yarnSteps(appDir)) exec("npx", args, { cwd: ROOT });
+  const dist = path.join(appDir, "dist", "afterword", "browser");
+  if (!existsSync(path.join(dist, "index.html"))) throw new Error(`build produced no index.html in ${dist}`);
+  const files = await readdir(dist);
+  const extra = unexpectedOutput(files);
+  if (extra.length) throw new Error(`the app build emitted files outside the allowlist (${extra.join(", ")}); add them to ALLOWED_OUTPUT in scripts/build-app.js if they belong in public/`);
+  await cp(dist, outDir, { recursive: true, force: true });
+  console.log(`[app] ${files.length} files from the app build → public/`);
+  return files;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

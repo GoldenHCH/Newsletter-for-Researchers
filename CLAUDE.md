@@ -21,3 +21,15 @@ Key routing rules:
 Read DESIGN.md before visual or UI work: it defines the fonts, colors, spacing, and
 aesthetic direction. Ask the user before departing from it. When reviewing or QA-ing
 UI, flag code that doesn't match DESIGN.md.
+
+## One repo, three parts
+This repo holds the MCP connector and afterword.fyi (root: `api/`, `src/`,
+`scripts/`, npm + vitest), the Angular app (`app/`, yarn) and the Cloud
+Functions (`functions/`, yarn). There is no sibling repo any more. See
+@AGENTS.md for the layout, how to run and deploy each part, where notes and
+identity live, and the rule files that apply inside `app/` and `functions/`.
+- Root: `npm test` (vitest, `test/` only). Never yarn at the root.
+- `app/` and `functions/`: `npx -y yarn@1.22.22 --cwd <dir> …`, never npm.
+- Functions and Firestore rules deploy with `firebase deploy`; the site and
+  the app deploy with Vercel. Neither is deployed from an agent session
+  without the user's say-so.

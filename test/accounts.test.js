@@ -264,7 +264,7 @@ describe("POST /api/profile (What are you working on now?)", () => {
   it("saves the answer for the signed-in reader", async () => {
     const store = fakeStore();
     const res = fakeRes();
-    await profileHandler({ store: () => store })(
+    await profileHandler({ store: () => store, now: () => new Date("2026-10-23T15:00:00Z") })(
       req({ cookie: "aw_session=sess-token", body: { working_on: "  Plain-language risk maps.  " } }),
       res
     );

@@ -25,8 +25,10 @@ import {
   safeReturnTo,
   sameResource,
 } from "./oauth.js";
-import { PURGE_EVERY } from "./notes.js";
 import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } from "./oauthPages.js";
+
+// Token calls, on average, between purges of expired codes and tokens.
+export const PURGE_EVERY = 20;
 
 // The HTTP side of the connector's authorization server (src/oauth.js has the
 // rules). vercel.json rewrites each path to /api/mcp?oauth=<route>, and

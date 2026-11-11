@@ -5,11 +5,13 @@
 // them right now, not only the interests they once wrote down. Pure functions;
 // scripts/sessions.js and mcp/server.js do the I/O, src/workDb.js the storage.
 
+import { NOTE_KINDS } from "./contract.js";
+
 export const MESSAGE_CHARS = { user: 1500, assistant: 300 };
 export const TRANSCRIPT_CHARS = 12000; // what one session sends to the model
 export const MAX_ITEMS = 6; // per session
 export const CAPS = { summary: 25, detail: 60, angle: 30 }; // words
-export const KINDS = ["working_on", "stuck", "question"];
+export const KINDS = NOTE_KINDS; // the connector contract (src/contract.js)
 export const HALF_LIFE_DAYS = 7; // a week-old item counts half as much
 export const FOCUS = 5; // research angles the digest ranks against
 

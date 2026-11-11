@@ -35,3 +35,25 @@ work.db
 work.db-*
 # Weekly send output (scripts/send.js): emails, reader maps, review sheets
 sends/
+
+# Afterword web app (app/) and Cloud Functions (functions/)
+/firebase-debug.log
+/firebase-debug.*.log
+*.cache
+/functions/node_modules/
+/functions/.env
+/functions/package-lock.json
+/functions/dist/
+/functions/tmp/
+/firebase-*.zip
+/.firebase/
+/emulator-ui/
+yarn-debug.log*
+yarn-error.log*
+.envrc
+.idea/
+/app/dist/
+/app/node_modules/
+/app/.angular/
+.claude/settings.local.json
+.claude/worktrees/

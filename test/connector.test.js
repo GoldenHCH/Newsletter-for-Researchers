@@ -11,7 +11,7 @@ import { createHandler as signupHandler } from "../api/signup.js";
 import { hash } from "../src/accounts.js";
 import { ANTHROPIC_RANGES, blockList } from "../src/callers.js";
 import { CALLS_PER_HOUR } from "../src/connector.js";
-import { NOTES_PER_DAY, OPEN_NOTES, checkNote, createNoteStore, noteQuery } from "../src/notes.js";
+import { NOTES_PER_DAY, OPEN_NOTES, checkNote, noteQuery } from "../src/notes.js";
 import {
   ACCESS_TTL_S,
   CIMD_MAX_BYTES,
@@ -1301,54 +1301,6 @@ describe("OAuth store SQL", () => {
     expect(JSON.stringify(queries)).not.toContain("198.51.100.7");
     expect(queries.find((q) => q.text.startsWith("select count")).values).toEqual([hash("198.51.100.7")]);
     expect(queries.some((q) => q.text.startsWith("update oauth_clients set ip_hash = null"))).toBe(true);
-  });
-});
-
-describe("notes store SQL", () => {
-  it(`saves a note under ${NOTES_PER_DAY} a day and ${OPEN_NOTES} open, and refuses past either`, async () => {
-    const ok = fakeSql([{ match: /^select count/, rows: [{ today: 0, open: 0 }] }, { match: /^insert into work_items/, rows: [{ id: "5" }] }]);
-    const note = checkNote({ kind: "question", summary: "Which agreement statistic fits?" }).note;
-    expect(await createNoteStore(ok.sql, { random: () => 1 }).record(USER, DCR, note)).toEqual({ id: "5" });
-    expect(ok.queries[1].values).toEqual([USER, DCR, "question", "Which agreement statistic fits?", null, null, [], null]);
-    const day = fakeSql([{ match: /^select count/, rows: [{ today: NOTES_PER_DAY, open: 0 }] }]);
-    expect(await createNoteStore(day.sql, { random: () => 1 }).record(USER, DCR, note)).toEqual({ limited: "day" });
-    const open = fakeSql([{ match: /^select count/, rows: [{ today: 0, open: OPEN_NOTES }] }]);
-    expect(await createNoteStore(open.sql, { random: () => 1 }).record(USER, DCR, note)).toEqual({ limited: "open" });
-    expect(open.queries.some((q) => q.text.startsWith("insert"))).toBe(false);
-  });
-
-  it("renews notes for 90 days when they are read, never shows expired ones, and purges on one call in twenty", async () => {
-    const { sql, queries } = fakeSql();
-    await createNoteStore(sql, { random: () => 0 }).openItems(USER);
-    expect(queries[0].text).toBe("delete from work_items where expires_at < now()");
-    expect(queries[1].text).toContain("update work_items set expires_at = now() + interval '90 days' where user_id = ? and status = 'open' and expires_at > now() and expires_at < now() + interval '60 days')");
-    expect(queries[1].text).toContain("select id, kind, summary, detail, angle, keywords, project, status, observed_at from work_items where user_id = ? and status = 'open' and expires_at > now()");
-    const notes = fakeSql();
-    await createNoteStore(notes.sql).notes(USER);
-    expect(notes.queries[0]).toEqual({ text: "delete from work_items where user_id = ? and expires_at < now()", values: [USER] });
-    expect(notes.queries[1].text).toContain("w.expires_at > now()");
-  });
-
-  it("deletes only the reader's own notes", async () => {
-    const { sql, queries } = fakeSql();
-    const store = createNoteStore(sql);
-    await store.forget(USER, { id: "3" });
-    await store.forget(USER, { all: true });
-    expect(queries.map((q) => q.text)).toEqual(["delete from work_items where id = ? and user_id = ? returning id", "delete from work_items where user_id = ? returning id"]);
-    expect(queries[0].values).toEqual([3, USER]);
-  });
-
-  it("takes note ids as strings and treats anything not a row id as no note, without a query", async () => {
-    const { sql, queries } = fakeSql([{ match: /^with renewed/, rows: [{ id: "12", kind: "stuck", summary: "s", keywords: null, status: "open", observed_at: "2026-10-22T12:00:00Z" }] }]);
-    const store = createNoteStore(sql);
-    expect((await store.item(USER, "12")).id).toBe("12");
-    expect(queries[0].values).toContain(12);
-    for (const bad of ["abc", "0", "-1", "1.5", "9; drop table", "99999999999999999"]) {
-      expect(await store.item(USER, bad)).toBeNull();
-      expect(await store.resolve(USER, bad)).toBe(false);
-      expect(await store.forget(USER, { id: bad })).toBe(0);
-    }
-    expect(queries).toHaveLength(1);
   });
 });
 

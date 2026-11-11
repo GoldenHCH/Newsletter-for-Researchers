@@ -1,0 +1,26 @@
+{
+  "name": "functions",
+  "private": true,
+  "main": "dist/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "seed:dry": "node dist/seed/dry-run.js",
+    "email:preview": "node dist/brief/email-preview.js",
+    "explain:dry": "node dist/brief/explain-dry-run.js",
+    "seed:live": "node dist/seed/seed-live.js",
+    "demo:auth": "node dist/seed/create-demo-auth-user.js",
+    "test": "node --test dist/find/services/*.test.js dist/brief/*.test.js dist/notes/*.test.js dist/library/*.test.js dist/mcp/*.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "14.5.0",
+    "firebase-functions": "7.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}

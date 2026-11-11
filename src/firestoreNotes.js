@@ -1,26 +1,26 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { hash } from "./accounts.js";
+import { NOTES_COLLECTION, NOTE_SOURCE_MCP } from "./contract.js";
 import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 
-// The connector's notes in the Afterword app's Firestore (Phase 05): what the
-// reader's assistant saves with record_work lands in `notes/`, the collection
-// the app's Notes page and weekly briefing read. src/notes.js picks this store
-// when FIREBASE_SERVICE_ACCOUNT is set, and the Neon one otherwise.
+// The connector's notes in the Afterword app's Firestore: what the reader's
+// assistant saves with record_work lands in `notes/`, the collection the
+// app's Notes page and weekly briefing read. It is the only note store
+// (src/notes.js defaultNoteStore); the Neon work_items table is retired.
 //
-// Same methods as createNoteStore, all taking the Neon Auth user id that the
-// access token gives; uidFor maps it to the reader's Firebase uid (by email,
-// see createUidFor). Pausing stays in Neon (accounts.work_paused), next to the
-// rest of the account.
+// Every method takes the Neon Auth user id that the access token gives;
+// uidFor maps it to the reader's Firebase uid (by email, see createUidFor).
+// Pausing stays in Neon (accounts.work_paused), next to the rest of the
+// account.
 //
-// Documents carry exactly the app's INote fields, with source "mcp". The
-// Neon store's 90-day expiry is dropped here: the app owns the notes now and
-// shows them until the reader resolves or deletes them. Both caps hold: the
+// Documents carry exactly the app's INote fields, with source "mcp". The app
+// shows a note until the reader resolves or deletes it. Both caps hold: the
 // open notes are counted in Firestore, the day's saves in Neon (see record).
 //
 // Note ids are Firestore document ids. One that isn't the shape of one (a
 // slash would reach another collection) is treated as no note at all.
 
-const NOTES = "notes";
+const NOTES = NOTES_COLLECTION;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const validId = (id) => typeof id === "string" && ID.test(id);
 
@@ -33,7 +33,7 @@ export function toDoc(uid, note, now = Timestamp.now()) {
   for (const field of ["detail", "angle"]) if (note[field]) doc[field] = note[field];
   doc.keywords = (note.keywords ?? []).filter(Boolean);
   if (note.project) doc.project = note.project;
-  return { ...doc, status: "open", source: "mcp", createdAt: now };
+  return { ...doc, status: "open", source: NOTE_SOURCE_MCP, createdAt: now };
 }
 
 // A document as src/work.js's contextText and focusAngles read an item.

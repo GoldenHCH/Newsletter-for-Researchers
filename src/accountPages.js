@@ -111,7 +111,7 @@ ${notes
   )
   .join("\n")}
 </ul>`
-    : `<p class="pending">Nothing saved yet. Notes your assistant saves show up here, and each one is kept 90 days from the last time your assistant read it.</p>`;
+    : `<p class="pending">Nothing saved yet. Notes your assistant saves show up here, and each one is kept until you delete it here or in the Afterword app.</p>`;
   return `<h2 class="title">What your assistant has saved</h2>
 ${pause}
 ${apps}
@@ -243,7 +243,7 @@ ${
 <li>the papers you follow, with an “I’m an author” flag on each;</li>
 ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s DOI, the OpenAlex author ID you picked and the address of your page;</li>\n` : ""}<li>your answer to “What are you working on now?”, if you give one, with the time you saved it;</li>
 <li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
-<li>if you connect an AI assistant: the notes it saves, each with the app that saved it, kept 90 days from when your assistant last read it and deletable one by one on your account page, and whether you’ve paused saving;</li>
+<li>if you connect an AI assistant: the notes it saves, stored in the Afterword app’s database (Google Firebase) with the notes you add in the app, kept until you delete them one by one on your account page or in the app, and whether you’ve paused saving. Notes saved by an earlier version of Afterword may still sit in our older database, which your account page and your assistant no longer reach; write to us and we’ll delete them;</li>
 <li>your invite code, made when you first see it on your account page. If someone joins through your link, we store that they did, whether they’ve used Afterword in their assistant yet, and a one-way hash of their email address with dots and “+” tags removed, so one inbox counts once. You see only how many joined, never who. If you joined through someone’s link, the same row records that.</li>
 <li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
