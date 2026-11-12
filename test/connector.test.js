@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import vercelConfig from "../vercel.json";
 import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
@@ -267,7 +268,7 @@ describe("discovery metadata", () => {
   });
 
   it("vercel.json sends every discovery and OAuth path to the connector's function", () => {
-    const { rewrites } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+    const { rewrites } = vercelConfig;
     for (const [source, route] of [
       ["/.well-known/oauth-protected-resource", "resource"],
       ["/.well-known/oauth-protected-resource/mcp", "resource"],
@@ -328,7 +329,7 @@ describe("discovery metadata", () => {
   });
 
   it("vercel.json serves the static discovery files as JSON anyone may read", () => {
-    const { headers } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+    const { headers } = vercelConfig;
     const rule = headers.find((h) => h.source === "/.well-known/oauth-(.*)");
     expect(rule.headers).toEqual([
       { key: "Content-Type", value: "application/json" },
@@ -1415,6 +1416,39 @@ describe("connect, save, refresh and disconnect, end to end", () => {
     expect(await t.store.disconnect(USER, DCR)).toBe(3);
     expect((await save(renewed.access_token)).status).toBe(401);
     expect((await refresh(t, renewed.refresh_token)).json.error).toBe("invalid_grant");
+  });
+
+  // Added by the /ship coverage audit.
+  // Value: protects=Cursor desktop's cursor:// sign-in gets a token that works at /account/mcp, refreshes, and dies on Disconnect;
+  //   fails_when=any hop drops the private-use address, the account resource or the revocation;
+  //   why_new=the Cursor registration test stops at the code; the end-to-end test above runs another app against /mcp; seam=none;
+  //   no_claim=Cursor's real client and Postgres (the in-memory store and a direct handler stand in)
+  it("Cursor's cursor:// sign-in gets a token that works at /account/mcp until it is refreshed or the app is disconnected", async () => {
+    const t = setup();
+    const registered = await t.call("register", { method: "POST", body: { redirect_uris: CURSOR_REDIRECTS, client_name: "Cursor", token_endpoint_auth_method: "none" } });
+    expect(registered.statusCode).toBe(201);
+    const client_id = registered.json.client_id;
+    const code = await allow(t, { client_id, redirect_uri: CURSOR_PRIVATE_REDIRECT, resource: ACCOUNT_RESOURCE, scope: null });
+    const tokens = (await exchange(t, { code, client_id, redirect_uri: CURSOR_PRIVATE_REDIRECT, resource: ACCOUNT_RESOURCE })).json;
+    expect(tokens.scope).toBe("work");
+    const notes = fakeNotes();
+    const deps = { oauth: () => t.store, notes: () => notes };
+    const context = (token) => directMcpCall(deps, { path: "/account/mcp", headers: { authorization: `Bearer ${token}` }, payload: message("tools/call", { name: "get_work_context", arguments: {} }) });
+    const first = await context(tokens.access_token);
+    expect(first.status).toBe(200);
+    expect(first.body.result.isError).not.toBe(true);
+    expect(notes.openItems).toHaveBeenCalled();
+
+    t.clock.now += ACCESS_TTL_S * 1000 + 1;
+    const expired = await context(tokens.access_token);
+    expect(expired.status).toBe(401);
+    expect(expired.headers["www-authenticate"]).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/account/mcp"`);
+    const renewed = (await refresh(t, tokens.refresh_token, { client_id })).json;
+    expect((await context(renewed.access_token)).status).toBe(200);
+
+    expect(await t.store.disconnect(USER, client_id)).toBeGreaterThan(0);
+    expect((await context(renewed.access_token)).status).toBe(401);
+    expect((await refresh(t, renewed.refresh_token, { client_id })).json.error).toBe("invalid_grant");
   });
 });
 
