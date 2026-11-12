@@ -45,19 +45,20 @@ export function discoveryOrigin(env = process.env) {
 // The documents /api/mcp?oauth=resource and ?oauth=server answer, as static
 // files: Vercel reserves /.well-known, so the vercel.json rewrites to the
 // function never apply there. vercel.json's headers give them JSON's
-// Content-Type and CORS. The path-inserted
-// /.well-known/oauth-protected-resource/mcp (RFC 9728 3.1, the address the
-// 401 challenge names) is a file inside the oauth-protected-resource folder,
-// so the bare address is that folder's index.html.
+// Content-Type and CORS. Each connector address has its own path-inserted
+// resource document (RFC 9728 3.1), because some clients compare the resource
+// to the address they connected to exactly. The bare resource address is the
+// folder's index.html, and keeps naming /mcp.
 export const DISCOVERY_FILES = {
   "oauth-protected-resource/mcp": protectedResourceMetadata,
+  "oauth-protected-resource/account/mcp": (origin) => protectedResourceMetadata(origin, "/account/mcp"),
   "oauth-protected-resource/index.html": protectedResourceMetadata,
   "oauth-authorization-server": authorizationServerMetadata,
 };
 
 export async function writeDiscovery(outDir = path.join(ROOT, "public", ".well-known"), origin = discoveryOrigin()) {
   await rm(outDir, { recursive: true, force: true });
-  await mkdir(path.join(outDir, "oauth-protected-resource"), { recursive: true });
+  await mkdir(path.join(outDir, "oauth-protected-resource", "account"), { recursive: true });
   await Promise.all(Object.entries(DISCOVERY_FILES).map(([file, doc]) => writeFile(path.join(outDir, file), `${JSON.stringify(doc(origin), null, 2)}\n`, "utf8")));
   return origin;
 }

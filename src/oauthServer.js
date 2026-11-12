@@ -35,11 +35,11 @@ export const PURGE_EVERY = 20;
 // api/mcp.js hands the request here: the Hobby plan allows 12 functions per
 // deployment and api/ already has 12, so the connector's sign-in shares the
 // connector's function. Vercel won't rewrite /.well-known, so on a deployment
-// the two metadata documents are static files the build writes from the same
+// the metadata documents are static files the build writes from the same
 // functions (scripts/build-site.js writeDiscovery); /mcp?oauth=resource and
 // ?oauth=server still answer, and keep local runs and tests on one path.
 //
-//   GET  /.well-known/oauth-protected-resource[/mcp]  resource      RFC 9728
+//   GET  /.well-known/oauth-protected-resource[/mcp|/account/mcp]  resource  RFC 9728
 //   GET  /.well-known/oauth-authorization-server      server        RFC 8414
 //   POST /oauth/register                              register      RFC 7591, public clients only
 //   GET  /oauth/authorize                             authorize     sign in, then the consent page
@@ -48,7 +48,7 @@ export const PURGE_EVERY = 20;
 //
 // Until the client and its redirect URI check out, an authorize error is a
 // page of ours, never a redirect: the address could be anyone's. After that,
-// a request error (response_type, PKCE, resource, scope, Cancel) goes back to
+// a request error (response_type, PKCE, resource, Cancel) goes back to
 // the app with error, state and iss; a cross-site post and a server fault
 // stay as pages of ours.
 //
@@ -56,9 +56,9 @@ export const PURGE_EVERY = 20;
 // traced in Vercel's runtime logs:
 //   [oauth] authorize: consent shown | signin shown | code issued | denied | error=<code> client=<label>
 //   [oauth] token: grant=<grant_type> client=<label> ok | error=<code> [reason=<why>]
-//   [oauth] register: ok assistant=<anthropic|openai|none> | limited | error=<code>
+//   [oauth] register: ok assistant=<anthropic|openai|cursor|none> | limited | error=<code>
 // The client is named by clientLabel (src/oauth.js): its kind, plus the host
-// for claude.ai and chatgpt.com. Codes, tokens, verifiers, state, IP
+// for allowlisted CIMD hosts. Codes, tokens, verifiers, state, IP
 // addresses and emails are never logged.
 
 const GRANT_TYPES = ["authorization_code", "refresh_token"];
@@ -70,7 +70,7 @@ const PAGE_HEADERS = { "X-Frame-Options": "DENY", "Content-Security-Policy": "fr
 export const ERRORS = {
   duplicate: "The link repeats a setting, so Afterword can’t tell which one the app meant.",
   noClient: "The link doesn’t say which app is connecting.",
-  offList: "Afterword recognises apps by their address only from claude.ai and chatgpt.com. Other apps register first, and this one hasn’t.",
+  offList: "Afterword recognises apps by their address only from claude.ai, chatgpt.com, cursor.com and grok.com. Other apps register first, and this one hasn’t.",
   unknownClient: "Afterword doesn’t know the app in this link. It may have been registered a long time ago.",
   cimdFailed: "Afterword couldn’t check this app’s details just now. Try again in a minute.",
   badRedirect: "The link would send you back to an address the app didn’t register.",
@@ -150,10 +150,9 @@ export function createOAuthHandler({
     };
     if (params.response_type !== "code") return fail("unsupported_response_type", "response_type must be code");
     if (params.code_challenge_method !== "S256" || !isChallenge(params.code_challenge)) return fail("invalid_request", "PKCE with code_challenge_method S256 is required");
-    // No resource means ours: this server has only one (RFC 8707 makes it optional).
-    if (params.resource != null && !sameResource(params.resource, origin)) return fail("invalid_target", `resource must be ${resourceUrl(origin)}`);
+    // No resource still means /mcp, so existing clients keep the same audience.
+    if (params.resource != null && !sameResource(params.resource, origin)) return fail("invalid_target", `resource must be ${resourceUrl(origin)} or ${resourceUrl(origin, "/account/mcp")}`);
     const scope = grantScope(params.scope);
-    if (!scope) return fail("invalid_scope", "scope may only be work and offline_access");
 
     // The cookie is SameSite=Lax, so another site can't post with it; the post
     // must also say it came from this site (src/accounts.js sameOriginPost).
@@ -179,7 +178,7 @@ export function createOAuthHandler({
       redirectUri: params.redirect_uri,
       codeChallenge: params.code_challenge,
       scope,
-      resource: resourceUrl(origin),
+      resource: params.resource == null ? resourceUrl(origin) : new URL(params.resource).href,
     });
     log("code issued");
     return back({ code });
@@ -209,8 +208,7 @@ export function createOAuthHandler({
     clientId = p.client_id;
     if (Object.values(p).includes(undefined)) return fail(400, "invalid_request", "A parameter was sent more than once", "duplicate_param");
     if (!p.client_id) return fail(400, "invalid_request", "client_id is required", "no_client_id");
-    if (p.resource && !sameResource(p.resource, origin)) return fail(400, "invalid_target", `resource must be ${resourceUrl(origin)}`);
-    if (p.scope && !grantScope(p.scope)) return fail(400, "invalid_scope", "scope may only be work and offline_access");
+    if (p.resource && !sameResource(p.resource, origin)) return fail(400, "invalid_target", `resource must be ${resourceUrl(origin)} or ${resourceUrl(origin, "/account/mcp")}`);
 
     const db = store();
     if (random() < 1 / PURGE_EVERY) await db.purgeExpired();
@@ -226,7 +224,7 @@ export function createOAuthHandler({
         if (code.client_id !== p.client_id) return "other_client";
         // OAuth 2.1 drops redirect_uri from the token request; when sent it must match.
         if (p.redirect_uri != null && code.redirect_uri !== p.redirect_uri) return "redirect_uri";
-        if (code.resource !== resourceUrl(origin)) return "resource";
+        if (!sameResource(code.resource, origin)) return "resource";
         if (!pkceMatches(p.code_verifier, code.code_challenge)) return "pkce";
         return null;
       })();
@@ -235,7 +233,7 @@ export function createOAuthHandler({
     } else if (p.grant_type === "refresh_token") {
       if (!p.refresh_token) return fail(400, "invalid_request", "refresh_token is required", "no_refresh_token");
       const { token: old, reused } = await db.rotateRefresh(hash(p.refresh_token));
-      if (!old || old.resource !== resourceUrl(origin)) {
+      if (!old || !sameResource(old.resource, origin)) {
         return fail(400, "invalid_grant", "The refresh token is unknown, expired, revoked or already used", reused ? "reused" : old ? "resource" : "unknown_or_expired");
       }
       // Another app holding this app's refresh token: treat it as stolen.
@@ -309,7 +307,7 @@ export function createOAuthHandler({
     const origin = connectorOrigin(req, env);
     if (req.method === "OPTIONS" && route !== "authorize") return send(res, 204, { json: undefined, html: "", headers: CORS });
     try {
-      if (route === "resource") return send(res, 200, { json: protectedResourceMetadata(origin), headers: CORS });
+      if (route === "resource" || route === "account-resource") return send(res, 200, { json: protectedResourceMetadata(origin, route === "account-resource" ? "/account/mcp" : "/mcp"), headers: CORS });
       if (route === "server") return send(res, 200, { json: authorizationServerMetadata(origin), headers: CORS });
       if (route === "register") return await register(req, res);
       if (route === "token") return await token(req, res, origin);

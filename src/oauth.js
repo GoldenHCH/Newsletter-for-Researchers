@@ -4,12 +4,13 @@ import { hash } from "./accounts.js";
 
 // The connector's own small OAuth 2.1 authorization server, Phase 1 of
 // docs/designs/reader-work-connector.md ("Auth"). Neon Auth only says who the
-// reader is (the aw_session cookie); this issues the tokens Claude and ChatGPT
-// send to /mcp. src/oauthServer.js is the HTTP side; this file holds the
-// rules and the storage (db/migrations/008_connector.sql).
+// reader is (the aw_session cookie); this issues the tokens assistants
+// send to the connector. src/oauthServer.js is the HTTP side; this file
+// holds the rules and the storage (db/migrations/008_connector.sql).
 //
 // - Clients: a Client ID Metadata Document (CIMD) fetched from an allowlisted
-//   host, or Dynamic Client Registration (DCR), shown as "Unverified app".
+//   host or exact address, or Dynamic Client Registration (DCR), shown as
+//   "Unverified app".
 // - Redirect URIs match exactly, except loopback, where the port is ignored
 //   (RFC 8252 7.3; Claude Code binds a new port each session).
 // - PKCE S256 is required. Codes last 60 seconds and are spent on first use.
@@ -25,19 +26,24 @@ export const PRODUCTION_ORIGIN = "https://afterword.fyi";
 export const WORK_SCOPE = "work";
 export const SCOPES = [WORK_SCOPE, "offline_access"];
 export const CIMD_HOSTS = ["claude.ai", "chatgpt.com"];
+const CIMD_CLIENT_IDS = new Set(["https://cursor.com/oauth/mcp-client.json", "https://grok.com/oauth/mcp-client.json"]);
 export const CODE_TTL_S = 60;
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 30 * 24 * 3600;
 export const CIMD_TIMEOUT_MS = 3000;
 export const CIMD_MAX_BYTES = 64 * 1024;
 export const CIMD_TTL_MS = 24 * 3600 * 1000;
-// DCR registrations an hour from one IP; a known assistant address (OpenAI's
-// or Anthropic's ranges, src/callers.js) serves many readers.
+// DCR registrations an hour from one IP; a known assistant address
+// (src/callers.js) serves many readers.
 export const DCR_PER_HOUR = 5;
 export const DCR_ASSISTANT_PER_HOUR = 100;
 const MAX_URI = 512;
 const MAX_REDIRECTS = 10;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// Private-use redirects are opt-in, exact strings: allowing a scheme would
+// let another app choose an arbitrary destination under it.
+const PRIVATE_REDIRECTS = new Map([["cursor://anysphere.cursor-mcp/oauth/callback", "the Cursor app on this computer"]]);
+export const privateRedirectName = (uri) => PRIVATE_REDIRECTS.get(uri) ?? null;
 const VERIFIER = /^[A-Za-z0-9\-._~]{43,128}$/;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -53,27 +59,38 @@ export function connectorOrigin(req, env = process.env) {
   return PRODUCTION_ORIGIN;
 }
 
-export const resourceUrl = (origin) => `${origin}/mcp`;
-// RFC 9728 3.1's address for the /mcp resource. The bare
-// /.well-known/oauth-protected-resource serves the same document, for clients
+export const resourceUrl = (origin, path = "/mcp") => `${origin}${path}`;
+// The rewrite flag also works for local requests without Vercel rewrites.
+export function connectorPath(req) {
+  const url = new URL(req.url ?? "/", "http://x");
+  const flags = [].concat(req.query?.account ?? [], url.searchParams.getAll("account"));
+  const account = flags.includes("1") || url.pathname === "/account/mcp";
+  return account ? "/account/mcp" : "/mcp";
+}
+
+// RFC 9728 3.1's address for each resource. The bare
+// /.well-known/oauth-protected-resource keeps the /mcp document, for clients
 // that try it.
-export const resourceMetadataUrl = (origin) => `${origin}/.well-known/oauth-protected-resource/mcp`;
+export const resourceMetadataUrl = (origin, path = "/mcp") => `${origin}/.well-known/oauth-protected-resource${path}`;
 
 // The resource indicator a client sent, read as a URL so an uppercase scheme
-// or host still names this deployment's /mcp (the MCP spec asks servers to
+// or host still names this deployment's connector (the MCP spec asks servers to
 // accept those; RFC 8707).
+// Both addresses are one server, one set of data and one work scope, so a
+// token issued for either resource is accepted on both. Existing /mcp tokens
+// keep working without a migration.
 export function sameResource(value, origin) {
   try {
-    return new URL(String(value)).href === resourceUrl(origin);
+    return [resourceUrl(origin), resourceUrl(origin, "/account/mcp")].includes(new URL(String(value)).href);
   } catch {
     return false;
   }
 }
 
 // RFC 9728.
-export function protectedResourceMetadata(origin) {
+export function protectedResourceMetadata(origin, path = "/mcp") {
   return {
-    resource: resourceUrl(origin),
+    resource: resourceUrl(origin, path),
     authorization_servers: [origin],
     scopes_supported: SCOPES,
     bearer_methods_supported: ["header"],
@@ -100,12 +117,12 @@ export function authorizationServerMetadata(origin) {
   };
 }
 
-// The challenge on a 401 from /mcp, and in ChatGPT's _meta["mcp/www_authenticate"].
+// The challenge on a connector 401, and in ChatGPT's _meta["mcp/www_authenticate"].
 // A missing token carries no error code (RFC 6750 3.1); an expired, revoked
 // or wrong-audience one says invalid_token.
-export function wwwAuthenticate(origin, { error = null, description = null } = {}) {
+export function wwwAuthenticate(origin, { error = null, description = null, path = "/mcp" } = {}) {
   const parts = [error && `error="${error}"`, description && `error_description="${description}"`];
-  parts.push(`resource_metadata="${resourceMetadataUrl(origin)}"`, `scope="${WORK_SCOPE}"`);
+  parts.push(`resource_metadata="${resourceMetadataUrl(origin, path)}"`, `scope="${WORK_SCOPE}"`);
   return `Bearer ${parts.filter(Boolean).join(", ")}`;
 }
 
@@ -124,12 +141,11 @@ export function pkceMatches(verifier, challenge) {
 
 export const isChallenge = (value) => CHALLENGE.test(String(value ?? ""));
 
-// The scope to grant, or null if anything outside SCOPES was asked for. No
-// scope means work; work is always granted, since it's the only thing this
-// server does, and the consent page says so.
+// Identity scopes some clients send belong to their own sign-in, not this
+// server. Ignore unknown scopes; work is always granted, since it's the only
+// thing this server does, and the consent page says so.
 export function grantScope(value) {
   const asked = String(value ?? "").split(" ").filter(Boolean);
-  if (asked.some((s) => !SCOPES.includes(s))) return null;
   return SCOPES.filter((s) => s === WORK_SCOPE || asked.includes(s)).join(" ");
 }
 
@@ -149,10 +165,10 @@ function parseUri(value) {
 const loopback = (url) => url?.protocol === "http:" && LOOPBACK.has(url.hostname);
 
 // A redirect URI an app may register: https anywhere, or http on loopback.
-// No fragments, no user:password@, no custom schemes.
+// No fragments or user:password@; private-use URIs need an exact allowlist entry.
 export function isRedirectUri(value) {
   const url = parseUri(value);
-  return Boolean(url && (url.protocol === "https:" || loopback(url)));
+  return Boolean(url && (url.protocol === "https:" || loopback(url) || PRIVATE_REDIRECTS.has(value)));
 }
 
 // The requested redirect_uri against the app's registered list: an exact
@@ -168,17 +184,20 @@ export function redirectMatches(registered, requested) {
   });
 }
 
-export const onlyLoopback = (uris) => uris.length > 0 && uris.every((uri) => loopback(parseUri(uri)));
+// Private-use callbacks stay on this computer too, including alongside loopback.
+export const onlyLocalRedirects = (uris) => uris.length > 0 && uris.every((uri) => loopback(parseUri(uri)) || PRIVATE_REDIRECTS.has(uri));
 export const hostOf = (uri) => parseUri(uri)?.host ?? "";
 
-// A CIMD client_id we may fetch: an https URL on an allowlisted host, no port,
-// no credentials, a real path, written exactly as the URL parser would write
-// it (so "https://claude.ai./x" or "HTTPS://Claude.ai/x" can't slip past).
-// The allowlist is the SSRF guard: we never fetch any other host.
+// A CIMD client_id we may fetch: an https URL on claude.ai or chatgpt.com,
+// or the exact Cursor or Grok metadata address above. No port or credentials,
+// a real path, written exactly as the URL parser would write it (so
+// "https://claude.ai./x" or "HTTPS://Claude.ai/x" can't slip past).
+// The allowlists are the SSRF guard: we fetch only the known documents on
+// the new hosts, and refuse every other host.
 export function cimdUrl(clientId) {
   const url = parseUri(clientId);
   if (!url || url.protocol !== "https:" || url.port || url.pathname === "/" || url.href !== clientId) return null;
-  return CIMD_HOSTS.includes(url.hostname) ? url : null;
+  return CIMD_HOSTS.includes(url.hostname) || CIMD_CLIENT_IDS.has(clientId) ? url : null;
 }
 
 export const looksLikeUrl = (clientId) => /^https?:\/\//i.test(String(clientId ?? ""));
@@ -227,10 +246,10 @@ async function readCapped(res, max) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// Fetches a client's metadata document: allowlisted host only, no redirects
-// followed, 3 seconds, 64 KB.
+// Fetches a client's metadata document: allowlisted host or exact client id,
+// no redirects followed, 3 seconds, 64 KB.
 export async function fetchClientMetadata(clientId, { fetchImpl = fetch } = {}) {
-  if (!cimdUrl(clientId)) throw new Error("client_id host is not on the allowlist");
+  if (!cimdUrl(clientId)) throw new Error("client_id is not on the allowlist");
   const res = await fetchImpl(clientId, { redirect: "error", headers: { accept: "application/json" }, signal: AbortSignal.timeout(CIMD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`metadata ${res.status}`);
   if (Number(res.headers.get("content-length")) > CIMD_MAX_BYTES) throw new Error(`metadata over ${CIMD_MAX_BYTES} bytes`);
@@ -249,7 +268,7 @@ export async function fetchClientMetadata(clientId, { fetchImpl = fetch } = {}) 
 export function parseRegistration(body) {
   const uris = body?.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > MAX_REDIRECTS || !uris.every(isRedirectUri)) {
-    return { error: "invalid_redirect_uri", description: `redirect_uris must be 1 to ${MAX_REDIRECTS} https URLs, or http URLs on a loopback address (localhost, 127.0.0.1 or [::1]), without fragments` };
+    return { error: "invalid_redirect_uri", description: `redirect_uris must be 1 to ${MAX_REDIRECTS} https URLs, http URLs on a loopback address (localhost, 127.0.0.1 or [::1]), or an allowlisted private-use URI, without fragments` };
   }
   const method = body.token_endpoint_auth_method ?? "none";
   if (method !== "none") return { error: "invalid_client_metadata", description: "token_endpoint_auth_method must be none: this server registers public clients only" };
@@ -259,7 +278,7 @@ export function parseRegistration(body) {
   }
   const responses = body.response_types ?? ["code"];
   if (!Array.isArray(responses) || responses.some((r) => r !== "code")) return { error: "invalid_client_metadata", description: "response_types may only be code" };
-  // Deduplicated, so a registration can't store or echo a list of any length.
+  // Keep each distinct redirect exactly as sent, without repeating entries.
   return { client_name: clean(body.client_name, 100) || null, redirect_uris: [...new Set(uris)], grant_types: [...new Set(grants)], response_types: [...new Set(responses)] };
 }
 
