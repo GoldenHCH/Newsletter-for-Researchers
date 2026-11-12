@@ -9,7 +9,8 @@ import { hash } from "./accounts.js";
 // holds the rules and the storage (db/migrations/008_connector.sql).
 //
 // - Clients: a Client ID Metadata Document (CIMD) fetched from an allowlisted
-//   host, or Dynamic Client Registration (DCR), shown as "Unverified app".
+//   host or exact address, or Dynamic Client Registration (DCR), shown as
+//   "Unverified app".
 // - Redirect URIs match exactly, except loopback, where the port is ignored
 //   (RFC 8252 7.3; Claude Code binds a new port each session).
 // - PKCE S256 is required. Codes last 60 seconds and are spent on first use.
@@ -24,7 +25,8 @@ import { hash } from "./accounts.js";
 export const PRODUCTION_ORIGIN = "https://afterword.fyi";
 export const WORK_SCOPE = "work";
 export const SCOPES = [WORK_SCOPE, "offline_access"];
-export const CIMD_HOSTS = ["claude.ai", "chatgpt.com", "cursor.com", "grok.com"];
+export const CIMD_HOSTS = ["claude.ai", "chatgpt.com"];
+const CIMD_CLIENT_IDS = new Set(["https://cursor.com/oauth/mcp-client.json", "https://grok.com/oauth/mcp-client.json"]);
 export const CODE_TTL_S = 60;
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 30 * 24 * 3600;
@@ -182,17 +184,20 @@ export function redirectMatches(registered, requested) {
   });
 }
 
-export const onlyLoopback = (uris) => uris.length > 0 && uris.every((uri) => loopback(parseUri(uri)));
+// Private-use callbacks stay on this computer too, including alongside loopback.
+export const onlyLocalRedirects = (uris) => uris.length > 0 && uris.every((uri) => loopback(parseUri(uri)) || PRIVATE_REDIRECTS.has(uri));
 export const hostOf = (uri) => parseUri(uri)?.host ?? "";
 
-// A CIMD client_id we may fetch: an https URL on an allowlisted host, no port,
-// no credentials, a real path, written exactly as the URL parser would write
-// it (so "https://claude.ai./x" or "HTTPS://Claude.ai/x" can't slip past).
-// The allowlist is the SSRF guard: we never fetch any other host.
+// A CIMD client_id we may fetch: an https URL on claude.ai or chatgpt.com,
+// or the exact Cursor or Grok metadata address above. No port or credentials,
+// a real path, written exactly as the URL parser would write it (so
+// "https://claude.ai./x" or "HTTPS://Claude.ai/x" can't slip past).
+// The allowlists are the SSRF guard: we fetch only the known documents on
+// the new hosts, and refuse every other host.
 export function cimdUrl(clientId) {
   const url = parseUri(clientId);
   if (!url || url.protocol !== "https:" || url.port || url.pathname === "/" || url.href !== clientId) return null;
-  return CIMD_HOSTS.includes(url.hostname) ? url : null;
+  return CIMD_HOSTS.includes(url.hostname) || CIMD_CLIENT_IDS.has(clientId) ? url : null;
 }
 
 export const looksLikeUrl = (clientId) => /^https?:\/\//i.test(String(clientId ?? ""));
@@ -241,10 +246,10 @@ async function readCapped(res, max) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-// Fetches a client's metadata document: allowlisted host only, no redirects
-// followed, 3 seconds, 64 KB.
+// Fetches a client's metadata document: allowlisted host or exact client id,
+// no redirects followed, 3 seconds, 64 KB.
 export async function fetchClientMetadata(clientId, { fetchImpl = fetch } = {}) {
-  if (!cimdUrl(clientId)) throw new Error("client_id host is not on the allowlist");
+  if (!cimdUrl(clientId)) throw new Error("client_id is not on the allowlist");
   const res = await fetchImpl(clientId, { redirect: "error", headers: { accept: "application/json" }, signal: AbortSignal.timeout(CIMD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`metadata ${res.status}`);
   if (Number(res.headers.get("content-length")) > CIMD_MAX_BYTES) throw new Error(`metadata over ${CIMD_MAX_BYTES} bytes`);
@@ -273,8 +278,8 @@ export function parseRegistration(body) {
   }
   const responses = body.response_types ?? ["code"];
   if (!Array.isArray(responses) || responses.some((r) => r !== "code")) return { error: "invalid_client_metadata", description: "response_types may only be code" };
-  // Keep every redirect as sent; the checked input list is already capped.
-  return { client_name: clean(body.client_name, 100) || null, redirect_uris: [...uris], grant_types: [...new Set(grants)], response_types: [...new Set(responses)] };
+  // Keep each distinct redirect exactly as sent, without repeating entries.
+  return { client_name: clean(body.client_name, 100) || null, redirect_uris: [...new Set(uris)], grant_types: [...new Set(grants)], response_types: [...new Set(responses)] };
 }
 
 export const newClientId = () => `dcr_${crypto.randomBytes(18).toString("base64url")}`;

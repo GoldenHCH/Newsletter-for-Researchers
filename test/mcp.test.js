@@ -747,7 +747,7 @@ describe("/mcp", () => {
         expect(res.status).toBe(405);
         expect(res.headers.get("allow")).toBe("POST");
         const body = await res.json();
-        expect(body.error.message).toContain("Add https://afterword.fyi/mcp to Claude or ChatGPT as a custom connector.");
+        expect(body.error.message).toBe("Method not allowed. Add https://afterword.fyi/mcp or https://afterword.fyi/account/mcp in your AI assistant's connector settings.");
       }
     } finally {
       await close();

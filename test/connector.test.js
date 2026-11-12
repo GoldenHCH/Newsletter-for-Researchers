@@ -507,7 +507,7 @@ describe("authorize", () => {
     expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
-  it("refuses a CIMD client off the host allowlist without fetching it", async () => {
+  it("refuses a CIMD client off the allowlist without fetching it", async () => {
     const t = setup();
     for (const client_id of ["https://evil.example/client.json", "https://claude.ai.evil.example/x", "https://claude.ai:8443/x", "http://claude.ai/x", "https://user@claude.ai/x", "https://claude.ai./x", "https://claude.ai/"]) {
       const res = await t.call("authorize", { query: params({ client_id }) });
@@ -518,6 +518,25 @@ describe("authorize", () => {
     expect(t.fetchMetadata).not.toHaveBeenCalled();
     expect(cimdUrl(CLAUDE_CODE)?.hostname).toBe("claude.ai");
     expect(cimdUrl(CHATGPT)?.hostname).toBe("chatgpt.com");
+  });
+
+  it.each([CURSOR, GROK])("allows only the exact metadata address for %s", async (clientId) => {
+    const t = setup();
+    expect(cimdUrl(clientId)?.href).toBe(clientId);
+    for (const other of [new URL("/oauth/other-client.json", clientId).href, `${clientId}/`, `${clientId}?other=1`]) {
+      expect(cimdUrl(other)).toBeNull();
+      expect(clientLabel(other)).toBe("cimd:other");
+      const res = await t.call("authorize", { query: params({ client_id: other }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain(ERRORS.offList);
+      expect(res.headers.location).toBeUndefined();
+    }
+    expect(t.fetchMetadata).not.toHaveBeenCalled();
+    for (const host of ["claude.ai", "chatgpt.com"]) {
+      const other = `https://${host}/oauth/another-client.json`;
+      expect(cimdUrl(other)?.href).toBe(other);
+      expect(clientLabel(other)).toBe(`cimd:${host}`);
+    }
   });
 
   it("fetches an allowlisted CIMD document once, caches it for 24 hours, then fetches it again", async () => {
@@ -756,6 +775,27 @@ describe("token", () => {
 });
 
 describe("register (DCR)", () => {
+  it("stores every distinct redirect once, in the order supplied", async () => {
+    const t = setup();
+    const res = await t.call("register", { method: "POST", body: { client_name: "Cursor", redirect_uris: [...CURSOR_REDIRECTS, ...CURSOR_REDIRECTS] } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json.redirect_uris).toEqual(CURSOR_REDIRECTS);
+    expect(t.store.clients.get(res.json.client_id).redirect_uris).toEqual(CURSOR_REDIRECTS);
+  });
+
+  it("identifies a client with only private-use and loopback redirects as running on this computer", async () => {
+    const t = setup();
+    const redirect_uris = [CURSOR_PRIVATE_REDIRECT, "http://localhost:8787/callback"];
+    const registered = await t.call("register", { method: "POST", body: { client_name: "Cursor", redirect_uris } });
+    expect(registered.statusCode).toBe(201);
+    for (const redirect_uri of redirect_uris) {
+      const res = await t.call("authorize", { query: params({ client_id: registered.json.client_id, redirect_uri }) });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain("This app runs on your own computer");
+      expect(res.body).toContain('<span class="pill">Unverified app</span>');
+    }
+  });
+
   it("stores Cursor's exact three-URI registration and authorizes each redirect", async () => {
     const t = setup();
     const res = await t.call("register", { method: "POST", body: { redirect_uris: CURSOR_REDIRECTS, client_name: "Cursor", token_endpoint_auth_method: "none" } });
@@ -767,6 +807,7 @@ describe("register (DCR)", () => {
       const consent = await t.call("authorize", { query: params({ client_id, redirect_uri }) });
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain('<span class="pill">Unverified app</span>');
+      expect(consent.body).not.toContain("This app runs on your own computer");
       if (redirect_uri === CURSOR_PRIVATE_REDIRECT) {
         expect(consent.body).toContain("you go back to <strong>the Cursor app on this computer</strong>");
         expect(consent.body).not.toContain("<strong>anysphere.cursor-mcp</strong>");
@@ -841,7 +882,9 @@ describe("CIMD fetch", () => {
 
   it("never fetches a host off the allowlist", async () => {
     const fetchImpl = vi.fn();
-    await expect(fetchClientMetadata("https://evil.example/c.json", { fetchImpl })).rejects.toThrow("allowlist");
+    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json"]) {
+      await expect(fetchClientMetadata(clientId, { fetchImpl })).rejects.toThrow("allowlist");
+    }
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -1020,6 +1063,7 @@ describe("/account/mcp sign-in", () => {
       for (const path of ["/account/mcp", "/api/mcp?account=1"]) {
         const res = await directMcpCall({ notes: () => notes, find }, { path, payload });
         expect(res.status).toBe(401);
+        expect(res.body.error.message).toBe(payload.params?.name === "record_work" ? "This tool needs the user's Afterword account. Connect it to continue." : "Sign in to Afterword to use this connector.");
         expect(res.headers["www-authenticate"]).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/account/mcp", scope="work"`);
       }
     }
@@ -1029,7 +1073,9 @@ describe("/account/mcp sign-in", () => {
 
   it("requires a live token even on other methods and malformed bodies", async () => {
     for (const method of ["GET", "OPTIONS", "DELETE"]) {
-      expect((await directMcpCall({}, { method })).status).toBe(401);
+      const res = await directMcpCall({}, { method });
+      expect(res.status).toBe(401);
+      expect(res.body.error.message).toBe("Sign in to Afterword to use this connector.");
     }
     for (const options of [{ payload: [initialize(), initialize()] }, { unreadable: true }]) {
       expect((await directMcpCall({}, options)).status).toBe(401);
@@ -1042,7 +1088,9 @@ describe("/account/mcp sign-in", () => {
       expect((await directMcpCall({}, { path: `/api/mcp?account=1&oauth=${oauth}`, query: { account: "0", oauth }, payload: initialize() })).status).toBe(401);
     }
     const deps = { oauth: () => liveToken() };
-    expect((await directMcpCall(deps, { method: "GET", headers: bearer })).status).toBe(405);
+    const signedInGet = await directMcpCall(deps, { method: "GET", headers: bearer });
+    expect(signedInGet.status).toBe(405);
+    expect(signedInGet.body.error.message).toBe("Method not allowed. Add https://afterword.fyi/mcp or https://afterword.fyi/account/mcp in your AI assistant's connector settings.");
     expect((await directMcpCall(deps, { unreadable: true, headers: bearer })).status).toBe(400);
     expect((await directMcpCall(deps, { payload: [initialize()], headers: bearer })).status).toBe(400);
   });
@@ -1094,6 +1142,7 @@ describe("/account/mcp sign-in", () => {
     const params = { name: "get_work_context", arguments: {} };
     const claude = await directMcpCall({}, { path: "/mcp", payload: message("tools/call", params) });
     expect(claude.status).toBe(401);
+    expect(claude.body.error.message).toBe("This tool needs the user's Afterword account. Connect it to continue.");
     expect(claude.headers["www-authenticate"]).toBe(wwwAuthenticate(ORIGIN));
     const chatgpt = await directMcpCall({}, { path: "/mcp", payload: message("tools/call", { ...params, _meta: { "openai/userAgent": "ChatGPT/1.0" } }) });
     expect(chatgpt.status).toBe(200);
@@ -1607,6 +1656,14 @@ describe("/account connector card", () => {
     expect(html).toContain("Nothing saved yet.");
     expect(html).toContain("No assistant is connected.");
     expect(html).toContain("<code>https://p.vercel.app/mcp</code>");
+  });
+
+  it("labels a registered Cursor app without treating its private-use redirect as a host", () => {
+    const cursor = { ...connection, client_id: "dcr_cursor", kind: "dcr", client_name: "Cursor", redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback", "http://localhost:8787/callback"] };
+    const html = renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" }, connector: { notes: [], paused: false, connections: [cursor] }, serverUrl: "https://afterword.fyi/mcp" });
+    expect(html).toContain("Cursor, unverified · connected Oct 21");
+    expect(html).toContain('aria-label="Disconnect Cursor, unverified"');
+    expect(html).not.toContain("anysphere.cursor-mcp");
   });
 
   it("still shows the page when the notes can't be loaded", async () => {

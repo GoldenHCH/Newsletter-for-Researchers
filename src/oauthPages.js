@@ -1,7 +1,7 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { maskEmail } from "./accounts.js";
 import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
-import { hostOf, onlyLoopback, privateRedirectName } from "./oauth.js";
+import { hostOf, onlyLocalRedirects, privateRedirectName } from "./oauth.js";
 
 // The pages a reader sees while connecting an AI assistant
 // (src/oauthServer.js): sign in, the consent page, and a plain error page for
@@ -9,8 +9,8 @@ import { hostOf, onlyLoopback, privateRedirectName } from "./oauth.js";
 
 const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p></div></footer>`;
 
-// What the consent page names the app. A CIMD app comes from an allowlisted
-// host, so its name is shown with that host; a DCR app's name is only what it
+// What the consent page names the app. A CIMD app has an allowlisted metadata
+// address, so its name is shown with that host; a DCR app's name is only what it
 // calls itself, so it is marked unverified.
 export function appName(client) {
   if (client.kind === "cimd") return `${client.client_name} (${new URL(client.client_id).hostname})`;
@@ -34,7 +34,7 @@ export function renderConsentPage({ client, email, redirectUri, params }) {
     client.kind === "dcr"
       ? `<p class="next"><span class="pill">Unverified app</span> Afterword hasn’t checked who runs this app; the name above is what it calls itself. Allow it only if you just added Afterword to it yourself.</p>\n`
       : "";
-  const local = onlyLoopback(client.redirect_uris)
+  const local = onlyLocalRedirects(client.redirect_uris)
     ? `<p class="next">This app runs on your own computer: it returns to <strong>${escapeHtml(destination)}</strong>. Allow it only if you just started connecting from an app on this computer.</p>\n`
     : "";
   const fields = Object.entries(params)

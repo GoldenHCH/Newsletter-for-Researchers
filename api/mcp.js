@@ -588,7 +588,8 @@ export function createHandler({
       auth = { userId: row.user_id, clientId: row.client_id };
     } else if (upfront || (callsWorkTool(body) && !fromChatGpt(body))) {
       console.log(`[mcp] 401 token=missing ${asked(body)}`);
-      return send(res, 401, { ...rpcError(-32001, "This tool needs the user's Afterword account. Connect it to continue.", body?.id), headers: challenge() });
+      const message = callsWorkTool(body) ? "This tool needs the user's Afterword account. Connect it to continue." : "Sign in to Afterword to use this connector.";
+      return send(res, 401, { ...rpcError(-32001, message, body?.id), headers: challenge() });
     }
 
     if (upfront && req.method !== "POST") return methodNotAllowed();

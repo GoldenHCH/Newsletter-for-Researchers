@@ -53,7 +53,8 @@ const action = (name, fields, label, aria = label) =>
 function appLabel({ kind, client_id, client_name, redirect_uris }) {
   if (!client_id) return "an app that is no longer registered";
   if (kind === "cimd") return `${client_name} (${new URL(client_id).hostname})`;
-  const host = hostOf(redirect_uris?.[0] ?? "");
+  const redirect = redirect_uris?.[0] ?? "";
+  const host = /^https?:\/\//i.test(redirect) ? hostOf(redirect) : "";
   return `${client_name || "Unverified app"}${host ? ` (${host})` : ""}, unverified`;
 }
 
