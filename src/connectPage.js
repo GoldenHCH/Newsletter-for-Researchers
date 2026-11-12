@@ -1,12 +1,14 @@
 import QRCode from "qrcode";
 import { CONTACT, escapeHtml, layout } from "./site.js";
-import { claudeInstallUrl, connectGuides } from "./accountPages.js";
+import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorConfig, cursorInstallUrl, grokBuildCommand } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
-// Afterword to Claude or ChatGPT, for anyone at the conference, with or
-// without a paper of their own. The QR code points back to this page, so it
-// can be shown on a screen or printed. Follows DESIGN.md (The Index Card).
+// Afterword to Claude, ChatGPT, Cursor or Grok, for anyone at the conference,
+// with or without a paper of their own. Claude and ChatGPT take serverUrl
+// (/mcp); Cursor and Grok take accountUrl (/account/mcp, see accountMcpUrl in
+// src/accountPages.js). The QR code points back to this page, so it can be
+// shown on a screen or printed. Follows DESIGN.md (The Index Card).
 
 export const CONNECT_PATH = "/connect";
 export const connectUrl = (origin = PRODUCTION_ORIGIN) => `${origin}${CONNECT_PATH}`;
@@ -33,7 +35,7 @@ function copyable(id, text, label, { code = false } = {}) {
   return `<div class="copyable">${box}<button type="button" class="linkbutton copy" data-copy="${id}" aria-label="${escapeHtml(label)}" hidden>Copy</button></div>`;
 }
 
-function promptsSection(serverUrl) {
+function promptsSection(serverUrl, accountUrl) {
   return `<section class="prose prompts" aria-labelledby="prompts-heading">
 <h2 id="prompts-heading">Copy and paste</h2>
 <h3>Claude Code</h3>
@@ -44,27 +46,44 @@ ${copyable("command-code", claudeCodeCommand(serverUrl), "Copy the command", { c
 <h3>Claude (claude.ai and Desktop)</h3>
 <p><a class="button" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add Afterword to Claude</a></p>
 <p>The link opens Customize → Connectors → Add custom connector with the address filled in. Check it and choose Add. Or paste the address there yourself:</p>
-${copyable("address-claude", serverUrl, "Copy the address", { code: true })}
+${copyable("address-claude", serverUrl, "Copy the address for Claude", { code: true })}
 <p>Then send a first message, adding a sentence about your project after the colon:</p>
 ${FIRST_MESSAGES.map((m, n) => copyable(`message-${n + 1}`, m, `Copy: ${m}`)).join("\n")}
 <p>The first time Claude saves a note, it shows a Connect card in the chat. Sign in there with your email.</p>
 <h3>ChatGPT</h3>
 <p>A workspace admin on Business, Enterprise or Edu adds the address under Plugins → Add custom MCP server. Then send the same first messages. On Pro it can find papers and read your notes but not save new ones.</p>
 <p>Using the Code tab in the Claude desktop app? If a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the Claude Code CLI.</p>
+<h3>Cursor</h3>
+<p><a class="button" href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a></p>
+<p>Or add this to <code>~/.cursor/mcp.json</code> yourself:</p>
+${copyable("config-cursor", cursorConfig(accountUrl), "Copy the Cursor configuration", { code: true })}
+<p>Cursor then opens your browser to sign in to Afterword. Then send the same first messages.</p>
+<h3>Grok (grok.com and the Grok apps)</h3>
+<p>Go to <a href="https://grok.com/connectors">grok.com/connectors</a> and choose New Connector → Custom. Paste this address, then sign in:</p>
+${copyable("address-grok", accountUrl, "Copy the address for Grok", { code: true })}
+<p>Then send the same first messages.</p>
+<h3>Grok Bot (desktop app)</h3>
+<p>Choose Connect apps → Add a custom connector → Remote HTTPS. Paste this address, then sign in:</p>
+${copyable("address-grok-bot", accountUrl, "Copy the address for Grok Bot", { code: true })}
+<p>Then send the same first messages.</p>
+<h3>Grok Build (the grok command)</h3>
+<p>Run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in:</p>
+${copyable("command-grok-build", grokBuildCommand(accountUrl), "Copy the command for Grok Build", { code: true })}
+<p>Then send the same first messages.</p>
 </section>`;
 }
 
-export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), qrSvg, pageUrl = connectUrl() }) {
+export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl() }) {
   const body = `<p class="greeting">For SIGDOC 2026, with or without a paper</p>
-<h1 class="title">Find papers from inside Claude or ChatGPT</h1>
+<h1 class="title">Find papers from inside Claude, ChatGPT, Cursor or Grok</h1>
 <p class="meta">Tell your AI assistant what you’re working on or stuck on. Afterword finds recent research papers that bear on it, and your assistant explains how each one helps.</p>
 <section class="subscribe connect" aria-labelledby="add-heading">
 <h2 id="add-heading">Add Afterword to your assistant</h2>
-<p>Paste this address where your assistant adds connectors:</p>
+<p>Paste this address where Claude or ChatGPT adds connectors. Cursor and Grok use a different address, shown in their steps.</p>
 <div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
-${connectGuides(serverUrl)}
+${connectGuides(serverUrl, accountUrl)}
 </section>
-${promptsSection(serverUrl)}
+${promptsSection(serverUrl, accountUrl)}
 <section class="prose">
 <h2>More to ask</h2>
 <ul>
@@ -72,12 +91,12 @@ ${promptsSection(serverUrl)}
 <li>“I’m stuck on how to recruit participants for a usability study of a technical manual. What has been published on that?”</li>
 <li>“What did I save to my Afterword Library about intercoder reliability?” Your assistant searches the papers and posts you saved from your briefings.</li>
 </ul>
-<p>Searching needs no account. The first time your assistant saves a note about your work, it asks you to sign in with your email: we send a 6-digit code, no password. You can see, delete or pause your notes on <a href="/account">your account page</a>, and the <a href="/privacy">privacy page</a> says exactly what is kept.</p>
+<p>In Claude or ChatGPT, searching needs no account. The first time your assistant saves a note about your work, it asks you to sign in with your email: we send a 6-digit code, no password. Cursor and Grok ask you to sign in to Afterword when you add it. You can see, delete or pause your notes on <a href="/account">your account page</a>, and the <a href="/privacy">privacy page</a> says exactly what is kept.</p>
 </section>
 <section class="qr" aria-labelledby="qr-heading">
 <h2 id="qr-heading">Share this page</h2>
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
 <p class="meta">${escapeHtml(pageUrl.replace(/^https:\/\//, ""))}</p>
 </section>`;
-  return layout({ title: "Use Afterword in Claude or ChatGPT", body, footer, script: "/copy.js" });
+  return layout({ title: "Use Afterword in Claude, ChatGPT, Cursor or Grok", body, footer, script: "/copy.js" });
 }
