@@ -6,13 +6,13 @@ import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
 import { CONTRACT } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
-import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl, wwwAuthenticate } from "../src/oauth.js";
+import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
 // /mcp (vercel.json rewrites it here): Afterword as a remote MCP connector for
-// Claude and ChatGPT (docs/designs/reader-work-connector.md). find_papers
+// AI assistants (docs/designs/reader-work-connector.md). find_papers
 // needs no sign-in (src/connector.js does the search). Since Phase 1 the
 // reader can also connect their account over OAuth (src/oauth.js), and their
 // assistant can save, read, resolve and delete short notes about their work
@@ -49,13 +49,16 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // createMcpHandler's built-in 2025 fallback answers over an event stream, so
 // it is turned off (legacy: "reject") and the 2025 leg is wired here instead.
 //
-// Sign-in is lazy: initialize, tools/list and find_papers work without a
+// Sign-in at /mcp is lazy: initialize, tools/list and find_papers work without a
 // token. A request that carries a token must carry a live one for this
 // server, or it gets 401 with WWW-Authenticate pointing at our metadata (so
 // the client refreshes or signs in again). A work tool called without a token
 // gets that same 401 before the SDK runs, which is what makes Claude show its
 // Connect card; ChatGPT instead wants a tool error carrying
 // _meta["mcp/www_authenticate"], so a call with ChatGPT's _meta gets that.
+// /account/mcp is the same server with sign-in required on every request:
+// Cursor and Grok decide whether to start OAuth at connect time. Its rewrite
+// sets account=1, and its challenge names its own resource metadata.
 //
 // The OAuth endpoints (/.well-known/*, /oauth/*) are rewritten to
 // /api/mcp?oauth=<route> and handled by src/oauthServer.js: the Hobby plan
@@ -502,7 +505,7 @@ function asked(body) {
   const tool = method === "tools/call" && TOOL_NAMES.has(body?.params?.name) ? ` tool=${body.params.name}` : "";
   return `method=${method}${tool}`;
 }
-const OAUTH_ROUTES = new Set(["resource", "server", "register", "authorize", "token"]);
+const OAUTH_ROUTES = new Set(["resource", "account-resource", "server", "register", "authorize", "token"]);
 
 // The 2026-07-28 leg. One handler for the module, made on first use: making
 // one per request would print the SDK's warning about responseMode "json"
@@ -521,7 +524,12 @@ function modern(server) {
 }
 
 function oauthRoute(req) {
-  const route = req.query?.oauth ?? new URL(req.url ?? "/", "http://x").searchParams.get("oauth");
+  const url = new URL(req.url ?? "/", "http://x");
+  // A caller's query must not turn the protected address into a public route.
+  // Its public metadata has a separate OAuth route, without the account flag.
+  if (connectorPath(req) === "/account/mcp") return null;
+  const accountMetadata = url.pathname === "/.well-known/oauth-protected-resource/account/mcp";
+  const route = req.query?.oauth ?? url.searchParams.get("oauth") ?? (accountMetadata ? "account-resource" : null);
   return typeof route === "string" && OAUTH_ROUTES.has(route) ? route : null;
 }
 
@@ -544,21 +552,23 @@ export function createHandler({
   return async function handler(req, res) {
     const route = oauthRoute(req);
     if (route) return oauthServer(req, res, route);
-    if (req.method !== "POST") {
-      const message = "Method not allowed. Add https://afterword.fyi/mcp to Claude or ChatGPT as a custom connector.";
-      return send(res, 405, { ...rpcError(-32000, message), headers: { Allow: "POST" } });
-    }
+    const path = connectorPath(req);
+    const upfront = path === "/account/mcp";
+    const methodNotAllowed = () => send(res, 405, { ...rpcError(-32000, "Method not allowed. Add https://afterword.fyi/mcp or https://afterword.fyi/account/mcp in your AI assistant's connector settings."), headers: { Allow: "POST" } });
+    if (!upfront && req.method !== "POST") return methodNotAllowed();
     // Vercel has already parsed the JSON body, and throws here if it isn't JSON.
     let body;
+    let unreadable = false;
     try {
       body = req.body;
     } catch {
-      return send(res, 400, rpcError(-32700, "Parse error"));
+      if (!upfront) return send(res, 400, rpcError(-32700, "Parse error"));
+      unreadable = true;
     }
-    if (Array.isArray(body)) return send(res, 400, rpcError(-32600, "Invalid Request: send one JSON-RPC message per request, not a batch."));
+    if (!upfront && Array.isArray(body)) return send(res, 400, rpcError(-32600, "Invalid Request: send one JSON-RPC message per request, not a batch."));
 
     const origin = connectorOrigin(req, env);
-    const challenge = (options) => ({ "WWW-Authenticate": wwwAuthenticate(origin, options) });
+    const challenge = (options) => ({ "WWW-Authenticate": wwwAuthenticate(origin, { ...options, path }) });
     let auth = null;
     if (req.headers?.authorization) {
       const token = bearerToken(req);
@@ -569,17 +579,21 @@ export function createHandler({
         console.error(`[mcp] token check: ${err.message}`);
         return send(res, 503, rpcError(-32603, "Afterword couldn't check the sign-in just now. Try again in a minute.", body?.id));
       }
-      if (!row || row.resource !== resourceUrl(origin) || !String(row.scope).split(" ").includes(WORK_SCOPE)) {
-        const reason = !token ? "not_bearer" : !row ? "unknown_or_expired" : row.resource !== resourceUrl(origin) ? "resource" : "scope";
+      if (!row || !sameResource(row.resource, origin) || !String(row.scope).split(" ").includes(WORK_SCOPE)) {
+        const reason = !token ? "not_bearer" : !row ? "unknown_or_expired" : !sameResource(row.resource, origin) ? "resource" : "scope";
         console.log(`[mcp] 401 token=invalid reason=${reason} ${asked(body)}`);
         const headers = challenge({ error: "invalid_token", description: "The access token is expired, revoked or not for this server" });
         return send(res, 401, { ...rpcError(-32001, "The Afterword sign-in has expired. Connect again.", body?.id), headers });
       }
       auth = { userId: row.user_id, clientId: row.client_id };
-    } else if (callsWorkTool(body) && !fromChatGpt(body)) {
+    } else if (upfront || (callsWorkTool(body) && !fromChatGpt(body))) {
       console.log(`[mcp] 401 token=missing ${asked(body)}`);
       return send(res, 401, { ...rpcError(-32001, "This tool needs the user's Afterword account. Connect it to continue.", body?.id), headers: challenge() });
     }
+
+    if (upfront && req.method !== "POST") return methodNotAllowed();
+    if (unreadable) return send(res, 400, rpcError(-32700, "Parse error"));
+    if (upfront && Array.isArray(body)) return send(res, 400, rpcError(-32600, "Invalid Request: send one JSON-RPC message per request, not a batch."));
 
     const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, origin });
     res.on("close", () => server.close());
