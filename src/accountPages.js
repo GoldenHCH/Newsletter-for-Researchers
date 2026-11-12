@@ -100,7 +100,7 @@ function connectCard(serverUrl) {
   const url = escapeHtml(serverUrl);
   return `<section class="subscribe connect" id="assistant" aria-labelledby="assistant-heading">
 <h2 id="assistant-heading">Connect your AI assistant</h2>
-<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Add this address to it as a connector:</p>
+<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Paste this address where Claude or ChatGPT adds connectors. Cursor and Grok use a different address, shown in their steps.</p>
 <p class="server"><code>${url}</code></p>
 ${connectGuides(serverUrl)}
 <p>Then tell your assistant what you’re working on, or say: “Save what I’m stuck on to Afterword.”</p>

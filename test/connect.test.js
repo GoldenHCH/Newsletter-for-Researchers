@@ -133,6 +133,51 @@ describe("/connect", () => {
     expect(hrefs[0].split("&config=")[1]).toMatch(/^[A-Za-z0-9%]+$/);
   });
 
+  it("escapes an address with &, a double quote, < and a non-ASCII character exactly once, and the Cursor link still decodes to it", () => {
+    const odd = 'https://x.test/a&b"c<d>é/mcp';
+    const escaped = escapeHtml(odd);
+    expect(escaped).toBe("https://x.test/a&amp;b&quot;c&lt;d&gt;é/mcp");
+    const decode = (href) => {
+      const url = new URL(href);
+      return Buffer.from(url.searchParams.get("config"), "base64").toString("utf8");
+    };
+
+    // The helpers return plain, unescaped text.
+    expect(decode(cursorInstallUrl(odd))).toBe(JSON.stringify({ url: odd }));
+    expect(JSON.parse(decode(cursorInstallUrl(odd)))).toEqual({ url: odd });
+    expect(cursorConfig(odd)).toBe(JSON.stringify({ mcpServers: { afterword: { url: odd } } }));
+    expect(JSON.parse(cursorConfig(odd))).toEqual({ mcpServers: { afterword: { url: odd } } });
+    expect(grokBuildCommand(odd)).toBe(`grok mcp add afterword ${odd}`);
+
+    const html = renderConnectPage({ qrSvg: "<svg></svg>", accountUrl: odd });
+    // Nothing is escaped twice, and none of the raw characters reach the page.
+    expect(html).not.toMatch(/&amp;(amp|quot|lt|gt|#39);/);
+    expect(html).not.toContain('a&b"c<d>');
+    expect(html).not.toContain("a&b");
+    // Each block holds the value escaped once; the script reads it back as the original (block() decodes once).
+    expect(html).toContain(`id="address-grok">${escaped}<`);
+    expect(html).toContain(`id="address-grok-bot">${escaped}<`);
+    expect(html).toContain(`id="command-grok-build">grok mcp add afterword ${escaped}<`);
+    expect(html).toContain(`id="config-cursor">${escapeHtml(cursorConfig(odd))}<`);
+    expect(block(html, "address-grok")).toBe(odd);
+    expect(block(html, "address-grok-bot")).toBe(odd);
+    expect(block(html, "command-grok-build")).toBe(grokBuildCommand(odd));
+    expect(block(html, "config-cursor")).toBe(cursorConfig(odd));
+    // The guides show it escaped once too: Grok, Grok Bot and Grok Build, and the Cursor snippet.
+    const [, , , cursor, grok, grokBot, grokBuild] = guidesOf(html).split("<li>").slice(1);
+    expect(grok).toContain(`paste <code>${escaped}</code>`);
+    expect(grokBot).toContain(`paste <code>${escaped}</code>`);
+    expect(grokBuild).toContain(`<code class="cmd">grok mcp add afterword ${escaped}</code>`);
+    expect(cursor).toContain(`<code class="cmd">${escapeHtml(cursorConfig(odd))}</code>`);
+    // Both Cursor links (the button and the guide) are escaped once in the attribute and decode to the exact JSON.
+    const rawHrefs = [...html.matchAll(/href="(cursor:[^"]+)"/g)].map((m) => m[1]);
+    expect(rawHrefs).toEqual([escapeHtml(cursorInstallUrl(odd)), escapeHtml(cursorInstallUrl(odd))]);
+    expect(rawHrefs[0]).toContain("?name=afterword&amp;config=");
+    for (const raw of rawHrefs) expect(decode(unescape(raw))).toBe(JSON.stringify({ url: odd }));
+    // Claude's and ChatGPT's address is unaffected.
+    expect(block(html, "address")).toBe(SERVER);
+  });
+
   it("gives every Copy button a block to copy, hidden until the script shows it", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
     const buttons = [...html.matchAll(/<button type="button" class="linkbutton copy" data-copy="([^"]+)" aria-label="[^"]+" hidden>Copy<\/button>/g)];
@@ -172,6 +217,11 @@ describe("/connect", () => {
     const names = [...connect.matchAll(/<li><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
     expect(names).toEqual(["Claude", "Claude Code:", "ChatGPT", "Cursor:", "Grok", "Grok Bot", "Grok Build"]);
     expect(account).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    // The lead-in says the same as /connect: the box is for Claude or ChatGPT.
+    const lead = "Paste this address where Claude or ChatGPT adds connectors. Cursor and Grok use a different address, shown in their steps.";
+    expect(account).toContain(lead);
+    expect(renderConnectPage({ qrSvg: "<svg></svg>" })).toContain(lead);
+    expect(account).not.toContain("Add this address to it as a connector");
     expect(account).toContain("<strong>Grok</strong> (grok.com and the Grok apps)");
     expect(account).toContain(`<code class="cmd">grok mcp add afterword ${ACCOUNT}</code>`);
     expect(account).toContain(`<code class="cmd">${escapeHtml(CURSOR_CONFIG)}</code>`);
