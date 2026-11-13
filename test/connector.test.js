@@ -3,7 +3,9 @@ import http from "node:http";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import vercelConfig from "../vercel.json";
 import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
@@ -37,15 +39,35 @@ import { discoveryOrigin, writeDiscovery } from "../scripts/build-site.js";
 
 const ORIGIN = "https://afterword.fyi";
 const RESOURCE = `${ORIGIN}/mcp`;
+const ACCOUNT_RESOURCE = `${ORIGIN}/account/mcp`;
 const USER = "8f4e2c1a-0000-4000-8000-000000000001";
 const DCR = "dcr_test-client";
 const DCR_REDIRECT = "https://app.example/oauth/callback";
 const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 const CHATGPT = "https://chatgpt.com/oauth/client.json";
+const CURSOR = "https://cursor.com/oauth/mcp-client.json";
+const GROK = "https://grok.com/oauth/mcp-client.json";
+const CURSOR_PRIVATE_REDIRECT = "cursor://anysphere.cursor-mcp/oauth/callback";
+const CURSOR_REDIRECTS = [CURSOR_PRIVATE_REDIRECT, "https://www.cursor.com/agents/mcp/oauth/callback", "http://localhost:8787/callback"];
+// Client documents supplied from live checks on 2026-11-12; no network needed.
+const CLIENT_DOCS = {
+  [CURSOR]: {
+    client_id: CURSOR,
+    client_name: "Cursor",
+    token_endpoint_auth_method: "none",
+    redirect_uris: ["https://www.cursor.com/agents/mcp/oauth/callback", "https://www.cursor.com/bot/mcp/oauth/callback", "https://grok.com/connectors-oauth-exchange-code/", "http://localhost:8787/callback", "http://127.0.0.1:8787/callback"],
+  },
+  [GROK]: {
+    client_id: GROK,
+    client_name: "Grok",
+    token_endpoint_auth_method: "none",
+    redirect_uris: ["https://grok.com/connectors-oauth-exchange-code/", "https://console.x.ai/connectors-oauth-exchange-code/"],
+  },
+};
 const VERIFIER = "a-verifier-that-is-long-enough-for-pkce-0123456789";
 const challengeOf = (v) => crypto.createHash("sha256").update(v).digest("base64url");
 const HOUR = 3600 * 1000;
-const RANGES = { openai: blockList(["203.0.113.0/24"]), anthropic: blockList(ANTHROPIC_RANGES) };
+const RANGES = { openai: blockList(["203.0.113.0/24"]), anthropic: blockList(ANTHROPIC_RANGES), cursor: blockList(["3.209.66.12/32"]) };
 const ranges = async () => RANGES;
 const ENV = {};
 
@@ -241,10 +263,12 @@ describe("discovery metadata", () => {
       scopes_supported: ["work", "offline_access"],
     });
     expect(resource.authorization_servers[0]).toBe(server.issuer);
+    const account = (await t.call("account-resource")).json;
+    expect(account).toEqual({ ...resource, resource: `${ORIGIN}/account/mcp` });
   });
 
   it("vercel.json sends every discovery and OAuth path to the connector's function", () => {
-    const { rewrites } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+    const { rewrites } = vercelConfig;
     for (const [source, route] of [
       ["/.well-known/oauth-protected-resource", "resource"],
       ["/.well-known/oauth-protected-resource/mcp", "resource"],
@@ -255,6 +279,10 @@ describe("discovery metadata", () => {
     ]) {
       expect(rewrites).toContainEqual({ source, destination: `/api/mcp?oauth=${route}` });
     }
+    expect(rewrites).toContainEqual({ source: "/mcp", destination: "/api/mcp" });
+    expect(rewrites).toContainEqual({ source: "/account/mcp", destination: "/api/mcp?account=1" });
+    expect(rewrites).toContainEqual({ source: "/.well-known/oauth-protected-resource/account/mcp", destination: "/api/mcp?oauth=account-resource" });
+    expect(readdirSync(new URL("../api/", import.meta.url)).filter((file) => file.endsWith(".js"))).toHaveLength(12);
   });
 
   it("the build writes the discovery documents the handler serves, since Vercel won't rewrite /.well-known", async () => {
@@ -264,8 +292,11 @@ describe("discovery metadata", () => {
       const read = (file) => JSON.parse(readFileSync(path.join(out, file), "utf8"));
       const t = setup();
       const resource = (await t.call("resource")).json;
+      const account = (await t.call("account-resource")).json;
       const server = (await t.call("server")).json;
       expect(read("oauth-protected-resource/mcp")).toEqual(resource);
+      expect(read("oauth-protected-resource/account/mcp")).toEqual(account);
+      expect(read("oauth-protected-resource/account/mcp").resource).toBe(`${ORIGIN}/account/mcp`);
       expect(read("oauth-protected-resource/index.html")).toEqual(resource);
       expect(read("oauth-authorization-server")).toEqual(server);
       expect(readdirSync(out).sort()).toEqual(["oauth-authorization-server", "oauth-protected-resource"]);
@@ -298,7 +329,7 @@ describe("discovery metadata", () => {
   });
 
   it("vercel.json serves the static discovery files as JSON anyone may read", () => {
-    const { headers } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+    const { headers } = vercelConfig;
     const rule = headers.find((h) => h.source === "/.well-known/oauth-(.*)");
     expect(rule.headers).toEqual([
       { key: "Content-Type", value: "application/json" },
@@ -328,6 +359,7 @@ describe("discovery metadata", () => {
     expect(connectorOrigin(at("newsletter-git-x-goldens.vercel.app"), { VERCEL_ENV: "production" })).toBe(ORIGIN);
     expect(connectorOrigin(at("x"), { CONNECTOR_ORIGIN: "http://localhost:3000/" })).toBe("http://localhost:3000");
     expect(protectedResourceMetadata("https://p.vercel.app").resource).toBe("https://p.vercel.app/mcp");
+    expect(protectedResourceMetadata("https://p.vercel.app", "/account/mcp").resource).toBe("https://p.vercel.app/account/mcp");
     expect(authorizationServerMetadata("https://p.vercel.app").issuer).toBe("https://p.vercel.app");
   });
 });
@@ -386,15 +418,15 @@ describe("authorize", () => {
     expect(url.searchParams.has("code")).toBe(false);
   });
 
-  it("puts iss on every error redirect: wrong resource, no PKCE, plain PKCE, bad scope, bad response_type", async () => {
+  it("puts iss on every error redirect: wrong resource, no PKCE, plain PKCE, bad response_type", async () => {
     const t = setup();
     const cases = [
       [{ resource: "https://evil.example/mcp" }, "invalid_target"],
       [{ resource: `${RESOURCE}/` }, "invalid_target"],
+      [{ resource: `${ACCOUNT_RESOURCE}/` }, "invalid_target"],
       [{ code_challenge: null }, "invalid_request"],
       [{ code_challenge_method: "plain" }, "invalid_request"],
       [{ code_challenge_method: null }, "invalid_request"],
-      [{ scope: "work admin" }, "invalid_scope"],
       [{ response_type: "token" }, "unsupported_response_type"],
     ];
     for (const [over, error] of cases) {
@@ -418,6 +450,36 @@ describe("authorize", () => {
     }
     expect(await allow(t, { resource: null })).toBeTruthy();
     expect(t.store.createCode.mock.calls.at(-1)[0].resource).toBe(RESOURCE);
+  });
+
+  it("ignores identity scopes and grants only work plus offline_access when asked", async () => {
+    const t = setup();
+    for (const [scope, granted] of [["openid profile email", "work"], ["openid offline_access email", "work offline_access"]]) {
+      expect((await t.call("authorize", { query: params({ scope }) })).statusCode).toBe(200);
+      const code = await allow(t, { scope });
+      expect(t.store.createCode.mock.calls.at(-1)[0].scope).toBe(granted);
+      const res = await exchange(t, { code, scope: "openid profile email admin" });
+      expect(res.statusCode).toBe(200);
+      expect(res.json.scope).toBe(granted);
+      const renewed = await refresh(t, res.json.refresh_token, { scope: "openid profile offline_access admin" });
+      expect(renewed.statusCode).toBe(200);
+      expect(renewed.json.scope).toBe(granted);
+    }
+  });
+
+  it("accepts both connector resources at authorize, exchange and refresh", async () => {
+    const t = setup();
+    for (const resource of [RESOURCE, ACCOUNT_RESOURCE]) {
+      const other = resource === RESOURCE ? ACCOUNT_RESOURCE : RESOURCE;
+      const code = await allow(t, { resource });
+      expect(t.store.createCode.mock.calls.at(-1)[0].resource).toBe(resource);
+      const res = await exchange(t, { code, resource: other });
+      expect(res.statusCode).toBe(200);
+      expect(t.store.tokens.get(hash(res.json.access_token)).resource).toBe(resource);
+      const renewed = await refresh(t, res.json.refresh_token, { resource: other });
+      expect(renewed.statusCode).toBe(200);
+      expect(t.store.tokens.get(hash(renewed.json.access_token)).resource).toBe(resource);
+    }
   });
 
   it("never redirects to an address the app didn't register: an error page instead", async () => {
@@ -446,7 +508,7 @@ describe("authorize", () => {
     expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
-  it("refuses a CIMD client off the host allowlist without fetching it", async () => {
+  it("refuses a CIMD client off the allowlist without fetching it", async () => {
     const t = setup();
     for (const client_id of ["https://evil.example/client.json", "https://claude.ai.evil.example/x", "https://claude.ai:8443/x", "http://claude.ai/x", "https://user@claude.ai/x", "https://claude.ai./x", "https://claude.ai/"]) {
       const res = await t.call("authorize", { query: params({ client_id }) });
@@ -457,6 +519,25 @@ describe("authorize", () => {
     expect(t.fetchMetadata).not.toHaveBeenCalled();
     expect(cimdUrl(CLAUDE_CODE)?.hostname).toBe("claude.ai");
     expect(cimdUrl(CHATGPT)?.hostname).toBe("chatgpt.com");
+  });
+
+  it.each([CURSOR, GROK])("allows only the exact metadata address for %s", async (clientId) => {
+    const t = setup();
+    expect(cimdUrl(clientId)?.href).toBe(clientId);
+    for (const other of [new URL("/oauth/other-client.json", clientId).href, `${clientId}/`, `${clientId}?other=1`]) {
+      expect(cimdUrl(other)).toBeNull();
+      expect(clientLabel(other)).toBe("cimd:other");
+      const res = await t.call("authorize", { query: params({ client_id: other }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain(ERRORS.offList);
+      expect(res.headers.location).toBeUndefined();
+    }
+    expect(t.fetchMetadata).not.toHaveBeenCalled();
+    for (const host of ["claude.ai", "chatgpt.com"]) {
+      const other = `https://${host}/oauth/another-client.json`;
+      expect(cimdUrl(other)?.href).toBe(other);
+      expect(clientLabel(other)).toBe(`cimd:${host}`);
+    }
   });
 
   it("fetches an allowlisted CIMD document once, caches it for 24 hours, then fetches it again", async () => {
@@ -472,6 +553,21 @@ describe("authorize", () => {
     t.clock.now += 25 * HOUR;
     await t.call("authorize", { query });
     expect(fetchMetadata).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([CURSOR, GROK])("accepts %s metadata and each listed redirect, including other hosts", async (clientId) => {
+    const doc = CLIENT_DOCS[clientId];
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(doc), { headers: { "content-type": "application/json" } }));
+    const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
+    for (const redirect_uri of doc.redirect_uris) {
+      const res = await t.call("authorize", { query: params({ client_id: clientId, redirect_uri }) });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain(`${doc.client_name} (${new URL(clientId).hostname}) wants to connect`);
+      expect(res.body).toContain(`you go back to <strong>${new URL(redirect_uri).host}</strong>`);
+      expect(res.body).not.toContain("Unverified app");
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(t.store.clients.get(clientId).redirect_uris).toEqual(doc.redirect_uris);
   });
 
   it("shows an error page when the CIMD document can't be fetched", async () => {
@@ -669,15 +765,66 @@ describe("token", () => {
     expect((await refresh(t, again.json.refresh_token)).statusCode).toBe(200);
   });
 
-  it("asks for work when no scope is given, and refuses scopes it doesn't have", () => {
+  it("asks for work when no scope is given, and ignores scopes it doesn't have", () => {
     expect(grantScope(undefined)).toBe("work");
     expect(grantScope("offline_access")).toBe("work offline_access");
     expect(grantScope("work")).toBe("work");
-    expect(grantScope("work profile")).toBeNull();
+    expect(grantScope("work profile")).toBe("work");
+    expect(grantScope("openid profile offline_access email")).toBe("work offline_access");
+    expect(grantScope("openid email")).toBe("work");
   });
 });
 
 describe("register (DCR)", () => {
+  it("stores every distinct redirect once, in the order supplied", async () => {
+    const t = setup();
+    const res = await t.call("register", { method: "POST", body: { client_name: "Cursor", redirect_uris: [...CURSOR_REDIRECTS, ...CURSOR_REDIRECTS] } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json.redirect_uris).toEqual(CURSOR_REDIRECTS);
+    expect(t.store.clients.get(res.json.client_id).redirect_uris).toEqual(CURSOR_REDIRECTS);
+  });
+
+  it("identifies a client with only private-use and loopback redirects as running on this computer", async () => {
+    const t = setup();
+    const redirect_uris = [CURSOR_PRIVATE_REDIRECT, "http://localhost:8787/callback"];
+    const registered = await t.call("register", { method: "POST", body: { client_name: "Cursor", redirect_uris } });
+    expect(registered.statusCode).toBe(201);
+    for (const redirect_uri of redirect_uris) {
+      const res = await t.call("authorize", { query: params({ client_id: registered.json.client_id, redirect_uri }) });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain("This app runs on your own computer");
+      expect(res.body).toContain('<span class="pill">Unverified app</span>');
+    }
+  });
+
+  it("stores Cursor's exact three-URI registration and authorizes each redirect", async () => {
+    const t = setup();
+    const res = await t.call("register", { method: "POST", body: { redirect_uris: CURSOR_REDIRECTS, client_name: "Cursor", token_endpoint_auth_method: "none" } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json.redirect_uris).toEqual(CURSOR_REDIRECTS);
+    const client_id = res.json.client_id;
+    expect(t.store.clients.get(client_id).redirect_uris).toEqual(CURSOR_REDIRECTS);
+    for (const redirect_uri of CURSOR_REDIRECTS) {
+      const consent = await t.call("authorize", { query: params({ client_id, redirect_uri }) });
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain('<span class="pill">Unverified app</span>');
+      expect(consent.body).not.toContain("This app runs on your own computer");
+      if (redirect_uri === CURSOR_PRIVATE_REDIRECT) {
+        expect(consent.body).toContain("you go back to <strong>the Cursor app on this computer</strong>");
+        expect(consent.body).not.toContain("<strong>anysphere.cursor-mcp</strong>");
+      }
+      const code = await allow(t, { client_id, redirect_uri });
+      expect(code).toBeTruthy();
+    }
+    for (const redirect_uri of ["CURSOR://anysphere.cursor-mcp/oauth/callback", `${CURSOR_PRIVATE_REDIRECT}/`, `${CURSOR_PRIVATE_REDIRECT}?extra=1`, "other://anysphere.cursor-mcp/oauth/callback"]) {
+      expect(redirectMatches(CURSOR_REDIRECTS, redirect_uri)).toBe(false);
+      expect((await t.call("authorize", { query: params({ client_id, redirect_uri }) })).statusCode).toBe(400);
+      const registration = await t.call("register", { method: "POST", body: { redirect_uris: [redirect_uri] } });
+      expect(registration.statusCode).toBe(400);
+      expect(registration.json.error).toBe("invalid_redirect_uri");
+    }
+  });
+
   it("registers a public client and returns its id", async () => {
     const t = setup();
     const res = await t.call("register", { method: "POST", body: { client_name: "Cursor\u0007 ", redirect_uris: ["http://127.0.0.1/callback", "https://cursor.example/cb"] } });
@@ -687,7 +834,7 @@ describe("register (DCR)", () => {
     expect(t.store.clients.get(res.json.client_id).kind).toBe("dcr");
   });
 
-  it("refuses custom schemes, fragments, plain http off loopback, client secrets and other grants", async () => {
+  it("refuses other custom schemes, fragments, plain http off loopback, client secrets and other grants", async () => {
     const t = setup();
     for (const body of [
       { redirect_uris: ["cursor://callback"] },
@@ -714,6 +861,8 @@ describe("register (DCR)", () => {
     expect(t.store.registerClient.mock.calls[0][0].limit).toBe(DCR_PER_HOUR);
     await t.call("register", { method: "POST", body, headers: { "x-real-ip": "160.79.105.1" } });
     expect(t.store.registerClient.mock.calls.at(-1)[0].limit).toBe(DCR_ASSISTANT_PER_HOUR);
+    await t.call("register", { method: "POST", body, headers: { "x-real-ip": "3.209.66.12" } });
+    expect(t.store.registerClient.mock.calls.at(-1)[0].limit).toBe(DCR_ASSISTANT_PER_HOUR);
   });
 });
 
@@ -734,7 +883,9 @@ describe("CIMD fetch", () => {
 
   it("never fetches a host off the allowlist", async () => {
     const fetchImpl = vi.fn();
-    await expect(fetchClientMetadata("https://evil.example/c.json", { fetchImpl })).rejects.toThrow("allowlist");
+    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json"]) {
+      await expect(fetchClientMetadata(clientId, { fetchImpl })).rejects.toThrow("allowlist");
+    }
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -855,6 +1006,164 @@ function fakeNotes(over = {}) {
     ...over,
   };
 }
+
+// Exercise the Node handler and both SDK transports without opening a port.
+async function directMcpCall(deps, { path = "/account/mcp", method = "POST", headers = {}, query, payload, unreadable = false } = {}) {
+  const socket = new PassThrough();
+  const request = new http.IncomingMessage(socket);
+  request.method = method;
+  request.url = path;
+  request.headers = { ...MCP_HEADERS, ...headers };
+  request.rawHeaders = Object.entries(request.headers).flat();
+  request.query = query;
+  request.body = payload;
+  if (unreadable) Object.defineProperty(request, "body", { get() { throw new Error("Invalid JSON"); } });
+  request.push(null);
+  const response = new http.ServerResponse(request);
+  response.assignSocket(socket);
+  socket.resume();
+  const chunks = [];
+  const write = response.write.bind(response);
+  response.write = (chunk, ...args) => {
+    chunks.push(Buffer.from(chunk));
+    return write(chunk, ...args);
+  };
+  const end = response.end.bind(response);
+  response.end = (chunk, ...args) => {
+    if (chunk) chunks.push(Buffer.from(chunk));
+    return end(chunk, ...args);
+  };
+  const finished = new Promise((resolve) => response.on("finish", resolve));
+  try {
+    await mcpHandler({ ranges, env: ENV, log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: false }) }), find: vi.fn().mockResolvedValue([]), referrals: () => fakeReferrals(), ...deps })(request, response);
+    await finished;
+    return { status: response.statusCode, headers: response.getHeaders(), body: JSON.parse(Buffer.concat(chunks).toString()) };
+  } finally {
+    response.emit("close");
+    socket.destroy();
+  }
+}
+
+const message = (method, params = {}) => ({ jsonrpc: "2.0", id: 7, method, params });
+const initialize = () => message("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+
+describe("/account/mcp sign-in", () => {
+  it("serves its resource metadata directly for local runs and through the rewrite flag", async () => {
+    for (const path of ["/.well-known/oauth-protected-resource/account/mcp", "/api/mcp?oauth=account-resource"]) {
+      const res = await directMcpCall({}, { path, method: "GET" });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(protectedResourceMetadata(ORIGIN, "/account/mcp"));
+      expect(res.body.resource).toBe(ACCOUNT_RESOURCE);
+    }
+  });
+
+  it("requires sign-in on initialize, tools/list, find_papers and ChatGPT calls", async () => {
+    const notes = fakeNotes();
+    const find = vi.fn();
+    for (const payload of [initialize(), message("tools/list"), message("tools/call", { name: "find_papers", arguments: { about: "research methods" } }), message("tools/call", { name: "record_work", arguments: {}, _meta: { "openai/userAgent": "ChatGPT/1.0" } })]) {
+      for (const path of ["/account/mcp", "/api/mcp?account=1"]) {
+        const res = await directMcpCall({ notes: () => notes, find }, { path, payload });
+        expect(res.status).toBe(401);
+        expect(res.body.error.message).toBe(payload.params?.name === "record_work" ? "This tool needs the user's Afterword account. Connect it to continue." : "Sign in to Afterword to use this connector.");
+        expect(res.headers["www-authenticate"]).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/account/mcp", scope="work"`);
+      }
+    }
+    expect(find).not.toHaveBeenCalled();
+    expect(notes.record).not.toHaveBeenCalled();
+  });
+
+  it("requires a live token even on other methods and malformed bodies", async () => {
+    for (const method of ["GET", "OPTIONS", "DELETE"]) {
+      const res = await directMcpCall({}, { method });
+      expect(res.status).toBe(401);
+      expect(res.body.error.message).toBe("Sign in to Afterword to use this connector.");
+    }
+    for (const options of [{ payload: [initialize(), initialize()] }, { unreadable: true }]) {
+      expect((await directMcpCall({}, options)).status).toBe(401);
+    }
+    for (const oauth of ["resource", "account-resource", "server", "register", "authorize", "token"]) {
+      expect((await directMcpCall({}, { path: `/account/mcp?oauth=${oauth}`, payload: initialize() })).status).toBe(401);
+      expect((await directMcpCall({}, { path: "/account/mcp", query: { oauth }, payload: initialize() })).status).toBe(401);
+      expect((await directMcpCall({}, { path: `/api/mcp?account=1&oauth=${oauth}`, payload: initialize() })).status).toBe(401);
+      expect((await directMcpCall({}, { path: "/api/mcp", query: { account: ["0", "1"], oauth }, payload: initialize() })).status).toBe(401);
+      expect((await directMcpCall({}, { path: `/api/mcp?account=1&oauth=${oauth}`, query: { account: "0", oauth }, payload: initialize() })).status).toBe(401);
+    }
+    const deps = { oauth: () => liveToken() };
+    const signedInGet = await directMcpCall(deps, { method: "GET", headers: bearer });
+    expect(signedInGet.status).toBe(405);
+    expect(signedInGet.body.error.message).toBe("Method not allowed. Add https://afterword.fyi/mcp or https://afterword.fyi/account/mcp in your AI assistant's connector settings.");
+    expect((await directMcpCall(deps, { unreadable: true, headers: bearer })).status).toBe(400);
+    expect((await directMcpCall(deps, { payload: [initialize()], headers: bearer })).status).toBe(400);
+  });
+
+  it("challenges invalid tokens using this address's own metadata", async () => {
+    for (const [oauth, headers] of [[liveToken(), { authorization: "Bearer expired" }], [liveToken(), { authorization: "Basic abc" }], [liveToken({ resource: "https://evil.example/mcp" }), bearer], [liveToken({ scope: "offline_access" }), bearer]]) {
+      const res = await directMcpCall({ oauth: () => oauth }, { headers, payload: initialize() });
+      expect(res.status).toBe(401);
+      expect(res.headers["www-authenticate"]).toBe(wwwAuthenticate(ORIGIN, { path: "/account/mcp", error: "invalid_token", description: "The access token is expired, revoked or not for this server" }));
+    }
+  });
+
+  it("serves initialize, the same six tools and every tool with a token issued for either resource", async () => {
+    const t = setup();
+    for (const resource of [RESOURCE, ACCOUNT_RESOURCE]) {
+      const tokens = (await exchange(t, { code: await allow(t, { resource }), resource })).json;
+      const notes = fakeNotes();
+      const library = { search: vi.fn().mockResolvedValue([]) };
+      const deps = { oauth: () => t.store, notes: () => notes, library: () => library };
+      const headers = { authorization: `Bearer ${tokens.access_token}` };
+      for (const path of ["/mcp", "/account/mcp", "/api/mcp?account=1"]) {
+        const initialized = await directMcpCall(deps, { path, headers, payload: initialize() });
+        expect(initialized.status).toBe(200);
+        expect(initialized.body.result.serverInfo.name).toBe("afterword");
+        const list = await directMcpCall(deps, { path, headers, payload: message("tools/list") });
+        expect(list.status).toBe(200);
+        expect(list.body.result.tools.map((tool) => tool.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
+        for (const [name, args] of [["find_papers", { about: "research methods" }], ["record_work", { kind: "stuck", summary: "Choosing research methods" }], ["get_work_context", {}], ["resolve_work", { id: "41" }], ["forget_work", { id: "41" }], ["search_library", { query: "research methods" }]]) {
+          const res = await directMcpCall(deps, { path, headers, payload: message("tools/call", { name, arguments: args }) });
+          expect(res.status).toBe(200);
+          expect(res.body.result.isError).not.toBe(true);
+        }
+      }
+      expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), expect.anything());
+      expect(library.search).toHaveBeenCalledWith(USER, { query: "research methods" });
+    }
+  });
+
+  it("keeps /mcp anonymous initialization, tool listing and find_papers", async () => {
+    for (const payload of [initialize(), message("tools/list"), message("tools/call", { name: "find_papers", arguments: { about: "research methods" } })]) {
+      const res = await directMcpCall({}, { path: "/mcp", payload });
+      expect(res.status).toBe(200);
+      expect(res.body.error).toBeUndefined();
+      expect(res.body.result.isError).not.toBe(true);
+    }
+  });
+
+  it("keeps Claude's 401 and ChatGPT's tool sign-in error at /mcp", async () => {
+    const params = { name: "get_work_context", arguments: {} };
+    const claude = await directMcpCall({}, { path: "/mcp", payload: message("tools/call", params) });
+    expect(claude.status).toBe(401);
+    expect(claude.body.error.message).toBe("This tool needs the user's Afterword account. Connect it to continue.");
+    expect(claude.headers["www-authenticate"]).toBe(wwwAuthenticate(ORIGIN));
+    const chatgpt = await directMcpCall({}, { path: "/mcp", payload: message("tools/call", { ...params, _meta: { "openai/userAgent": "ChatGPT/1.0" } }) });
+    expect(chatgpt.status).toBe(200);
+    expect(chatgpt.body.result.isError).toBe(true);
+    expect(chatgpt.body.result._meta["mcp/www_authenticate"]).toEqual([wwwAuthenticate(ORIGIN, { error: "invalid_token", description: "Connect your Afterword account to use this tool" })]);
+  });
+
+  it("also serves the 2026 protocol at both addresses with the same token", async () => {
+    const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
+    const deps = { oauth: () => liveToken({ resource: ACCOUNT_RESOURCE }), notes: () => fakeNotes() };
+    for (const path of ["/mcp", "/account/mcp"]) {
+      for (const [method, params] of [["tools/list", {}], ["tools/call", { name: "get_work_context", arguments: {} }]]) {
+        const res = await directMcpCall(deps, { path, headers: { ...bearer, "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(params.name ? { "mcp-name": params.name } : {}) }, payload: message(method, { ...params, _meta: meta }) });
+        expect(res.status).toBe(200);
+        expect(res.body.error).toBeUndefined();
+        expect(res.body.result.isError).not.toBe(true);
+      }
+    }
+  });
+});
 
 describe("/mcp sign-in", () => {
   it("declares oauth2 with the work scope on every work tool, and destructiveHint on forget_work", () => {
@@ -1108,12 +1417,47 @@ describe("connect, save, refresh and disconnect, end to end", () => {
     expect((await save(renewed.access_token)).status).toBe(401);
     expect((await refresh(t, renewed.refresh_token)).json.error).toBe("invalid_grant");
   });
+
+  // Added by the /ship coverage audit.
+  // Value: protects=Cursor desktop's cursor:// sign-in gets a token that works at /account/mcp, refreshes, and dies on Disconnect;
+  //   fails_when=any hop drops the private-use address, the account resource or the revocation;
+  //   why_new=the Cursor registration test stops at the code; the end-to-end test above runs another app against /mcp; seam=none;
+  //   no_claim=Cursor's real client and Postgres (the in-memory store and a direct handler stand in)
+  it("Cursor's cursor:// sign-in gets a token that works at /account/mcp until it is refreshed or the app is disconnected", async () => {
+    const t = setup();
+    const registered = await t.call("register", { method: "POST", body: { redirect_uris: CURSOR_REDIRECTS, client_name: "Cursor", token_endpoint_auth_method: "none" } });
+    expect(registered.statusCode).toBe(201);
+    const client_id = registered.json.client_id;
+    const code = await allow(t, { client_id, redirect_uri: CURSOR_PRIVATE_REDIRECT, resource: ACCOUNT_RESOURCE, scope: null });
+    const tokens = (await exchange(t, { code, client_id, redirect_uri: CURSOR_PRIVATE_REDIRECT, resource: ACCOUNT_RESOURCE })).json;
+    expect(tokens.scope).toBe("work");
+    const notes = fakeNotes();
+    const deps = { oauth: () => t.store, notes: () => notes };
+    const context = (token) => directMcpCall(deps, { path: "/account/mcp", headers: { authorization: `Bearer ${token}` }, payload: message("tools/call", { name: "get_work_context", arguments: {} }) });
+    const first = await context(tokens.access_token);
+    expect(first.status).toBe(200);
+    expect(first.body.result.isError).not.toBe(true);
+    expect(notes.openItems).toHaveBeenCalled();
+
+    t.clock.now += ACCESS_TTL_S * 1000 + 1;
+    const expired = await context(tokens.access_token);
+    expect(expired.status).toBe(401);
+    expect(expired.headers["www-authenticate"]).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/account/mcp"`);
+    const renewed = (await refresh(t, tokens.refresh_token, { client_id })).json;
+    expect((await context(renewed.access_token)).status).toBe(200);
+
+    expect(await t.store.disconnect(USER, client_id)).toBeGreaterThan(0);
+    expect((await context(renewed.access_token)).status).toBe(401);
+    expect((await refresh(t, renewed.refresh_token, { client_id })).json.error).toBe("invalid_grant");
+  });
 });
 
 describe("outcome logs", () => {
-  it("names clients by kind, and claude.ai or chatgpt.com by host, never by a DCR id or another address", () => {
+  it("names clients by kind and allowlisted CIMD host, never by a DCR id or another address", () => {
     expect(clientLabel(CLAUDE_CODE)).toBe("cimd:claude.ai");
     expect(clientLabel(CHATGPT)).toBe("cimd:chatgpt.com");
+    expect(clientLabel(CURSOR)).toBe("cimd:cursor.com");
+    expect(clientLabel(GROK)).toBe("cimd:grok.com");
     expect(clientLabel(DCR)).toBe("dcr");
     expect(clientLabel("https://evil.example/client.json")).toBe("cimd:other");
     expect(clientLabel(null)).toBe("none");
@@ -1125,7 +1469,7 @@ describe("outcome logs", () => {
     await t.call("authorize", { query: params() });
     const code = await allow(t);
     await t.call("authorize", { method: "POST", body: { ...params(), decision: "cancel" }, headers: SAME_SITE });
-    await t.call("authorize", { query: params({ scope: "everything" }) });
+    await t.call("authorize", { query: params({ code_challenge_method: "plain" }) });
     await t.call("authorize", { query: params({ redirect_uri: "https://evil.example/cb" }) });
     await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: { "sec-fetch-site": "cross-site" } });
     await t.call("authorize", { query: params({ client_id: "https://evil.example/client.json" }) });
@@ -1134,7 +1478,7 @@ describe("outcome logs", () => {
       "[oauth] authorize: consent shown client=dcr",
       "[oauth] authorize: code issued client=dcr",
       "[oauth] authorize: denied client=dcr",
-      "[oauth] authorize: error=invalid_scope client=dcr",
+      "[oauth] authorize: error=invalid_request client=dcr",
       "[oauth] authorize: error=bad_redirect client=dcr",
       "[oauth] authorize: error=cross_site client=dcr",
       "[oauth] authorize: error=off_list client=cimd:other",
@@ -1346,6 +1690,14 @@ describe("/account connector card", () => {
     expect(html).toContain("Nothing saved yet.");
     expect(html).toContain("No assistant is connected.");
     expect(html).toContain("<code>https://p.vercel.app/mcp</code>");
+  });
+
+  it("labels a registered Cursor app without treating its private-use redirect as a host", () => {
+    const cursor = { ...connection, client_id: "dcr_cursor", kind: "dcr", client_name: "Cursor", redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback", "http://localhost:8787/callback"] };
+    const html = renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" }, connector: { notes: [], paused: false, connections: [cursor] }, serverUrl: "https://afterword.fyi/mcp" });
+    expect(html).toContain("Cursor, unverified · connected Oct 21");
+    expect(html).toContain('aria-label="Disconnect Cursor, unverified"');
+    expect(html).not.toContain("anysphere.cursor-mcp");
   });
 
   it("still shows the page when the notes can't be loaded", async () => {

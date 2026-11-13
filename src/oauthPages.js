@@ -1,7 +1,7 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { maskEmail } from "./accounts.js";
 import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
-import { hostOf, onlyLoopback } from "./oauth.js";
+import { hostOf, onlyLocalRedirects, privateRedirectName } from "./oauth.js";
 
 // The pages a reader sees while connecting an AI assistant
 // (src/oauthServer.js): sign in, the consent page, and a plain error page for
@@ -9,8 +9,8 @@ import { hostOf, onlyLoopback } from "./oauth.js";
 
 const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p></div></footer>`;
 
-// What the consent page names the app. A CIMD app comes from an allowlisted
-// host, so its name is shown with that host; a DCR app's name is only what it
+// What the consent page names the app. A CIMD app has an allowlisted metadata
+// address, so its name is shown with that host; a DCR app's name is only what it
 // calls itself, so it is marked unverified.
 export function appName(client) {
   if (client.kind === "cimd") return `${client.client_name} (${new URL(client.client_id).hostname})`;
@@ -29,13 +29,13 @@ ${emailStep({ mode: "signin", returnTo })}
 
 // params: the checked authorize request, posted back with the reader's choice.
 export function renderConsentPage({ client, email, redirectUri, params }) {
-  const host = hostOf(redirectUri);
+  const destination = privateRedirectName(redirectUri) || hostOf(redirectUri);
   const unverified =
     client.kind === "dcr"
       ? `<p class="next"><span class="pill">Unverified app</span> Afterword hasn’t checked who runs this app; the name above is what it calls itself. Allow it only if you just added Afterword to it yourself.</p>\n`
       : "";
-  const local = onlyLoopback(client.redirect_uris)
-    ? `<p class="next">This app runs on your own computer: it returns to <strong>${escapeHtml(host)}</strong>. Allow it only if you just started connecting from an app on this computer, such as Claude Code.</p>\n`
+  const local = onlyLocalRedirects(client.redirect_uris)
+    ? `<p class="next">This app runs on your own computer: it returns to <strong>${escapeHtml(destination)}</strong>. Allow it only if you just started connecting from an app on this computer.</p>\n`
     : "";
   const fields = Object.entries(params)
     .filter(([, v]) => v != null && v !== "")
@@ -43,7 +43,7 @@ export function renderConsentPage({ client, email, redirectUri, params }) {
     .join("");
   const body = `<p class="greeting">Connect an AI assistant</p>
 <h1 class="title">${escapeHtml(appName(client))} wants to connect to your Afterword account</h1>
-<p class="meta">Signed in as ${escapeHtml(maskEmail(email))}. After you choose, you go back to <strong>${escapeHtml(host)}</strong>.</p>
+<p class="meta">Signed in as ${escapeHtml(maskEmail(email))}. After you choose, you go back to <strong>${escapeHtml(destination)}</strong>.</p>
 ${unverified}${local}<section class="prose">
 <h2>It will be able to</h2>
 <ul>

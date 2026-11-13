@@ -18,7 +18,7 @@ import {
   noteId,
 } from "../api/mcp.js";
 import { afterwordFind, defaultLibrary, fromAfterwordPaper, noteSearch, searchLibrary, searchPapers } from "../src/afterwordApi.js";
-import { ANTHROPIC_RANGES, ASSISTANT_CALLS_PER_HOUR, RANGES_RETRY_MS, RANGES_TTL_MS, blockList, createRangeSource, identify, inRanges, parseRanges } from "../src/callers.js";
+import { ANTHROPIC_RANGES, ASSISTANT_CALLS_PER_HOUR, CURSOR_RANGES_URL, RANGES_RETRY_MS, RANGES_TTL_MS, blockList, createCursorRangeSource, createRangeSource, defaultRanges, identify, inRanges, parseCursorRanges, parseRanges } from "../src/callers.js";
 import {
   ABOUT_MAX,
   CALLS_PER_HOUR,
@@ -306,6 +306,8 @@ describe("input", () => {
 });
 
 describe("who is calling", () => {
+  const cursorDocument = { client_ip_ranges: ["3.209.66.12/32", "52.44.113.131/32", "184.73.225.134/32"] };
+
   it("reads OpenAI's list and matches addresses against it", () => {
     const cidrs = parseRanges({ creationTime: "t", prefixes: [{ ipv4Prefix: "1.2.3.0/24" }, { ipv6Prefix: "2001:db8::/32" }, { other: 1 }, null] });
     expect(cidrs).toEqual(["1.2.3.0/24", "2001:db8::/32"]);
@@ -318,22 +320,32 @@ describe("who is calling", () => {
     expect(inRanges(list, "unknown")).toBe(false);
   });
 
-  it("fetches OpenAI's list once a day, keeps the last good one, and trusts no address while it has none", async () => {
+  it("reads Cursor's published ranges and ignores non-string entries", () => {
+    expect(parseCursorRanges({ client_ip_ranges: [...cursorDocument.client_ip_ranges, null, 42] })).toEqual(cursorDocument.client_ip_ranges);
+    expect(parseCursorRanges({})).toEqual([]);
+    const list = blockList(parseCursorRanges(cursorDocument));
+    for (const ip of ["3.209.66.12", "52.44.113.131", "184.73.225.134"]) expect(inRanges(list, ip)).toBe(true);
+    expect(inRanges(list, "3.209.66.13")).toBe(false);
+  });
+
+  it.each([
+    { name: "OpenAI", create: createRangeSource, json: { prefixes: [{ ipv4Prefix: "203.0.113.0/24" }] }, ip: OPENAI_IP, url: "https://openai.com/chatgpt-connectors.json" },
+    { name: "Cursor", create: createCursorRangeSource, json: cursorDocument, ip: "3.209.66.12", url: CURSOR_RANGES_URL },
+  ])("fetches $name's list once a day, keeps the last good one, and trusts no address while it has none", async ({ name, create, json, ip, url }) => {
     let t = 0;
-    const json = { prefixes: [{ ipv4Prefix: "203.0.113.0/24" }] };
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => json });
-    const source = createRangeSource({ fetchImpl, now: () => t });
-    expect(inRanges(await source(), OPENAI_IP)).toBe(true);
+    const source = create({ fetchImpl, now: () => t });
+    expect(inRanges(await source(), ip)).toBe(true);
     t = RANGES_TTL_MS - 1;
     await source();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(fetchImpl.mock.calls[0][0]).toBe("https://openai.com/chatgpt-connectors.json");
+    expect(fetchImpl.mock.calls[0][0]).toBe(url);
     expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
     t = RANGES_TTL_MS;
     fetchImpl.mockRejectedValueOnce(new Error("offline"));
-    expect(inRanges(await source(), OPENAI_IP)).toBe(true);
+    expect(inRanges(await source(), ip)).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(logged()).toContain("OpenAI IP list unavailable (Error); ChatGPT ids use the last list");
+    expect(logged()).toContain(`${name} IP list unavailable (Error); using the last list`);
     t += RANGES_RETRY_MS - 1;
     await source();
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -341,10 +353,68 @@ describe("who is calling", () => {
     await source();
     expect(fetchImpl).toHaveBeenCalledTimes(3);
 
-    const empty = createRangeSource({ fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 503 }), now: () => 0 });
-    expect(inRanges(await empty(), OPENAI_IP)).toBe(false);
-    expect(logged()).toContain("OpenAI IP list unavailable (503); ChatGPT ids are not trusted");
+    const empty = create({ fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 503 }), now: () => 0 });
+    expect(inRanges(await empty(), ip)).toBe(false);
+    expect(logged()).toContain(`${name} IP list unavailable (503); addresses are not trusted`);
   });
+
+  it("includes Cursor in the default ranges and gives its shared addresses the assistant caps", async () => {
+    const openaiSource = vi.fn().mockResolvedValue(RANGES.openai);
+    const cursorSource = vi.fn().mockResolvedValue(blockList(parseCursorRanges(cursorDocument)));
+    const published = await defaultRanges(openaiSource, cursorSource)();
+    expect(openaiSource).toHaveBeenCalledOnce();
+    expect(cursorSource).toHaveBeenCalledOnce();
+    expect(inRanges(published.anthropic, ANTHROPIC_IP)).toBe(true);
+    const ip = "3.209.66.12";
+    expect(identify({ "openai/subject": "made-up" }, ip, published)).toEqual({ caller: ip, ip, assistant: "cursor", callerLimit: ASSISTANT_CALLS_PER_HOUR, ipLimit: ASSISTANT_CALLS_PER_HOUR });
+  });
+
+  // Added by the /ship coverage audit.
+  // Value: protects=a fetched IP list with no usable addresses never replaces the last good list (OpenAI, Cursor);
+  //   fails_when=the empty-list guard, or the try around parsing, is removed and an odd file wipes trust;
+  //   why_new=the fetch test above only fails the request itself, it never serves an odd document; seam=none;
+  //   no_claim=the publishers' real file shapes (fetch is mocked)
+  it.each([
+    { name: "OpenAI", create: createRangeSource, good: { prefixes: [{ ipv4Prefix: "203.0.113.0/24" }] }, ip: OPENAI_IP, odd: [{ prefixes: [] }, {}, { prefixes: "203.0.113.0/24" }] },
+    { name: "Cursor", create: createCursorRangeSource, good: cursorDocument, ip: "3.209.66.12", odd: [{ client_ip_ranges: [] }, {}, { client_ip_ranges: "3.209.66.12/32" }] },
+  ])("keeps $name's last good list when a fetched document has no usable addresses", async ({ name, create, good, ip, odd }) => {
+    for (const doc of odd) {
+      quiet.mockClear();
+      let t = 0;
+      const fetchImpl = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => good }).mockResolvedValue({ ok: true, json: async () => doc });
+      const source = create({ fetchImpl, now: () => t });
+      expect(inRanges(await source(), ip)).toBe(true);
+      t = RANGES_TTL_MS;
+      expect(inRanges(await source(), ip)).toBe(true);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(logged()).toContain(`${name} IP list unavailable (`);
+      expect(logged()).toContain("using the last list");
+      // With no good list yet, the same document leaves every address untrusted.
+      const fresh = create({ fetchImpl: vi.fn().mockResolvedValue({ ok: true, json: async () => doc }), now: () => 0 });
+      expect(inRanges(await fresh(), ip)).toBe(false);
+      expect(logged()).toContain("addresses are not trusted");
+    }
+  });
+
+  // Added by the /ship coverage audit.
+  // Value: protects=a Cursor list that never answers is cut off by its timeout, so OpenAI's addresses are still recognised;
+  //   fails_when=the fetch loses its timeout signal, or the timeout grows past a few seconds;
+  //   why_new=the fetch test above only checks that a signal exists, not that a stalled fetch ends; seam=none;
+  //   no_claim=real network stalls (the mock rejects when the signal aborts, as fetch does)
+  it("stops waiting for a Cursor list that never answers, and keeps recognising OpenAI's addresses", async () => {
+    const fetchImpl = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
+    const publishedRanges = defaultRanges(async () => RANGES.openai, createCursorRangeSource({ fetchImpl }));
+    const started = Date.now();
+    const published = await publishedRanges();
+    expect(Date.now() - started).toBeLessThan(6000);
+    expect(inRanges(published.openai, OPENAI_IP)).toBe(true);
+    expect(inRanges(published.cursor, "3.209.66.12")).toBe(false);
+    expect(identify(undefined, "3.209.66.12", published)).toMatchObject({ assistant: null, ipLimit: CALLS_PER_HOUR });
+    expect(logged()).toContain("Cursor IP list unavailable (TimeoutError); addresses are not trusted");
+    // The next call, inside the retry window, doesn't wait on the publisher again.
+    await publishedRanges();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  }, 10_000);
 
   it("counts a ChatGPT id only from OpenAI's addresses, and caps shared assistant addresses higher", () => {
     const meta = { "openai/subject": "v1/8gLzXq0rTdbA3nKp2" };
@@ -724,7 +794,7 @@ describe("/mcp", () => {
         expect(res.status).toBe(405);
         expect(res.headers.get("allow")).toBe("POST");
         const body = await res.json();
-        expect(body.error.message).toContain("Add https://afterword.fyi/mcp to Claude or ChatGPT as a custom connector.");
+        expect(body.error.message).toBe("Method not allowed. Add https://afterword.fyi/mcp or https://afterword.fyi/account/mcp in your AI assistant's connector settings.");
       }
     } finally {
       await close();
