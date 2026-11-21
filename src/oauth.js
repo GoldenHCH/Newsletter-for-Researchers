@@ -464,6 +464,22 @@ export function createOAuthStore(sql, { resolveUid = async (id) => id } = {}) {
       return (await resolved(row)) ?? null;
     },
 
+    // For the app's /welcome pill (GET /api/connection): the reader's most
+    // recent consent that still works, a family not revoked that holds a
+    // live (unrevoked, unexpired) access or refresh token, with its app and
+    // when the consent was given. Null when there is none. userId is a
+    // Firebase uid.
+    async connectionStatus(userId) {
+      const [row] = await sql`
+        select f.created_at as connected_at, c.client_id, c.kind, c.client_name, c.redirect_uris
+        from oauth_families f join oauth_clients c on c.client_id = f.client_id
+        where f.user_id = ${userId} and f.revoked_at is null
+          and exists (select 1 from oauth_tokens t where t.family_id = f.family_id and t.revoked_at is null and t.expires_at > now())
+        order by f.created_at desc
+        limit 1`;
+      return row ?? null;
+    },
+
     // The apps connected to a reader's account: those holding a live token.
     // connected_at is the first token the app ever got, so it doesn't move
     // forward with every refresh.

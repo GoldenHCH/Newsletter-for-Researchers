@@ -1,9 +1,9 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
-import { renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
+import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
 import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
-import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
+import { bearerToken, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 
@@ -32,6 +32,18 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 //   DELETE              clears the cookie and revokes the reader's refresh
 //                       tokens → 204. The app's sign-out calls it.
 // Both must come from this site (src/accounts.js sameOriginPost).
+//
+// /api/connection (vercel.json rewrites it to ?connection=1): whether the
+// reader's AI assistant has connected, for the app's /welcome pill. The app
+// polls it every few seconds.
+//   GET  Authorization: Bearer <Firebase ID token> (no recent sign-in
+//        needed), or else the __session cookie
+//        → 200 { connected, email?, client?, connectedAt? }; 401 no or bad
+//        token; 403 from another site; 503 when Neon or Firebase can't be
+//        reached. connected: a consent (oauth_families) not revoked that holds
+//        a live access or refresh token; client: the app as /account names
+//        it; connectedAt: when that consent was given; email: the verified
+//        address on the token or cookie. No CORS: same-origin only.
 //
 // Signing out here (action=signout) clears __session as well as aw_session,
 // so the next reader on a shared computer isn't connected as this one.
@@ -76,6 +88,34 @@ export function createHandler({
     }
   }
 
+  async function connection(req, res) {
+    const fail = (status, error, headers = {}) => send(res, status, { json: { error }, headers });
+    if (req.method !== "GET") return fail(405, "method_not_allowed", { Allow: "GET" });
+    const site = req.headers?.["sec-fetch-site"];
+    if (site && site !== "same-origin" && site !== "none") return fail(403, "cross_site");
+    let user;
+    try {
+      // A header that is there decides, even when it is malformed: no falling back to the cookie.
+      user = req.headers?.authorization
+        ? await firebaseSession().idTokenUser(bearerToken(req))
+        : await firebaseSession().user(readCookie(req, FIREBASE_SESSION_COOKIE));
+    } catch (err) {
+      console.error(`[connection] firebase: ${err.message}`);
+      return fail(503, "unavailable");
+    }
+    if (!user) return fail(401, "unauthorized", { "WWW-Authenticate": "Bearer" });
+    let row;
+    try {
+      row = await oauth().connectionStatus(user.user_id);
+    } catch (err) {
+      console.error(`[connection] ${err.message}`);
+      return fail(503, "unavailable");
+    }
+    const email = user.email ? { email: user.email } : {};
+    if (!row) return send(res, 200, { json: { connected: false, ...email } });
+    return send(res, 200, { json: { connected: true, ...email, client: appLabel(row), connectedAt: new Date(row.connected_at).toISOString() } });
+  }
+
   // The connector's half of the page. Null when it can't be loaded (say,
   // before migration 008 has run), so the rest of the page still shows.
   async function connector(userId) {
@@ -114,6 +154,7 @@ export function createHandler({
 
   return async function handler(req, res) {
     if (req.query?.session !== undefined) return session(req, res);
+    if (req.query?.connection !== undefined) return connection(req, res);
     const code = req.method === "GET" ? req.query?.invite : undefined;
     if (code !== undefined) return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     const token = readCookie(req, SESSION_COOKIE);

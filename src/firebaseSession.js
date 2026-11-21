@@ -79,6 +79,22 @@ export function createFirebaseSession({ auth, now = Date.now }) {
       }
     },
 
+    // The reader behind an app ID token (an Authorization: Bearer header), as
+    // { user_id: uid, email }, checked with revocation but with no recent
+    // sign-in needed: the app polls with it. email is set only when it is
+    // verified. Null when Firebase rejects the token; throws when Firebase
+    // can't be asked.
+    async idTokenUser(idToken) {
+      if (typeof idToken !== "string" || !idToken) return null;
+      try {
+        const decoded = await auth.verifyIdToken(idToken, true);
+        return { user_id: decoded.uid, email: decoded.email_verified === true ? (decoded.email ?? "") : "" };
+      } catch (err) {
+        if (rejected(err)) return null;
+        throw err;
+      }
+    },
+
     // Signs the reader out everywhere: their refresh tokens are revoked, so
     // every session cookie made from them stops verifying.
     async end(cookie) {
@@ -103,6 +119,7 @@ export function defaultFirebaseSession(env = process.env) {
   return {
     start: async (idToken) => (await load()).start(idToken),
     user: async (cookie) => (cookie ? (await load()).user(cookie) : null),
+    idTokenUser: async (idToken) => (idToken ? (await load()).idTokenUser(idToken) : null),
     end: async (cookie) => (cookie ? (await load()).end(cookie) : undefined),
   };
 }

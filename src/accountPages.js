@@ -62,8 +62,9 @@ const shortDate = (value) => SHORT_DATE.format(new Date(value));
 const action = (name, fields, label, aria = label) =>
   `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
 
-// The app that saved a note, or holds a connection, as /account names it.
-function appLabel({ kind, client_id, client_name, redirect_uris }) {
+// The app that saved a note, or holds a connection, as /account names it
+// (and GET /api/connection, for the app's /welcome pill).
+export function appLabel({ kind, client_id, client_name, redirect_uris }) {
   if (!client_id) return "an app that is no longer registered";
   if (kind === "cimd") return `${client_name} (${new URL(client_id).hostname})`;
   const redirect = redirect_uris?.[0] ?? "";

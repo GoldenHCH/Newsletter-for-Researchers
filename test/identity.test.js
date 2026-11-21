@@ -426,3 +426,104 @@ describe("the app's sign-out (app/src/app/core/services/auth.helper.ts)", () => 
     expect(service).toMatch(/signOutEverywhere\(\s*\(\) => fetch\(serverSession\.URL, \{ method: 'DELETE', credentials: 'same-origin' \}\),\s*\(\) => signOut\(auth\),\s*\)/);
   });
 });
+
+// GET /api/connection: the /welcome pill's "Waiting for Claude to connect…"
+// → "Connected as …".
+describe("/api/connection", () => {
+  const ROW = { connected_at: new Date("2026-11-21T15:00:00Z"), client_id: "https://claude.ai/oauth/claude-code-client-metadata", kind: "cimd", client_name: "Claude Code", redirect_uris: ["http://localhost/callback"] };
+  const auth = {
+    verifyIdToken: vi.fn(async (token) => {
+      if (token === "app-id-token") return { uid: UID, email: "ann@gmail.com", email_verified: true, auth_time: 0 };
+      if (token === "outage") throw new Error("socket hang up");
+      throw Object.assign(new Error("bad"), { code: "auth/id-token-revoked" });
+    }),
+    verifySessionCookie: vi.fn(async (cookie) => {
+      if (cookie === "minted") return { uid: UID, email: "ann@gmail.com" };
+      throw Object.assign(new Error("bad"), { code: "auth/session-cookie-expired" });
+    }),
+  };
+  const call = async ({ headers = {}, cookie = "", rows = [], method = "GET", oauth } = {}) => {
+    const { sql, queries } = fakeSql([{ match: /^select f\.created_at as connected_at/, rows }]);
+    const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b = "") { this.body = b; } };
+    await accountHandler({ firebaseSession: () => createFirebaseSession({ auth }), oauth: oauth ?? (() => createOAuthStore(sql)) })(
+      { method, query: { connection: "1" }, headers: { host: "afterword.fyi", "sec-fetch-site": "same-origin", cookie, ...headers } },
+      res,
+    );
+    return { res, json: res.body ? JSON.parse(res.body) : null, queries };
+  };
+  const bearer = { authorization: "Bearer app-id-token" };
+
+  it("is rewritten into api/account.js", () => {
+    expect(vercelConfig.rewrites).toContainEqual({ source: "/api/connection", destination: "/api/account?connection=1" });
+  });
+
+  it("401 with no token, and with a bad or revoked one; a bad header doesn't fall back to the cookie", async () => {
+    for (const options of [{}, { headers: { authorization: "Bearer forged" } }, { headers: { authorization: "Basic abc" } }, { cookie: "__session=expired" }, { headers: { authorization: "Bearer forged" }, cookie: "__session=minted" }]) {
+      const { res, json } = await call(options);
+      expect(res.statusCode).toBe(401);
+      expect(json).toEqual({ error: "unauthorized" });
+    }
+    expect(auth.verifyIdToken).toHaveBeenCalledWith("forged", true);
+  });
+
+  it("connected: the app as /account names it, when the consent was given, and the token's email; never cached", async () => {
+    const { res, json, queries } = await call({ headers: bearer, rows: [ROW] });
+    expect(res.statusCode).toBe(200);
+    expect(json).toEqual({ connected: true, email: "ann@gmail.com", client: "Claude Code (claude.ai)", connectedAt: "2026-11-21T15:00:00.000Z" });
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(queries[0].values).toEqual([UID]);
+  });
+
+  it("not connected; the __session cookie works when there is no header", async () => {
+    const { res, json } = await call({ cookie: "__session=minted" });
+    expect(res.statusCode).toBe(200);
+    expect(json).toEqual({ connected: false, email: "ann@gmail.com" });
+  });
+
+  it("a revoked family, or one whose tokens have all expired or been revoked, doesn't count", async () => {
+    const { queries } = await call({ headers: bearer });
+    const { text } = queries[0];
+    expect(text).toContain("where f.user_id = ? and f.revoked_at is null");
+    expect(text).toContain("exists (select 1 from oauth_tokens t where t.family_id = f.family_id and t.revoked_at is null and t.expires_at > now())");
+    expect(text).toMatch(/order by f\.created_at desc limit 1$/);
+  });
+
+  it("503 when Firebase or the database can't be reached; 403 from another site; GET only", async () => {
+    expect((await call({ headers: { authorization: "Bearer outage" } })).res.statusCode).toBe(503);
+    const down = await call({ headers: bearer, oauth: () => ({ connectionStatus: async () => Promise.reject(new Error("DATABASE_URL is not set")) }) });
+    expect(down.res.statusCode).toBe(503);
+    expect(down.json).toEqual({ error: "unavailable" });
+    expect((await call({ headers: { ...bearer, "sec-fetch-site": "cross-site" } })).res.statusCode).toBe(403);
+    expect((await call({ headers: bearer, method: "POST" })).res.statusCode).toBe(405);
+  });
+});
+
+// Runs against a real database when DATABASE_URL is set, with migrations
+// through 011 applied (a Neon branch, never production).
+describe.skipIf(!process.env.DATABASE_URL)("connectionStatus in Postgres", () => {
+  it("counts only a family not revoked with a live token", async () => {
+    const { neon } = await import("@neondatabase/serverless");
+    const sql = neon(process.env.DATABASE_URL);
+    const store = createOAuthStore(sql);
+    const uid = `test${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+    const client = `dcr_test_${uid}`;
+    const family = crypto.randomUUID();
+    const token = (h, expires, revoked = false) => sql`
+      insert into oauth_tokens (token_hash, kind, family_id, client_id, user_id, scope, resource, expires_at, revoked_at)
+      values (${hash(`${uid}${h}`)}, 'refresh', ${family}, ${client}, ${uid}, 'work', ${RESOURCE}, now() + make_interval(secs => ${expires}), ${revoked ? new Date() : null})`;
+    await sql`insert into oauth_clients (client_id, kind, client_name, redirect_uris) values (${client}, 'dcr', 'Test', ${["https://a.example/cb"]}::text[])`;
+    try {
+      await sql`insert into oauth_families (family_id, client_id, user_id) values (${family}, ${client}, ${uid})`;
+      await token("expired", -60);
+      await token("revoked", 3600, true);
+      expect(await store.connectionStatus(uid)).toBeNull();
+      await token("live", 3600);
+      expect((await store.connectionStatus(uid)).client_id).toBe(client);
+      await sql`update oauth_families set revoked_at = now() where family_id = ${family}`;
+      expect(await store.connectionStatus(uid)).toBeNull();
+    } finally {
+      await sql`delete from oauth_clients where client_id = ${client}`;
+    }
+  });
+});
