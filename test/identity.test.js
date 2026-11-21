@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import vercelConfig from "../vercel.json";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createStore, hash } from "../src/accounts.js";
-import { FIREBASE_SESSION_COOKIE, RECENT_SIGNIN_S, SESSION_DAYS, SESSION_S, SHORT_SESSION_S, SessionError, createFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
+import { FIREBASE_SESSION_COOKIE, RECENT_SIGNIN_S, SESSION_DAYS, SESSION_S, SHORT_SESSION_S, SessionError, createFirebaseSession, firebaseSessionCookie, rejected } from "../src/firebaseSession.js";
 import { UnverifiedEmailError, createResolver, isNeonId, isUnverified, migrateUser } from "../src/identity.js";
 import { createOAuthStore } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
@@ -129,6 +129,9 @@ describe("migrate on touch", () => {
     for (const field of ["unsubscribe_token", "referral_code", "unsubscribed_at", "working_on", "working_on_saved_at", "working_on_cleared_at"]) {
       expect(merge.text).toContain(`${field} = coalesce(a.${field}, legacy.${field})`);
     }
+    // What loses out is kept, so old unsubscribe and invite links still work.
+    expect(merge.text).toContain("legacy_unsubscribe_token = coalesce(a.legacy_unsubscribe_token, nullif(legacy.unsubscribe_token, a.unsubscribe_token))");
+    expect(merge.text).toContain("legacy_referral_code = coalesce(a.legacy_referral_code, case when a.referral_code is not null then nullif(legacy.referral_code, a.referral_code) end)");
     expect(merge.text).toContain("work_paused = a.work_paused or legacy.work_paused");
     expect(merge.text).toContain("email = coalesce(a.email, legacy.email, ?)");
     expect(at(/^update accounts set user_id/)).toBeLessThan(at(/^with legacy as/));
@@ -220,6 +223,8 @@ describe("migration 011", () => {
       expect(code).toMatch(new RegExp(`alter column ${column} type text using ${column}::text`));
     }
     expect(code).toContain("alter table accounts add column if not exists email text");
+    expect(code).toContain("alter table accounts add column if not exists legacy_unsubscribe_token text unique check (legacy_unsubscribe_token ~ '^[A-Za-z0-9_-]{32}$')");
+    expect(code).toContain("alter table accounts add column if not exists legacy_referral_code text unique check (legacy_referral_code ~ '^[A-Za-z0-9_-]{8}$')");
     expect(code).not.toMatch(/\b(truncate|delete from|update|insert into)\b/i);
   });
 });
@@ -236,7 +241,7 @@ describe("the Firebase session", () => {
     }),
     createSessionCookie: vi.fn(async () => "session-cookie-value"),
     verifySessionCookie: vi.fn(async (cookie) => {
-      if (cookie === "session-cookie-value") return { uid: UID, email: "ann@gmail.com" };
+      if (cookie === "session-cookie-value") return { uid: UID, email: "ann@gmail.com", email_verified: true };
       if (cookie === "outage") throw new Error("socket hang up");
       throw Object.assign(new Error("revoked"), { code: "auth/session-cookie-revoked" });
     }),
@@ -278,6 +283,74 @@ describe("the Firebase session", () => {
     expect(auth.revokeRefreshTokens).toHaveBeenCalledWith(UID);
   });
 
+  it("a cookie whose email isn't verified (one minted before /api/session checked) signs no one in", async () => {
+    const auth = fakeAuth({ verifySessionCookie: vi.fn(async () => ({ uid: UID, email: "ann@gmail.com", email_verified: false })) });
+    expect(await createFirebaseSession({ auth, now: () => NOW }).user("old-cookie")).toBeNull();
+  });
+
+  // The errors firebase-admin 14 raises (lib/auth/token-verifier.js,
+  // lib/utils/jwt.js, lib/auth/base-auth.js), with their real codes and messages.
+  const fbError = (code, message) => Object.assign(new Error(message), { code, codePrefix: "auth" });
+  const VERDICTS = [
+    fbError("auth/session-cookie-expired", "Firebase session cookie has expired. Get a fresh session cookie from your client app and try again (auth/session-cookie-expired)."),
+    fbError("auth/id-token-expired", "Firebase ID token has expired. Get a fresh ID token from your client app and try again (auth/id-token-expired)."),
+    fbError("auth/session-cookie-revoked", "The Firebase session cookie has been revoked."),
+    fbError("auth/id-token-revoked", "The Firebase ID token has been revoked."),
+    fbError("auth/user-disabled", "The user record is disabled."),
+    fbError("auth/user-not-found", "There is no user record corresponding to the provided identifier."),
+    fbError("auth/argument-error", "Firebase session cookie has invalid signature. See https://firebase.google.com/docs/auth/admin/manage-cookies for details on how to retrieve a session cookie."),
+    fbError("auth/argument-error", 'Firebase ID token has incorrect "aud" (audience) claim. Expected "afterword-fyi" but got "other".'),
+    fbError("auth/argument-error", 'Firebase session cookie has "kid" claim which does not correspond to a known public key. Most likely the session cookie is expired, so get a fresh token from your client app and try again.'),
+    fbError("auth/argument-error", "Decoding Firebase session cookie failed. Make sure you passed the entire string JWT which represents a session cookie."),
+  ];
+  const OUTAGES = [
+    fbError("auth/argument-error", "Error fetching public keys for Google certs: getaddrinfo ENOTFOUND www.googleapis.com"),
+    fbError("auth/argument-error", "Error fetching Json Web Keys: socket hang up"),
+    fbError("auth/internal-error", "An internal error has occurred. Raw server response: \"Service Unavailable\""),
+    fbError("auth/invalid-credential", "Must initialize app with a cert credential or set your Firebase project ID."),
+    new Error("socket hang up"),
+  ];
+
+  it("only a definite verdict counts as rejection; key-fetch failures and backend errors are outages", async () => {
+    for (const err of VERDICTS) expect(rejected(err), err.message).toBe(true);
+    for (const err of OUTAGES) expect(rejected(err), err.message).toBe(false);
+    for (const err of VERDICTS) {
+      const session = createFirebaseSession({ auth: fakeAuth({ verifySessionCookie: async () => Promise.reject(err), verifyIdToken: async () => Promise.reject(err) }), now: () => NOW });
+      expect(await session.user("c")).toBeNull();
+      expect(await session.idTokenUser("t")).toBeNull();
+      await expect(session.start("t")).rejects.toMatchObject({ code: "invalid_token" });
+    }
+    for (const err of OUTAGES) {
+      const session = createFirebaseSession({ auth: fakeAuth({ verifySessionCookie: async () => Promise.reject(err), verifyIdToken: async () => Promise.reject(err) }), now: () => NOW });
+      await expect(session.user("c")).rejects.toBe(err);
+      await expect(session.idTokenUser("t")).rejects.toBe(err);
+      await expect(session.start("t")).rejects.toBe(err);
+    }
+  });
+
+  it("an outage doesn't clear the reader's cookie on /oauth/authorize, fail /api/session as a bad token, or 401 /api/connection", async () => {
+    const outage = OUTAGES[0];
+    const auth = fakeAuth({ verifySessionCookie: async () => Promise.reject(outage), verifyIdToken: async () => Promise.reject(outage) });
+    const firebaseSession = createFirebaseSession({ auth, now: () => NOW });
+    const res = () => ({ statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b = "") { this.body = b; } });
+
+    const store = { client: async () => ({ client_id: "dcr_x", kind: "dcr", client_name: "Test App", redirect_uris: ["https://app.example/cb"] }) };
+    const authorize = createOAuthHandler({ store: () => store, accounts: () => ({ sessionUser: async () => ({ user_id: UID, email: "ann@umn.edu" }) }), firebaseSession: () => firebaseSession, ranges: async () => ({}), env: {} });
+    const page = res();
+    const query = { response_type: "code", client_id: "dcr_x", redirect_uri: "https://app.example/cb", code_challenge: "a".repeat(43), code_challenge_method: "S256" };
+    await authorize({ method: "GET", query, headers: { cookie: "__session=c; aw_session=s", host: "afterword.fyi" } }, page, "authorize");
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["set-cookie"]).toBeUndefined();
+
+    const session = res();
+    await accountHandler({ firebaseSession: () => firebaseSession })({ method: "POST", query: { session: "1" }, body: { idToken: "t" }, headers: { "sec-fetch-site": "same-origin", host: "afterword.fyi" } }, session);
+    expect(session.statusCode).toBe(503);
+
+    const connection = res();
+    await accountHandler({ firebaseSession: () => firebaseSession })({ method: "GET", query: { connection: "1" }, headers: { authorization: "Bearer t", "sec-fetch-site": "same-origin", host: "afterword.fyi" } }, connection);
+    expect(connection.statusCode).toBe(503);
+  });
+
   it("the cookie is __session, HttpOnly, Secure, SameSite=Lax", () => {
     expect(firebaseSessionCookie("v")).toBe(`${FIREBASE_SESSION_COOKIE}=v; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
     expect(firebaseSessionCookie("v", SHORT_SESSION_S)).toMatch(/Max-Age=900$/);
@@ -287,7 +360,7 @@ describe("the Firebase session", () => {
 
 describe("/api/session", () => {
   const SAME_SITE = { "sec-fetch-site": "same-origin", origin: ORIGIN, host: "afterword.fyi" };
-  const call = async ({ method = "POST", body, headers = SAME_SITE, cookie = "", session } = {}) => {
+  const call = async ({ method = "POST", body, headers = SAME_SITE, cookie = "", session, store } = {}) => {
     const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b = "") { this.body = b; } };
     const firebaseSession = session ?? createFirebaseSession({ auth: {
       verifyIdToken: async (t) => {
@@ -297,10 +370,10 @@ describe("/api/session", () => {
         throw Object.assign(new Error("bad"), { code: "auth/argument-error" });
       },
       createSessionCookie: async () => "minted",
-      verifySessionCookie: async (c) => (c === "minted" ? { uid: UID, email: "ann@gmail.com" } : Promise.reject(Object.assign(new Error("no"), { code: "auth/argument-error" }))),
+      verifySessionCookie: async (c) => (c === "minted" ? { uid: UID, email: "ann@gmail.com", email_verified: true } : Promise.reject(Object.assign(new Error("no"), { code: "auth/argument-error" }))),
       revokeRefreshTokens: vi.fn(async () => {}),
     } });
-    await accountHandler({ firebaseSession: () => firebaseSession })({ method, query: { session: "1" }, body, headers: { cookie, ...headers } }, res);
+    await accountHandler({ firebaseSession: () => firebaseSession, ...(store ? { store: () => store } : {}) })({ method, query: { session: "1" }, body, headers: { cookie, ...headers } }, res);
     return { res, firebaseSession };
   };
 
@@ -336,13 +409,27 @@ describe("/api/session", () => {
     expect(old.headers["set-cookie"]).toMatch(/^__session=minted; .*Max-Age=900$/);
   });
 
-  it("DELETE clears the cookie and revokes the reader's refresh tokens; GET is not allowed", async () => {
+  it("DELETE ends both sessions and clears both cookies: Firebase's and Neon's aw_session; GET is not allowed", async () => {
     const session = { end: vi.fn(async () => {}), start: vi.fn(), user: vi.fn() };
-    const { res } = await call({ method: "DELETE", cookie: "__session=minted", session });
+    const store = { endSession: vi.fn(async () => {}) };
+    const { res } = await call({ method: "DELETE", cookie: "__session=minted; aw_session=neon-token", session, store });
     expect(res.statusCode).toBe(204);
     expect(session.end).toHaveBeenCalledWith("minted");
-    expect(res.headers["set-cookie"]).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    expect(store.endSession).toHaveBeenCalledWith("neon-token");
+    expect(res.headers["set-cookie"]).toEqual(["__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0", expect.stringMatching(/^aw_session=; .*Max-Age=0$/)]);
     expect((await call({ method: "GET" })).res.statusCode).toBe(405);
+  });
+
+  it("DELETE with no Neon session doesn't touch Neon; a session that can't be ended still clears both cookies (503)", async () => {
+    const session = { end: vi.fn(async () => {}) };
+    const store = { endSession: vi.fn(async () => {}) };
+    expect((await call({ method: "DELETE", cookie: "__session=minted", session, store })).res.statusCode).toBe(204);
+    expect(store.endSession).not.toHaveBeenCalled();
+    const down = { end: vi.fn(async () => Promise.reject(Object.assign(new Error("Error fetching public keys for Google certs: socket hang up"), { code: "auth/argument-error" }))) };
+    const { res } = await call({ method: "DELETE", cookie: "__session=minted; aw_session=neon-token", session: down, store });
+    expect(res.statusCode).toBe(503);
+    expect(store.endSession).toHaveBeenCalledWith("neon-token");
+    expect(res.headers["set-cookie"].map((c) => c.split("=")[0])).toEqual(["__session", "aw_session"]);
   });
 
   it("answers 503 when Firebase can't be reached", async () => {
@@ -438,7 +525,7 @@ describe("/api/connection", () => {
       throw Object.assign(new Error("bad"), { code: "auth/id-token-revoked" });
     }),
     verifySessionCookie: vi.fn(async (cookie) => {
-      if (cookie === "minted") return { uid: UID, email: "ann@gmail.com" };
+      if (cookie === "minted") return { uid: UID, email: "ann@gmail.com", email_verified: true };
       throw Object.assign(new Error("bad"), { code: "auth/session-cookie-expired" });
     }),
   };
@@ -463,7 +550,7 @@ describe("/api/connection", () => {
       expect(res.statusCode).toBe(401);
       expect(json).toEqual({ error: "unauthorized" });
     }
-    expect(auth.verifyIdToken).toHaveBeenCalledWith("forged", true);
+    expect(auth.verifyIdToken).toHaveBeenCalledWith("forged", false);
   });
 
   it("connected: the app as /account names it, when the consent was given, and the token's email; never cached", async () => {
@@ -525,5 +612,67 @@ describe.skipIf(!process.env.DATABASE_URL)("connectionStatus in Postgres", () =>
     } finally {
       await sql`delete from oauth_clients where client_id = ${client}`;
     }
+  });
+});
+
+// After a merge the legacy row's unsubscribe token and invite code live on in
+// legacy_unsubscribe_token / legacy_referral_code (migration 011).
+describe("links from before a merge", () => {
+  const TOKEN = "A".repeat(32);
+
+  it("an unsubscribe link with the legacy token finds and unsubscribes the merged account", async () => {
+    const { sql, queries } = fakeSql([
+      { match: /^select 1 as ok from accounts/, rows: [{ ok: 1 }] },
+      { match: /^update accounts set unsubscribed_at/, rows: [{ user_id: UID }] },
+    ]);
+    const store = createStore(sql);
+    expect(await store.tokenExists(TOKEN)).toBe(true);
+    expect(await store.unsubscribe(TOKEN)).toBe(true);
+    expect(queries[0].text).toBe("select 1 as ok from accounts where unsubscribe_token = ? or legacy_unsubscribe_token = ?");
+    expect(queries[0].values).toEqual([TOKEN, TOKEN]);
+    expect(queries[1].text).toContain("where unsubscribe_token = ? or legacy_unsubscribe_token = ? returning user_id");
+    expect(queries[1].values).toEqual([TOKEN, TOKEN]);
+  });
+
+  it("an invite link with the legacy code still credits the merged account", async () => {
+    const { createReferralStore } = await import("../src/referrals.js");
+    const { sql, queries } = fakeSql([
+      { match: /^select a\.user_id, coalesce/, rows: [{ user_id: UID, email: "ann@umn.edu" }] },
+      { match: /^insert into referrals/, rows: [{ referee_id: "friend" }] },
+    ]);
+    expect(await createReferralStore(sql).attribute("friendUid000000000000000000f", "LegacyC1", "bo@umn.edu")).toBe(true);
+    expect(queries[0].text).toContain("where a.referral_code = ? or a.legacy_referral_code = ?");
+    expect(queries[0].values).toEqual(["LegacyC1", "LegacyC1"]);
+    expect(queries[1].values.slice(0, 2)).toEqual(["friendUid000000000000000000f", UID]);
+  });
+});
+
+describe("the app's loop guard (app/src/app/sign-in/sign-in.helper.ts)", () => {
+  const memory = () => {
+    const items = new Map();
+    return { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, String(v)) };
+  };
+
+  it("continues on its own once, then shows the Google button for 60 seconds", async () => {
+    const { claimAutoContinue } = await import("../app/src/app/sign-in/sign-in.helper.ts");
+    const storage = memory();
+    const t = Date.parse("2026-11-21T15:00:00Z");
+    expect(claimAutoContinue(storage, t)).toBe(true);
+    expect(claimAutoContinue(storage, t + 5_000)).toBe(false);
+    expect(claimAutoContinue(storage, t + 59_999)).toBe(false);
+    expect(claimAutoContinue(storage, t + 60_000)).toBe(true);
+  });
+
+  it("without sessionStorage, or when it throws, it never continues on its own", async () => {
+    const { claimAutoContinue } = await import("../app/src/app/sign-in/sign-in.helper.ts");
+    expect(claimAutoContinue(null, Date.now())).toBe(false);
+    const blocked = { getItem: () => { throw new Error("SecurityError"); }, setItem: () => {} };
+    expect(claimAutoContinue(blocked, Date.now())).toBe(false);
+  });
+
+  it("/sign-in?signout=1 signs out of the app (AuthService.signOut) instead of continuing", () => {
+    const component = readFileSync(new URL("../app/src/app/sign-in/sign-in.component.ts", import.meta.url), "utf8");
+    expect(component).toMatch(/params\.get\(serverReturn\.SIGN_OUT_PARAM\) === '1'\) \{\s*void this\._signOut\(\);\s*return;/);
+    expect(component).toContain("await this._authService.signOut();");
   });
 });

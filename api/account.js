@@ -29,8 +29,12 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 //                       __session cookie (7 days for a sign-in in the last 5
 //                       minutes, else 15 minutes); 400 no_token, 401
 //                       invalid_token, 403 unverified_email or cross_site, 503.
-//   DELETE              clears the cookie and revokes the reader's refresh
-//                       tokens → 204. The app's sign-out calls it.
+//   DELETE              ends both sessions and clears both cookies: revokes
+//                       the reader's Firebase refresh tokens and clears
+//                       __session, and ends and clears a Neon aw_session
+//                       → 204 (503 if one couldn't be ended on the server,
+//                       with both cookies cleared anyway). The app's
+//                       sign-out (AuthService.signOut) calls it.
 // Both must come from this site (src/accounts.js sameOriginPost).
 //
 // /api/connection (vercel.json rewrites it to ?connection=1): whether the
@@ -40,13 +44,18 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 //        needed), or else the __session cookie
 //        → 200 { connected, email?, client?, connectedAt? }; 401 no or bad
 //        token; 403 from another site; 503 when Neon or Firebase can't be
-//        reached. connected: a consent (oauth_families) not revoked that holds
+//        reached. The ID token is not checked for revocation (no user lookup
+//        on every poll; it lasts an hour at most). connected: a consent (oauth_families) not revoked that holds
 //        a live access or refresh token; client: the app as /account names
 //        it; connectedAt: when that consent was given; email: the verified
 //        address on the token or cookie. No CORS: same-origin only.
 //
-// Signing out here (action=signout) clears __session as well as aw_session,
-// so the next reader on a shared computer isn't connected as this one.
+// Signing out here (action=signout) ends the Neon session, clears both
+// aw_session and __session, and goes to the app's /sign-in?signout=1, which
+// signs out of the app too (AuthService.signOut, which calls DELETE
+// /api/session). Otherwise the app's Firebase sign-in would stay in the
+// browser and the next /oauth/authorize would mint a session for the last
+// reader on a shared computer.
 // A reader whose email matches an unverified app account (src/identity.js
 // UnverifiedEmailError) gets a page saying so (409), not a 503.
 
@@ -69,12 +78,24 @@ export function createHandler({
       return send(res, 405, { json: { error: "method_not_allowed" }, headers: { Allow: "POST, DELETE" } });
     }
     if (!sameOriginPost(req)) return fail(403, "cross_site");
-    const cleared = { "Set-Cookie": firebaseSessionCookie("") };
+    if (req.method === "DELETE") {
+      // Both sessions end and both cookies go, even when one can't be ended
+      // on the server: this browser is signed out either way.
+      const cleared = { "Set-Cookie": [firebaseSessionCookie(""), sessionCookie("")] };
+      const ended = await Promise.allSettled([
+        firebaseSession().end(readCookie(req, FIREBASE_SESSION_COOKIE)),
+        (async () => {
+          const token = readCookie(req, SESSION_COOKIE);
+          if (token) await store().endSession(token);
+        })(),
+      ]);
+      const failed = ended.filter((r) => r.status === "rejected");
+      for (const r of failed) console.error(`[session] sign-out: ${r.reason?.message}`);
+      return failed.length
+        ? send(res, 503, { json: { error: "unavailable" }, headers: cleared })
+        : send(res, 204, { html: "", headers: cleared });
+    }
     try {
-      if (req.method === "DELETE") {
-        await firebaseSession().end(readCookie(req, FIREBASE_SESSION_COOKIE));
-        return send(res, 204, { html: "", headers: cleared });
-      }
       const { cookie, maxAge } = await firebaseSession().start(readBody(req).idToken);
       return send(res, 204, { html: "", headers: { "Set-Cookie": firebaseSessionCookie(cookie, maxAge) } });
     } catch (err) {
@@ -83,8 +104,7 @@ export function createHandler({
         return fail(err.code === "no_token" ? 400 : err.code === "unverified_email" ? 403 : 401, err.code);
       }
       console.error(`[session] ${err.message}`);
-      // A sign-out that couldn't revoke still clears this browser's cookie.
-      return send(res, 503, { json: { error: "unavailable" }, headers: req.method === "DELETE" ? cleared : {} });
+      return send(res, 503, { json: { error: "unavailable" } });
     }
   }
 
@@ -97,7 +117,7 @@ export function createHandler({
     try {
       // A header that is there decides, even when it is malformed: no falling back to the cookie.
       user = req.headers?.authorization
-        ? await firebaseSession().idTokenUser(bearerToken(req))
+        ? await firebaseSession().idTokenUser(bearerToken(req), { checkRevoked: false })
         : await firebaseSession().user(readCookie(req, FIREBASE_SESSION_COOKIE));
     } catch (err) {
       console.error(`[connection] firebase: ${err.message}`);
@@ -178,7 +198,7 @@ export function createHandler({
             // This browser is signed out either way.
             console.error(`[account] signout: ${err.message}`);
           }
-          return redirect(res, "/account", cleared);
+          return redirect(res, "/sign-in?signout=1", cleared);
         }
         return redirect(res, "/account");
       }

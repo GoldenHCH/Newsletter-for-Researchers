@@ -8,7 +8,7 @@ import { first } from 'rxjs';
 import { AuthService } from '../core/services/auth.service';
 import { AlertBannerComponent } from '../shared/components/alert-banner/alert-banner.component';
 import { ignoredSignInErrorCodes, serverReturn, signInCopy, signInSampleEntries, signInSteps } from './sign-in.constants';
-import { emailCodeUrl, serverReturnUrl } from './sign-in.helper';
+import { claimAutoContinue, emailCodeUrl, serverReturnUrl } from './sign-in.helper';
 
 @Component({
   selector: 'aw-sign-in',
@@ -36,13 +36,23 @@ export class SignInComponent implements OnInit {
     this.serverReturnUrl = serverReturnUrl(this._route.snapshot.queryParamMap.get('returnUrl'), origin);
     this.emailCodeUrl = this.serverReturnUrl ? emailCodeUrl(this.serverReturnUrl, origin) : null;
 
+    const params = this._route.snapshot.queryParamMap;
+
     this._authService.user$.pipe(first()).subscribe((user) => {
       if (!user) {
         return;
       }
 
+      if (params.get(serverReturn.SIGN_OUT_PARAM) === '1') {
+        void this._signOut();
+
+        return;
+      }
+
       if (this.serverReturnUrl) {
-        if (this._route.snapshot.queryParamMap.get(serverReturn.RETRY_PARAM) !== '1') {
+        const isRetry = params.get(serverReturn.RETRY_PARAM) === '1';
+
+        if (!isRetry && claimAutoContinue(this._sessionStorage(), Date.now())) {
           void this._continue(null);
         }
 
@@ -85,6 +95,23 @@ export class SignInComponent implements OnInit {
       this.errorMessage = this._messageFor(error);
     } finally {
       this.isSigningIn = isLeaving;
+    }
+  }
+
+  private async _signOut(): Promise<void> {
+    try {
+      await this._authService.signOut();
+    } catch (error) {
+      console.error('Sign-out failed', error);
+      this.errorMessage = signInCopy.ERROR_GENERIC;
+    }
+  }
+
+  private _sessionStorage(): Storage | null {
+    try {
+      return this._document.defaultView?.sessionStorage ?? null;
+    } catch {
+      return null;
     }
   }
 

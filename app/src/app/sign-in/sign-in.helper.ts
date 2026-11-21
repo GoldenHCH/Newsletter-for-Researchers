@@ -15,6 +15,26 @@ export function serverReturnUrl(returnUrl: string | null, origin: string): strin
   }
 }
 
+export function claimAutoContinue(storage: Storage | null, now: number): boolean {
+  if (!storage) {
+    return false;
+  }
+
+  try {
+    const last = Number(storage.getItem(serverReturn.AUTO_CONTINUE_KEY));
+
+    if (last && now - last < serverReturn.AUTO_CONTINUE_WINDOW_MS) {
+      return false;
+    }
+
+    storage.setItem(serverReturn.AUTO_CONTINUE_KEY, String(now));
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function emailCodeUrl(returnUrl: string, origin: string): string {
   const url = new URL(returnUrl, origin);
   url.searchParams.set(serverReturn.EMAIL_CODE_PARAM, '1');

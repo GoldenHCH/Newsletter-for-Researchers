@@ -19,6 +19,9 @@ export const serverReturn = {
   PATHS: ['/oauth/authorize'],
   EMAIL_CODE_PARAM: 'email_code',
   RETRY_PARAM: 'retry',
+  SIGN_OUT_PARAM: 'signout',
+  AUTO_CONTINUE_KEY: 'aw-server-return-at',
+  AUTO_CONTINUE_WINDOW_MS: 60_000,
   UNVERIFIED_EMAIL: 'unverified_email',
   NETWORK_ERROR: 'auth/network-request-failed',
 } as const;

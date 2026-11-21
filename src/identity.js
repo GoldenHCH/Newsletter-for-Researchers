@@ -78,9 +78,11 @@ export function createUidFor({ auth, sql }) {
 // - accounts: with no uid row, the legacy row is renamed. With both, the uid
 //   row stays and only its empty fields are filled from the legacy one: the
 //   uid row's unsubscribe token and invite code are kept, and the legacy
-//   ones used only where the uid row has none (the token is never empty, so
-//   unsubscribe links in emails sent to the legacy row stop working), and
-//   saving stays paused if either row paused it. The legacy
+//   ones used only where the uid row has none. A legacy token or code that
+//   loses out is kept in legacy_unsubscribe_token / legacy_referral_code
+//   (migration 011), which the unsubscribe and invite lookups also accept, so
+//   links in emails already sent and invites already shared keep working.
+//   Saving stays paused if either row paused it. The legacy
 //   row is deleted in the same statement that reads it, so its unique token
 //   and code are free by the time the uid row takes them.
 // - follows: the legacy pairs are added (on a paper both follow, is_author is
@@ -119,6 +121,8 @@ export async function migrateUser(sql, legacyId, uid, email = null) {
         working_on_cleared_at = coalesce(a.working_on_cleared_at, legacy.working_on_cleared_at),
         work_paused = a.work_paused or legacy.work_paused,
         referral_code = coalesce(a.referral_code, legacy.referral_code),
+        legacy_unsubscribe_token = coalesce(a.legacy_unsubscribe_token, nullif(legacy.unsubscribe_token, a.unsubscribe_token)),
+        legacy_referral_code = coalesce(a.legacy_referral_code, case when a.referral_code is not null then nullif(legacy.referral_code, a.referral_code) end),
         email = coalesce(a.email, legacy.email, ${email}),
         created_at = least(a.created_at, legacy.created_at)
       from legacy where a.user_id = ${uid}`,

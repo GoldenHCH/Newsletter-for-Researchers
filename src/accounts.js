@@ -263,15 +263,18 @@ export function createStore(sql, { resolveUid = async (id) => id } = {}) {
         order by min(f.created_at)`;
     },
 
+    // The token in an unsubscribe link: the account's own, or the one its
+    // legacy row had before a merge (src/identity.js migrateUser), so links
+    // in emails already sent keep working.
     async tokenExists(token) {
-      const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token}`;
+      const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token} or legacy_unsubscribe_token = ${token}`;
       return Boolean(row);
     },
 
     async unsubscribe(token) {
       const [row] = await sql`
         update accounts set unsubscribed_at = coalesce(unsubscribed_at, now())
-        where unsubscribe_token = ${token} returning user_id`;
+        where unsubscribe_token = ${token} or legacy_unsubscribe_token = ${token} returning user_id`;
       return Boolean(row);
     },
 

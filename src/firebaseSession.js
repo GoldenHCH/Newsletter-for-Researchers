@@ -15,8 +15,9 @@
 //   lifted from an old tab buys little.
 // - The cookie is HttpOnly, Secure, SameSite=Lax, on this host.
 // - Ending it clears the cookie and revokes the reader's refresh tokens. The
-//   app's sign-out does this (DELETE /api/session), and /account's sign-out
-//   clears the cookie, so the next reader on a shared computer can't connect
+//   app's sign-out does this (DELETE /api/session, which ends a Neon session
+//   too), and /account's sign-out clears both cookies and then signs out of
+//   the app (/sign-in?signout=1), so the next reader on a shared computer can't connect
 //   an assistant as the last one.
 //
 // The cookie is named __session because that is the one cookie Firebase
@@ -36,9 +37,28 @@ export class SessionError extends Error {
   }
 }
 
-// Firebase Admin's verdict on a token or cookie (auth/...), as opposed to a
-// failure to reach Firebase at all, which callers report as unavailable.
-const rejected = (err) => typeof err?.code === "string" && err.code.startsWith("auth/");
+// Firebase Admin's definite verdict on a token or cookie, as opposed to a
+// failure to check it, which callers report as unavailable (and which must
+// not sign anyone out). Expired, revoked, disabled and deleted users have
+// codes of their own. auth/argument-error covers a bad signature, an
+// unknown key id, a wrong audience or issuer and a malformed token, but
+// firebase-admin also reports a failure to fetch Google's public keys under
+// it ("Error fetching public keys for Google certs: …", "Error fetching Json
+// Web Keys: …"), so those messages are not a verdict. auth/internal-error
+// (a backend 5xx) and anything else is not one either.
+const VERDICTS = new Set([
+  "auth/id-token-expired",
+  "auth/session-cookie-expired",
+  "auth/id-token-revoked",
+  "auth/session-cookie-revoked",
+  "auth/user-disabled",
+  "auth/user-not-found",
+]);
+export function rejected(err) {
+  const code = typeof err?.code === "string" ? err.code : "";
+  if (VERDICTS.has(code)) return true;
+  return code === "auth/argument-error" && !/error fetching/i.test(String(err?.message ?? ""));
+}
 
 export function firebaseSessionCookie(value, maxAgeSeconds = SESSION_S) {
   const maxAge = value ? maxAgeSeconds : 0;
@@ -66,28 +86,31 @@ export function createFirebaseSession({ auth, now = Date.now }) {
     },
 
     // The reader behind a session cookie, as { user_id: uid, email }; null
-    // when it is missing, expired or revoked. Throws when Firebase can't be
-    // asked, so the caller can tell "not signed in" from "can't tell".
+    // when it is missing, expired or revoked, or its email isn't verified
+    // (cookies minted before /api/session checked that). Throws when Firebase
+    // can't be asked, so the caller can tell "not signed in" from "can't tell".
     async user(cookie) {
       if (!cookie) return null;
+      let decoded;
       try {
-        const decoded = await auth.verifySessionCookie(cookie, true);
-        return { user_id: decoded.uid, email: decoded.email ?? "" };
+        decoded = await auth.verifySessionCookie(cookie, true);
       } catch (err) {
         if (rejected(err)) return null;
         throw err;
       }
+      return decoded.email_verified === true ? { user_id: decoded.uid, email: decoded.email ?? "" } : null;
     },
 
     // The reader behind an app ID token (an Authorization: Bearer header), as
-    // { user_id: uid, email }, checked with revocation but with no recent
-    // sign-in needed: the app polls with it. email is set only when it is
-    // verified. Null when Firebase rejects the token; throws when Firebase
-    // can't be asked.
-    async idTokenUser(idToken) {
+    // { user_id: uid, email }, with no recent sign-in needed: the app polls
+    // with it. checkRevoked: false skips Firebase's user lookup, for the
+    // read-only /api/connection polled every few seconds; an ID token lasts
+    // an hour at most. email is set only when it is verified. Null when
+    // Firebase rejects the token; throws when Firebase can't be asked.
+    async idTokenUser(idToken, { checkRevoked = true } = {}) {
       if (typeof idToken !== "string" || !idToken) return null;
       try {
-        const decoded = await auth.verifyIdToken(idToken, true);
+        const decoded = await auth.verifyIdToken(idToken, checkRevoked);
         return { user_id: decoded.uid, email: decoded.email_verified === true ? (decoded.email ?? "") : "" };
       } catch (err) {
         if (rejected(err)) return null;
@@ -119,7 +142,7 @@ export function defaultFirebaseSession(env = process.env) {
   return {
     start: async (idToken) => (await load()).start(idToken),
     user: async (cookie) => (cookie ? (await load()).user(cookie) : null),
-    idTokenUser: async (idToken) => (idToken ? (await load()).idTokenUser(idToken) : null),
+    idTokenUser: async (idToken, options) => (idToken ? (await load()).idTokenUser(idToken, options) : null),
     end: async (cookie) => (cookie ? (await load()).end(cookie) : undefined),
   };
 }

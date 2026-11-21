@@ -48,3 +48,11 @@ alter table referrals
 -- read it from neon_auth."user" until now: a uid has no row there. Filled by
 -- a code sign-in (src/accounts.js follow) and by migrate-on-touch.
 alter table accounts add column if not exists email text check (char_length(email) <= 254);
+
+-- When migrate-on-touch merges a reader's legacy row into a uid row that has
+-- its own unsubscribe token and invite code, the uid row's are kept and the
+-- legacy row's are kept here, so unsubscribe links in emails already sent and
+-- invite links already shared keep working (src/accounts.js unsubscribe,
+-- src/referrals.js attribute look up both columns).
+alter table accounts add column if not exists legacy_unsubscribe_token text unique check (legacy_unsubscribe_token ~ '^[A-Za-z0-9_-]{32}$');
+alter table accounts add column if not exists legacy_referral_code text unique check (legacy_referral_code ~ '^[A-Za-z0-9_-]{8}$');

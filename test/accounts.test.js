@@ -333,6 +333,8 @@ describe("/account", () => {
     expect(cookies[0]).toMatch(/^aw_session=; .*Max-Age=0$/);
     expect(cookies[1]).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     expect(res.statusCode).toBe(303);
+    // On to the app, which signs out of its own Firebase sign-in too.
+    expect(res.headers.location).toBe("/sign-in?signout=1");
   });
 
   it("sign out clears both cookies even when the Neon session can't be ended", async () => {

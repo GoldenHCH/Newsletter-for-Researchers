@@ -68,11 +68,13 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
     async attribute(id, code, email) {
       if (!isCode(code)) return false;
       const refereeId = await resolveUid(id);
-      // The owner's address: Neon Auth's while their row has a Neon id, else accounts.email.
+      // The owner's address: Neon Auth's while their row has a Neon id, else
+      // accounts.email. Their code may be the one their legacy row had before
+      // a merge (src/identity.js migrateUser): invite links already shared work.
       const [owner] = await sql`
         select a.user_id, coalesce(u.email, a.email) as email
         from accounts a left join neon_auth."user" u on u.id::text = a.user_id
-        where a.referral_code = ${code}`;
+        where a.referral_code = ${code} or a.legacy_referral_code = ${code}`;
       if (!owner || owner.user_id === refereeId) return false;
       if (canonicalEmail(owner.email) === canonicalEmail(email)) return false;
       const rows = await sql`
