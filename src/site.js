@@ -199,7 +199,8 @@ footer p+p{margin-top:8px}
 // script: an optional same-origin path (the follow form uses /follow.js).
 // head: optional extra <head> markup (the /start pages and the private pages
 // made on request use it; every other page leaves it empty).
-// indexable: leave out the noindex meta (only the landing page at /about is indexable).
+// indexable: leave out the noindex meta (only /about, /connect and /privacy are
+// indexable; they pass src/seo.js seoHead() as head).
 // nav: optional links after the wordmark. bare: body goes straight into
 // <main>, without the reading column, for the landing page's own sections.
 export function layout({ title, body, footer = "", script = "", head = "", indexable = false, nav = "", bare = false }) {
@@ -209,6 +210,7 @@ export function layout({ title, body, footer = "", script = "", head = "", index
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${indexable ? "" : `<meta name="robots" content="noindex">\n`}${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 ${script ? `<script src="${escapeHtml(script)}" defer></script>\n` : ""}</head>

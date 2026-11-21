@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorConfig, cursorInstallUrl, grokBuildCommand } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
+import { seoHead } from "./seo.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
 // Afterword to Claude, ChatGPT, Cursor or Grok, for anyone at the conference,
@@ -73,6 +74,10 @@ ${copyable("command-grok-build", grokBuildCommand(accountUrl), "Copy the command
 </section>`;
 }
 
+export const CONNECT_TITLE = "Use Afterword in Claude, ChatGPT, Cursor or Grok";
+export const CONNECT_DESCRIPTION =
+  "Add the Afterword connector to Claude, ChatGPT, Cursor or Grok. Tell your AI assistant what you’re working on or stuck on, and it finds recent research papers that bear on it.";
+
 export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl() }) {
   const body = `<p class="greeting">For SIGDOC 2026, with or without a paper</p>
 <h1 class="title">Find papers from inside Claude, ChatGPT, Cursor or Grok</h1>
@@ -98,5 +103,5 @@ ${promptsSection(serverUrl, accountUrl)}
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
 <p class="meta">${escapeHtml(pageUrl.replace(/^https:\/\//, ""))}</p>
 </section>`;
-  return layout({ title: "Use Afterword in Claude, ChatGPT, Cursor or Grok", body, footer, script: "/copy.js" });
+  return layout({ title: CONNECT_TITLE, body, footer, script: "/copy.js", indexable: true, head: seoHead({ path: "/connect", title: CONNECT_TITLE, description: CONNECT_DESCRIPTION }) });
 }

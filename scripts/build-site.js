@@ -8,9 +8,10 @@ import { buildRequestPages } from "../src/requestPages.js";
 import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
 import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
 import { renderIndexPage } from "../src/indexPage.js";
+import { sitemapXml } from "../src/seo.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/about.html (the
-// landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html and public/robots.txt, and public/r/<id>.html for each
+// landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html, public/robots.txt and public/sitemap.xml, and public/r/<id>.html for each
 // page made on request (requests.json, docs/designs/open-signup.md).
 // It also writes the connector's OAuth discovery documents under
 // public/.well-known/. public/a/, public/r/ and public/.well-known/ are
@@ -21,11 +22,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // /o/ links log a row in `clicks` before redirecting (api/open.js), so
 // crawlers stay out of them. Author pages stay crawlable: their noindex
-// meta only works if bots can fetch them.
-export const ROBOTS_TXT = "User-agent: *\nDisallow: /o/\nDisallow: /e/\n";
+// meta only works if bots can fetch them. The sitemap lists the indexable
+// pages (src/seo.js INDEXABLE_PAGES), always at the production origin.
+export const ROBOTS_TXT = `User-agent: *\nDisallow: /o/\nDisallow: /e/\n\nSitemap: ${PRODUCTION_ORIGIN}/sitemap.xml\n`;
 
 export async function writeRobotsTxt(outDir = path.join(ROOT, "public")) {
   await writeFile(path.join(outDir, "robots.txt"), ROBOTS_TXT, "utf8");
+}
+
+export async function writeSitemap(outDir = path.join(ROOT, "public")) {
+  await writeFile(path.join(outDir, "sitemap.xml"), sitemapXml(), "utf8");
 }
 
 // The origin the discovery documents name, chosen as src/oauth.js
@@ -108,6 +114,7 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
     .then(() => writeRobotsTxt())
+    .then(() => writeSitemap())
     .then(() => writeConnectPage())
     .then(() => writeDiscovery())
     .then((origin) => console.log(`[site] OAuth discovery for ${origin} → public/.well-known/`))

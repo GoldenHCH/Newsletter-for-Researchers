@@ -1,6 +1,7 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
+import { landingJsonLd, seoHead } from "./seo.js";
 
 // The landing page at /about (public/about.html, written by scripts/build-site.js).
 // Positioning: find the paper that already figured out your current
@@ -11,6 +12,8 @@ import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 // layout and its example card are styled here, so no other page changes.
 
 export const HEADLINE = "Someone already figured out what you’re stuck on.";
+// The <title>: the name, then what someone would search for.
+export const TITLE = "Afterword · find the papers that solved what you’re stuck on";
 export const DESCRIPTION =
   "Tell Afterword what’s blocking your research, in your own words. It finds the recent papers that already worked it out, and says which to read first and why.";
 
@@ -242,12 +245,12 @@ ${published}
   const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · <a href="/connect">Connect</a> · <a href="/account">Your account</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p><p>Got a card at SIGDOC 2026? Scan it to open your page.</p></div></footer>`;
   const nav = `<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/account">Sign in</a></nav>`;
   return layout({
-    title: "Afterword",
+    title: TITLE,
     body,
     footer,
     nav,
     bare: true,
-    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `${seoHead({ path: "/about", title: TITLE, description: DESCRIPTION, jsonLd: landingJsonLd({ description: DESCRIPTION, contact: CONTACT }) })}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

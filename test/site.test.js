@@ -341,13 +341,13 @@ describe("deploy config", () => {
     expect(vercel.buildCommand).toBe("npm run build");
   });
 
-  it("emits robots.txt that keeps crawlers off the /o/ click-logging redirects and nothing else", async () => {
+  it("emits robots.txt that keeps crawlers off the /o/ click-logging redirects and points to the sitemap", async () => {
     const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
     try {
       await writeRobotsTxt(out);
       const robots = readFileSync(path.join(out, "robots.txt"), "utf8");
       expect(robots).toBe(ROBOTS_TXT);
-      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/"]);
+      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/", "Sitemap: https://afterword.fyi/sitemap.xml"]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

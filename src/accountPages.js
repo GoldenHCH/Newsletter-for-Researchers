@@ -5,6 +5,7 @@ import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
+import { seoHead } from "./seo.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
 // form), /unsubscribe and /privacy. All follow DESIGN.md (The Index Card).
@@ -230,6 +231,8 @@ export function renderUnsubscribePage({ state, token = "" }) {
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
+const PRIVACY_TITLE = "Privacy · Afterword";
+
 export function renderPrivacyPage({ openSignup = false, connectorRerank = false } = {}) {
   const body = `<h1 class="title">Privacy</h1>
 <section class="prose">
@@ -291,5 +294,11 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <li><strong>Take a page down:</strong> removal takes down the public page and its listing on the index and author pages. Anyone who already signed up keeps getting their own weekly email (they asked for it). To stop those too, say so in your email.</li>
 </ul>
 </section>`;
-  return layout({ title: "Privacy · Afterword", body, footer: "" });
+  return layout({
+    title: PRIVACY_TITLE,
+    body,
+    footer: "",
+    indexable: true,
+    head: seoHead({ path: "/privacy", title: PRIVACY_TITLE, description: "What Afterword keeps about you, who it is shared with, how papers are found for you, and how to see or delete your notes." }),
+  });
 }

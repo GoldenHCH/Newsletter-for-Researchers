@@ -3,15 +3,15 @@ import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DATA } from "../src/site.js";
-import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, ownCopy, renderIndexPage } from "../src/indexPage.js";
+import { DECK_SCRIPT, DESCRIPTION, EXAMPLES, HEADLINE, TITLE, ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { writeIndexPage } from "../scripts/build-site.js";
 
 describe("the landing page at /about", () => {
-  it("is the one indexable page: headline, description, no find field", () => {
+  it("is indexable: headline, description, no find field", () => {
     const html = renderIndexPage();
     expect(html).not.toContain('name="robots"');
     expect(html).toContain(`<meta name="description" content="${DESCRIPTION}">`);
-    expect(html).toContain("<title>Afterword</title>");
+    expect(html).toContain(`<title>${TITLE}</title>`);
     expect(html).toContain(`<h1 class="display">${HEADLINE}</h1>`);
     expect(html).not.toContain("data-find");
     expect(html).not.toContain("/find.js");
