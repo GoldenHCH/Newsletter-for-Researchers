@@ -16,6 +16,10 @@ export const notesCopy = {
   COUNT_MANY: 'open notes. Each gets its own section in your next briefing.',
   LOAD_ERROR: "We couldn't load your notes. Check your connection and refresh.",
   RESOLVE_ERROR: "We couldn't mark that note solved. Please try again.",
+  DAILY_SYNC_LABEL: 'Daily sync',
+  DAILY_SYNC_ON: 'Your scheduled task in Claude adds new problems from your chats each day.',
+  DAILY_SYNC_PAUSED: "Paused. Your scheduled task in Claude won't save notes until you turn this back on.",
+  DAILY_SYNC_ERROR: "We couldn't change daily sync. Please try again.",
 } as const;
 
 export const describePanelCopy = {
@@ -60,6 +64,15 @@ export const noteKindOptions = [
 export const noteSourceDisplay = {
   mcp: { icon: 'forum', label: 'From your assistant' },
   app: { icon: 'edit_note', label: 'Typed here' },
+  daily_sync: { icon: 'schedule', label: 'Added by your daily sync' },
+} as const;
+
+export const noteSourceValues = {
+  DAILY_SYNC: 'daily_sync',
+} as const;
+
+export const settingsDocument = {
+  COLLECTION: 'settings',
 } as const;
 
 export const humanCallableErrorCodes = [

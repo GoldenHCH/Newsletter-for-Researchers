@@ -6,7 +6,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import vercelConfig from "../vercel.json";
-import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
+import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dailySyncPaused, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
 import { createHandler as signupHandler } from "../api/signup.js";
@@ -1277,6 +1277,53 @@ describe("/mcp sign-in", () => {
     const c = await callTool({ oauth: () => liveToken(), notes: () => open }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
     expect(c.body.result.isError).toBe(true);
     expect(c.body.result.content[0].text).toContain(`${OPEN_NOTES} open notes`);
+  });
+
+  // The user's own daily scheduled task saves with source "daily_sync"; the
+  // app's daily sync switch (settings/{uid}.dailySyncPaused) stops only those.
+  const fakeSettings = (isPaused) => ({ dailySyncPaused: vi.fn().mockResolvedValue(isPaused) });
+  const SYNC_NOTE = { kind: "stuck", summary: "Coders disagree on the new codebook" };
+
+  it("record_work with source daily_sync saves the note marked daily_sync", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(false);
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => settings }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBeUndefined();
+    expect(settings.dailySyncPaused).toHaveBeenCalledWith(USER);
+    expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.objectContaining({ ...SYNC_NOTE, source: "daily_sync" }), { perDay: NOTES_PER_DAY, open: OPEN_NOTES });
+    expect(res.body.result.content[0].text).toContain(`Saved note 41 (stuck on): ${SYNC_NOTE.summary}`);
+  });
+
+  it("record_work with source daily_sync is refused while daily sync is paused, and writes nothing", async () => {
+    const notes = fakeNotes();
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => fakeSettings(true) }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBe(true);
+    expect(res.body.result.content[0].text).toBe(dailySyncPaused(`${ORIGIN}/notes`));
+    expect(res.body.result.content[0].text).toContain("The user paused daily sync in Afterword, so nothing was saved. Save nothing else in this run and stop.");
+    expect(notes.record).not.toHaveBeenCalled();
+  });
+
+  it("a paused daily sync still lets a chat save through, and any other source is a chat save", async () => {
+    const settings = fakeSettings(true);
+    for (const source of [undefined, "mcp", "app", "chat", "DAILY_SYNC", 7]) {
+      const notes = fakeNotes();
+      const args = source === undefined ? SYNC_NOTE : { ...SYNC_NOTE, source };
+      const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => settings }, "record_work", args, bearer);
+      expect(res.body.result.isError).toBeUndefined();
+      expect(notes.record.mock.calls[0][2]).not.toHaveProperty("source");
+    }
+    // The pause is read only for a daily-sync save.
+    expect(settings.dailySyncPaused).not.toHaveBeenCalled();
+  });
+
+  it("record_work with source daily_sync saves nothing when the pause can't be read", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const notes = fakeNotes();
+    const broken = { dailySyncPaused: vi.fn().mockRejectedValue(new Error("firestore down")) };
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => broken }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBe(true);
+    expect(notes.record).not.toHaveBeenCalled();
+    quiet.mockRestore();
   });
 
   it("record_work scales the limits by the reader's invites, and names their invite link until the most", async () => {

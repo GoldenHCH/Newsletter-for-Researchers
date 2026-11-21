@@ -15,7 +15,7 @@
     "collection": "notes",
     "kinds": ["working_on", "stuck", "question"],
     "statuses": ["open", "resolved"],
-    "sources": ["mcp", "app"],
+    "sources": ["mcp", "app", "daily_sync"],
     "requiredFields": ["userId", "kind", "summary", "keywords", "status", "source", "createdAt"],
     "optionalFields": ["detail", "angle", "project", "resolvedAt", "lastFetchedAt", "lastFetchedItemIds"]
   }

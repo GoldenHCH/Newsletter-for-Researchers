@@ -6,3 +6,8 @@ export interface IDraftFormValue {
   keywords: string;
   project: string;
 }
+
+export interface IDailySyncState {
+  isPaused: boolean;
+  hasDailySyncNotes: boolean;
+}

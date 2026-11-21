@@ -22,6 +22,20 @@
     </div>
   }
 
+  @if (isDailySyncShown) {
+    <div class="daily-sync">
+      <mat-slide-toggle
+        class="daily-sync-toggle"
+        [checked]="!isDailySyncPaused"
+        [disabled]="isSavingDailySync"
+        (change)="onDailySyncChange($event)"
+      >
+        {{ copy.DAILY_SYNC_LABEL }}
+      </mat-slide-toggle>
+      <p class="daily-sync-text">{{ isDailySyncPaused ? copy.DAILY_SYNC_PAUSED : copy.DAILY_SYNC_ON }}</p>
+    </div>
+  }
+
   @if (notes.length === 0) {
     <section class="aw-empty">
       <p class="aw-kicker">{{ copy.EMPTY_KICKER }}</p>

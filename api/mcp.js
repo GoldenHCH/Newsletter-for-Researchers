@@ -4,11 +4,12 @@ import { clientIp, hash, send } from "../src/accounts.js";
 import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
-import { CONTRACT } from "../src/contract.js";
+import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
+import { defaultSettingsStore } from "../src/settings.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
 // /mcp (vercel.json rewrites it here): Afterword as a remote MCP connector for
@@ -138,10 +139,17 @@ export const FIND_PAPERS = {
   ...schemes([...NOAUTH, ...OAUTH]),
 };
 
-// Sent to the assistant in the initialize result.
+// The daily scheduled task the onboarding prompt asks Claude to create
+// (docs/designs/connect-first-onboarding.md).
+export const DAILY_SYNC_TASK = "Sync my research to Afterword";
+
+// Sent to the assistant in the initialize result. In a chat, a note is saved
+// only after the user's yes; the user's own daily task is standing permission,
+// and its saves carry source "daily_sync" so the app can label and pause them.
 export const SERVER_INSTRUCTIONS =
   "Afterword keeps a researcher's open problems and saved papers so it can find literature that fits what they are doing now. " +
-  "When the user describes a research problem, project or method question that isn't saved yet, you can offer once to save it to Afterword. Call record_work only if they agree or ask you to save it. " +
+  "In a conversation, call record_work only after the user says yes. When you draft notes for them (right after they connect Afterword, or when they describe a research problem that isn't saved yet), show the draft, ask what to change, and save once they confirm. " +
+  `The exception is the user's own scheduled task "${DAILY_SYNC_TASK}": the task is their standing permission to save. In it, first read their open notes with get_work_context; save new research problems with record_work, passing source "daily_sync", and don't repeat open ones; mark solved ones with resolve_work; skip anything that isn't research; if nothing changed, save nothing. If a save says daily sync is paused, save nothing more and stop. ` +
   "Use search_library to answer \"what did I save about X\".";
 
 export const RECORD_WORK = {
@@ -150,6 +158,7 @@ export const RECORD_WORK = {
   description:
     "Save one short note about a research problem to the user's Afterword account, so Afterword can find papers that help. " +
     "Call it only when the user asks you to save a problem to Afterword, or says yes after you offer to save one they described. Don't save anything they haven't agreed to. " +
+    `In their own scheduled task "${DAILY_SYNC_TASK}", the task is their yes: pass source "daily_sync". ` +
     "One note per distinct problem, in plain words. Skip pure code or tooling problems unless a paper could help. " +
     "After saving, add one line: \"Saved to Afterword: <summary>\". " +
     "Never save secrets, credentials, or other people's names or personal details.",
@@ -162,6 +171,7 @@ export const RECORD_WORK = {
       angle: { type: "string", maxLength: NOTE_LIMITS.angle, description: "The research question a published paper could help with. Leave it out for pure code or tooling problems." },
       keywords: { type: "array", maxItems: NOTE_LIMITS.keywords, items: { type: "string", maxLength: NOTE_LIMITS.keyword }, description: "Terms a paper on that angle would use" },
       project: { type: "string", maxLength: NOTE_LIMITS.project, description: "The project's name, if the user has one" },
+      source: { type: "string", enum: [NOTE_SOURCE_DAILY_SYNC], description: `"daily_sync" only inside the user's scheduled task "${DAILY_SYNC_TASK}". Leave it out in a conversation.` },
     },
     required: ["kind", "summary"],
   },
@@ -243,6 +253,9 @@ export const NOTES_UNAVAILABLE = "Afterword couldn't reach the user's notes just
 export const SIGN_IN = "This needs the user's Afterword account. Ask them to connect it: sign in when the Connect button appears.";
 export const ITEM_NEEDS_SIGN_IN = "item_id needs the user's Afterword account connected. Describe the problem in `about` instead.";
 export const paused = (account) => `The user has paused saving on their Afterword account, so nothing was saved. They can turn it back on at ${account}.`;
+// A daily-sync save while the user has paused daily sync in the app (src/settings.js).
+export const dailySyncPaused = (notesPage) =>
+  `The user paused daily sync in Afterword, so nothing was saved. Save nothing else in this run and stop. They can turn daily sync back on at ${notesPage}.`;
 // A signed-in reader's limits scale with their invites (src/referrals.js), so
 // their messages say the number that applies and, below the most invites can
 // give, how to raise it. link is their invite link, or null.
@@ -299,17 +312,22 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
   }
 }
 
-async function workTool(name, args, { auth, notes, origin, tierOf, linkFor }) {
+async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor }) {
   const db = notes();
   const account = `${origin}/account`;
   const { userId } = auth;
   if (name === RECORD_WORK.name) {
     if (await db.paused(userId)) return toolError(paused(account));
+    // Only "daily_sync" marks a save from the user's daily task; any other
+    // source is ignored and the note is a chat save ("mcp"). Pausing daily
+    // sync in the app stops only these.
+    const daily = args?.source === NOTE_SOURCE_DAILY_SYNC;
+    if (daily && (await settings().dailySyncPaused(userId))) return toolError(dailySyncPaused(`${origin}/notes`));
     const { note, error } = checkNote(args);
     if (error) return toolError(error);
     const m = await tierOf(userId);
     const limits = { perDay: scaled(NOTES_PER_DAY, m), open: scaled(OPEN_NOTES, m) };
-    const saved = await db.record(userId, auth.clientId, note, limits);
+    const saved = await db.record(userId, auth.clientId, daily ? { ...note, source: NOTE_SOURCE_DAILY_SYNC } : note, limits);
     if (saved.limited === "day") return toolError(dayLimit(limits.perDay, await linkFor(userId, m)));
     if (saved.limited === "open") return toolError(openLimit(account, limits.open, await linkFor(userId, m)));
     return text(`Saved note ${saved.id} (${KIND_LABELS[note.kind].toLowerCase()}): ${note.summary}\nTell the user in one line what you saved. They can see and delete notes, or pause saving, at ${account}.`);
@@ -415,6 +433,7 @@ const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.m
 // auth: { userId, clientId } from a live access token, or null.
 // source: where find papers come from ("OpenAlex" or "Afterword").
 // library: () => the search_library store, or null when it isn't wired up.
+// settings: () => the reader's app settings (src/settings.js), for daily sync.
 export function createServer({
   ip,
   ranges,
@@ -426,6 +445,7 @@ export function createServer({
   notes = () => defaultNoteStore(),
   library = () => defaultLibrary(),
   referrals = () => defaultReferralStore(),
+  settings = () => defaultSettingsStore(),
   origin = PRODUCTION_ORIGIN,
 }) {
   // The reader's limit multiplier (src/referrals.js), counting their own
@@ -481,7 +501,7 @@ export function createServer({
       return result;
     }
     try {
-      const result = await workTool(params.name, params.arguments, { auth, notes, origin, tierOf, linkFor });
+      const result = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
       return result;
     } catch (err) {
@@ -545,6 +565,7 @@ export function createHandler({
   notes = () => defaultNoteStore(env),
   library = () => defaultLibrary(env),
   referrals = () => defaultReferralStore(env),
+  settings = () => defaultSettingsStore(env),
   oauthServer = createOAuthHandler({ ranges, env }),
 } = {}) {
   const source = env.AFTERWORD_API_ORIGIN ? "Afterword" : "OpenAlex";
@@ -596,7 +617,7 @@ export function createHandler({
     if (unreadable) return send(res, 400, rpcError(-32700, "Parse error"));
     if (upfront && Array.isArray(body)) return send(res, 400, rpcError(-32600, "Invalid Request: send one JSON-RPC message per request, not a batch."));
 
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, origin });
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

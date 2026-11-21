@@ -2,6 +2,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  DAILY_SYNC_TASK,
   FIND_PAPERS,
   LIBRARY_EMPTY,
   LIBRARY_OFF,
@@ -503,10 +504,29 @@ describe("/mcp", () => {
     expect(body.result.serverInfo).toMatchObject({ name: "afterword" });
     expect(body.result.capabilities).toEqual({ tools: {} });
     expect(body.result.instructions).toBe(SERVER_INSTRUCTIONS);
-    expect(body.result.instructions).toContain("you can offer once to save it to Afterword");
-    expect(body.result.instructions).toContain("Call record_work only if they agree or ask you to save it");
+    expect(body.result.instructions).not.toContain("offer once");
     expect(body.result.instructions).not.toContain("without waiting to be asked");
     expect(body.result.instructions).toContain("search_library");
+  });
+
+  // docs/designs/connect-first-onboarding.md: a chat saves after the user's
+  // yes; the user's own daily task is standing permission, marked "daily_sync".
+  it("tells the assistant to save after a yes in chat, and how the daily sync task saves", () => {
+    const i = SERVER_INSTRUCTIONS;
+    expect(i).toContain("In a conversation, call record_work only after the user says yes.");
+    expect(i).toContain("show the draft, ask what to change, and save once they confirm");
+    expect(i).toContain(`scheduled task "${DAILY_SYNC_TASK}": the task is their standing permission to save`);
+    expect(DAILY_SYNC_TASK).toBe("Sync my research to Afterword");
+    expect(i).toContain("first read their open notes with get_work_context");
+    expect(i).toContain('save new research problems with record_work, passing source "daily_sync"');
+    expect(i).toContain("mark solved ones with resolve_work");
+    expect(i).toContain("skip anything that isn't research");
+    expect(i).toContain("if nothing changed, save nothing");
+    expect(i).toContain("If a save says daily sync is paused, save nothing more and stop.");
+    expect(i.split(/\s+/).length).toBeLessThan(150);
+    expect(RECORD_WORK.description).toContain(`"${DAILY_SYNC_TASK}", the task is their yes: pass source "daily_sync"`);
+    expect(RECORD_WORK.inputSchema.properties.source).toMatchObject({ type: "string", enum: ["daily_sync"] });
+    expect(RECORD_WORK.inputSchema.required).toEqual(["kind", "summary"]);
   });
 
   // Claude opens with MCP-Protocol-Version 2026-07-28. A 2026-07-28 request
