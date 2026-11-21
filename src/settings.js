@@ -8,8 +8,10 @@
 // set (api/mcp.js); notes the reader asks for in a chat still save. A
 // missing document or field means daily sync is on.
 //
-// Every method takes the Neon Auth user id the access token gives, mapped to
-// the Firebase uid the same way as the notes (src/notes.js defaultUidFor).
+// Every method takes the user id the access token gives (a Firebase uid, or a
+// Neon Auth id from before), turned into the uid by the same resolver the
+// notes use (src/notes.js defaultUidFor, which is src/identity.js
+// defaultResolver), so settings and notes always land on one uid.
 
 export const SETTINGS_COLLECTION = "settings";
 export const DAILY_SYNC_PAUSED_FIELD = "dailySyncPaused";
