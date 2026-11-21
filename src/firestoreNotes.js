@@ -14,7 +14,8 @@ import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 // from before. uidFor (the resolver) turns either into the uid. Pausing stays
 // in Neon (accounts.work_paused), next to the rest of the account.
 //
-// Documents carry exactly the app's INote fields, with source "mcp". The app
+// Documents carry exactly the app's INote fields, with source "mcp", or
+// "daily_sync" when the reader's scheduled sync task saved them. The app
 // shows a note until the reader resolves or deletes it. Both caps hold: the
 // open notes are counted in Firestore, the day's saves in Neon (see record).
 //

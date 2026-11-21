@@ -9,5 +9,11 @@ export interface IDraftFormValue {
 
 export interface IDailySyncState {
   isPaused: boolean;
+  hasSettings: boolean;
   hasDailySyncNotes: boolean;
+}
+
+export interface INoteSourceDisplay {
+  icon: string;
+  label: string;
 }

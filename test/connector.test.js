@@ -1299,7 +1299,7 @@ describe("/mcp sign-in", () => {
     const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => fakeSettings(true) }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
     expect(res.body.result.isError).toBe(true);
     expect(res.body.result.content[0].text).toBe(dailySyncPaused(`${ORIGIN}/notes`));
-    expect(res.body.result.content[0].text).toContain("The user paused daily sync in Afterword, so nothing was saved. Save nothing else in this run and stop.");
+    expect(res.body.result.content[0].text).toContain("The user paused daily sync in Afterword, so nothing was read or changed. Make no other Afterword calls in this run and stop.");
     expect(notes.record).not.toHaveBeenCalled();
   });
 
@@ -1314,6 +1314,43 @@ describe("/mcp sign-in", () => {
     }
     // The pause is read only for a daily-sync save.
     expect(settings.dailySyncPaused).not.toHaveBeenCalled();
+  });
+
+  it("get_work_context and resolve_work with source daily_sync are refused while paused, before any note is read or changed", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(true);
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => settings };
+    const read = await callTool(deps, "get_work_context", { source: "daily_sync" }, bearer);
+    const resolve = await callTool(deps, "resolve_work", { id: "41", source: "daily_sync" }, bearer);
+    for (const res of [read, resolve]) {
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toBe(dailySyncPaused(`${ORIGIN}/notes`));
+    }
+    expect(settings.dailySyncPaused).toHaveBeenCalledTimes(2);
+    expect(notes.openItems).not.toHaveBeenCalled();
+    expect(notes.resolve).not.toHaveBeenCalled();
+  });
+
+  it("while daily sync is paused, chat calls without source still read, save and resolve", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(true);
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => settings };
+    const read = await callTool(deps, "get_work_context", {}, bearer);
+    const save = await callTool(deps, "record_work", SYNC_NOTE, bearer);
+    const resolve = await callTool(deps, "resolve_work", { id: "41" }, bearer);
+    for (const res of [read, save, resolve]) expect(res.body.result.isError).toBeUndefined();
+    expect(notes.openItems).toHaveBeenCalledWith(USER);
+    expect(notes.record).toHaveBeenCalled();
+    expect(notes.resolve).toHaveBeenCalledWith(USER, "41");
+    expect(settings.dailySyncPaused).not.toHaveBeenCalled();
+  });
+
+  it("get_work_context and resolve_work with source daily_sync work as usual while daily sync is on", async () => {
+    const notes = fakeNotes();
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => fakeSettings(false) };
+    expect((await callTool(deps, "get_work_context", { source: "daily_sync" }, bearer)).body.result.isError).toBeUndefined();
+    expect((await callTool(deps, "resolve_work", { id: "41", source: "daily_sync" }, bearer)).body.result.isError).toBeUndefined();
+    expect(notes.resolve).toHaveBeenCalledWith(USER, "41");
   });
 
   it("record_work with source daily_sync saves nothing when the pause can't be read", async () => {

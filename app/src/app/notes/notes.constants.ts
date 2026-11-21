@@ -67,6 +67,8 @@ export const noteSourceDisplay = {
   daily_sync: { icon: 'schedule', label: 'Added by your daily sync' },
 } as const;
 
+export const noteSourceFallback = { icon: 'notes', label: 'Saved to Afterword' } as const;
+
 export const noteSourceValues = {
   DAILY_SYNC: 'daily_sync',
 } as const;

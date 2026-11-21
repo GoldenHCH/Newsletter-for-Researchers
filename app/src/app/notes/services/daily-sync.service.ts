@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { collection, doc, limit, onSnapshot, query, setDoc, where } from 'firebase/firestore';
-import { Observable, combineLatest, of, shareReplay, switchMap } from 'rxjs';
+import { Observable, combineLatest, map, of, shareReplay, switchMap } from 'rxjs';
 
 import { firestore } from '../../core/firebase';
 import { collections } from '../../core/firebase.constants';
@@ -17,8 +17,10 @@ export class DailySyncService {
   public readonly state$: Observable<IDailySyncState> = this._authService.uid$.pipe(
     switchMap((uid) =>
       uid
-        ? combineLatest({ isPaused: this._watchPaused(uid), hasDailySyncNotes: this._watchHasDailySyncNotes(uid) })
-        : of({ isPaused: false, hasDailySyncNotes: false }),
+        ? combineLatest([this._watchSettings(uid), this._watchHasDailySyncNotes(uid)]).pipe(
+            map(([settings, hasDailySyncNotes]) => ({ ...settings, hasDailySyncNotes })),
+          )
+        : of({ isPaused: false, hasSettings: false, hasDailySyncNotes: false }),
     ),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
@@ -35,11 +37,15 @@ export class DailySyncService {
     await setDoc(doc(firestore, settingsDocument.COLLECTION, uid), settings, { merge: true });
   }
 
-  private _watchPaused(uid: string): Observable<boolean> {
-    return new Observable<boolean>((subscriber) =>
+  private _watchSettings(uid: string): Observable<Omit<IDailySyncState, 'hasDailySyncNotes'>> {
+    return new Observable<Omit<IDailySyncState, 'hasDailySyncNotes'>>((subscriber) =>
       onSnapshot(
         doc(firestore, settingsDocument.COLLECTION, uid),
-        (snapshot) => subscriber.next((snapshot.data() as ISettings | undefined)?.dailySyncPaused === true),
+        (snapshot) =>
+          subscriber.next({
+            isPaused: (snapshot.data() as ISettings | undefined)?.dailySyncPaused === true,
+            hasSettings: snapshot.exists(),
+          }),
         (error) => subscriber.error(error),
       ),
     );

@@ -14,7 +14,8 @@ import { SkeletonListComponent } from '../../shared/components/skeleton-list/ske
 import { formatShortDate } from '../../shared/helpers/date.helper';
 import { LoadingService } from '../../shared/services/loading.service';
 import { DescribePanelComponent } from '../describe-panel/describe-panel.component';
-import { noteSourceDisplay, notesCopy } from '../notes.constants';
+import { notesCopy } from '../notes.constants';
+import { noteSourceDisplayFor } from '../notes.helper';
 import { IDailySyncState } from '../notes.interfaces';
 import { DailySyncService } from '../services/daily-sync.service';
 import { NotesService } from '../services/notes.service';
@@ -47,7 +48,7 @@ export class NotesPageComponent {
   private _isLoadingShown = false;
 
   public readonly copy = notesCopy;
-  public readonly sourceDisplay = noteSourceDisplay;
+  public readonly sourceDisplayFor = noteSourceDisplayFor;
   public readonly formatDate = formatShortDate;
   public notes: INote[] = [];
   public hasLoaded = false;
@@ -59,7 +60,7 @@ export class NotesPageComponent {
   public isSavingDailySync = false;
 
   public get isDailySyncShown(): boolean {
-    return !!this.dailySync && (this.dailySync.hasDailySyncNotes || this.dailySync.isPaused);
+    return !!this.dailySync && (this.dailySync.hasDailySyncNotes || this.dailySync.hasSettings);
   }
 
   public get isDailySyncPaused(): boolean {
