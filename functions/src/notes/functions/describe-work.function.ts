@@ -4,6 +4,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { ANTHROPIC_API_KEY } from '../../secrets.constants';
 import { DescribeWorkError } from '../describe-work.error';
 import { DescribeWorkService } from '../describe-work.service';
+import { NoteWriterService } from '../note-writer.service';
 import { describeWorkConfig, describeWorkErrors } from '../notes.constants';
 
 export const describeWork = onCall<
@@ -33,10 +34,11 @@ export const describeWork = onCall<
     throw new HttpsError('unavailable', describeWorkErrors.UNAVAILABLE);
   }
 
-  try {
-    const note = await new DescribeWorkService().describe(text, apiKey);
+  const save = request.data?.save === true;
+  let note: Afterword.Types.IDescribeWorkResponse['note'];
 
-    return { note };
+  try {
+    note = await new DescribeWorkService().describe(text, apiKey);
   } catch (error) {
     logger.error('describeWork failed', { userId, error: error instanceof Error ? error.message : String(error) });
 
@@ -48,5 +50,22 @@ export const describeWork = onCall<
     }
 
     throw new HttpsError('internal', describeWorkErrors.UNAVAILABLE);
+  }
+
+  if (!save) {
+    return { note };
+  }
+
+  try {
+    const noteId = await new NoteWriterService().createAppNote(userId, note);
+    logger.info('describeWork saved the note', { userId, noteId });
+
+    return { note, noteId };
+  } catch (error) {
+    logger.error('describeWork could not save the note', {
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw new HttpsError('internal', describeWorkErrors.SAVE_FAILED);
   }
 });

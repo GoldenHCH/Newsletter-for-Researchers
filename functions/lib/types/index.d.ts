@@ -4,10 +4,12 @@ declare namespace Afterword.Types {
 
   interface IDescribeWorkRequest {
     text: string;
+    save?: boolean;
   }
 
   interface IDescribeWorkResponse {
     note: Pick<INote, 'kind' | 'summary' | 'detail' | 'angle' | 'keywords' | 'project'>;
+    noteId?: string;
   }
 
   interface IBuildBriefingNowRequest {}

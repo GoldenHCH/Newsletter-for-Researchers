@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { normalizeDraft, parseDescribeWorkResponse } from './describe-work.helper';
+import { Timestamp } from 'firebase-admin/firestore';
+
+import contract from '../mcp/connector.contract.json';
+import { buildAppNote, normalizeDraft, parseDescribeWorkResponse } from './describe-work.helper';
 
 const validReply = {
   kind: 'stuck',
@@ -78,4 +81,34 @@ test('an angle with fewer than two distinct keywords is rejected', () => {
   assert.equal(parseDescribeWorkResponse(JSON.stringify({ ...validReply, keywords: ['only one'] })), null);
   assert.equal(parseDescribeWorkResponse(JSON.stringify({ ...validReply, keywords: ['Same', 'same ', ' '] })), null);
   assert.ok(parseDescribeWorkResponse(JSON.stringify({ ...validReply, angle: null, keywords: [] })));
+});
+
+test('a saved note carries exactly the fields the app writes', () => {
+  const createdAt = Timestamp.fromMillis(1_700_000_000_000);
+  const parsed = parseDescribeWorkResponse(JSON.stringify(validReply));
+  assert.ok(parsed);
+  const draft = normalizeDraft(parsed);
+  const note = buildAppNote('researcher_one', draft, createdAt);
+  const allowedFields: string[] = [...contract.notes.requiredFields, ...contract.notes.optionalFields];
+
+  assert.equal(note.userId, 'researcher_one');
+  assert.equal(note.status, 'open');
+  assert.equal(note.source, 'app');
+  assert.equal(note.createdAt, createdAt);
+  assert.equal(note.summary, draft.summary);
+  assert.equal(note.angle, draft.angle);
+  assert.deepEqual(note.keywords, draft.keywords);
+  contract.notes.requiredFields.forEach((field) => assert.ok(field in note, `missing ${field}`));
+  Object.keys(note).forEach((field) => assert.ok(allowedFields.includes(field), `unexpected ${field}`));
+  Object.values(note).forEach((value) => assert.notEqual(value, undefined));
+});
+
+test('a saved note leaves out optional fields the draft does not have', () => {
+  const note = buildAppNote(
+    'researcher_one',
+    { kind: 'working_on', summary: 'Refactoring the build pipeline.', keywords: [] },
+    Timestamp.fromMillis(0),
+  );
+
+  assert.deepEqual(Object.keys(note).sort(), ['createdAt', 'keywords', 'kind', 'source', 'status', 'summary', 'userId']);
 });
