@@ -568,6 +568,28 @@ describe("/account with OPEN_SIGNUP", () => {
 });
 
 describe("privacy page", () => {
+  it("lists every cookie, including PostHog's, describes session replay, and covers the app and its processors", () => {
+    const html = renderPrivacyPage();
+    expect(html).toContain('<h2 id="cookies">Cookies and browser storage</h2>');
+    expect(html).toContain("<strong>aw_session</strong>");
+    expect(html).toContain("<strong>aw_ref</strong>");
+    expect(html).toContain("<strong>ph_</strong>");
+    expect(html).toContain("We use no advertising cookies");
+    expect(html).not.toContain("no analytics cookies");
+    expect(html).not.toContain("nothing is collected in your browser");
+    expect(html).toContain("session replays");
+    expect(html).toContain("<strong>aw_consent</strong>");
+    expect(html).toContain("Until you choose <strong>Allow</strong>, PostHog isn’t loaded and sets nothing.");
+    expect(html).toContain('<button type="button" class="link-button" data-consent-reset hidden>Change your choice</button>');
+    expect(html).toContain('<h2 id="app">The Afterword app</h2>');
+    for (const name of ["Google (Firebase)", "Anthropic", "Paperclip", "PostHog", "Neon", "OpenAI", "Resend", "Vercel"]) {
+      expect(html).toContain(`<strong>${name}</strong>`);
+    }
+    expect(html).toContain("That event carries no email address, IP address or paper.");
+    expect(html).toContain("What you type into form fields");
+    expect(html).toContain("<title>Privacy and cookies · Afterword</title>");
+  });
+
   it("covers pages made on request only while OPEN_SIGNUP is on", () => {
     expect(renderPrivacyPage()).not.toContain("afterword.fyi/start");
     expect(renderPrivacyPage()).toBe(renderPrivacyPage({ openSignup: false }));

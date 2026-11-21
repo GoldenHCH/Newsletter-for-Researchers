@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import {
   DATA,
   GONE_MESSAGE,
@@ -10,6 +11,8 @@ import {
   escapeHtml,
   firstName,
   contentHash,
+  layout,
+  REPLAY_SCRIPT,
   pageContent,
   renderAuthorPage,
 } from "../src/site.js";
@@ -358,5 +361,131 @@ describe("deploy config", () => {
     const font = readFileSync(new URL("../public/fonts/SourceSerif4-Semibold-latin.woff2", import.meta.url));
     expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
     expect(existsSync(new URL("../public/fonts/OFL.txt", import.meta.url))).toBe(true);
+  });
+});
+
+describe("session replay", () => {
+  it("every server page loads the PostHog script, and so does the web app", () => {
+    expect(layout({ title: "T", body: "<p>x</p>" })).toContain(`<script src="${REPLAY_SCRIPT}" defer></script>`);
+    expect(existsSync(path.join("public", REPLAY_SCRIPT))).toBe(true);
+    expect(readFileSync("app/src/index.html", "utf8")).toContain(`<script src="${REPLAY_SCRIPT}" defer></script>`);
+  });
+
+  it("the script records on the live site but stays off on localhost", () => {
+    const js = readFileSync(path.join("public", REPLAY_SCRIPT), "utf8");
+    expect(js).toContain('api_host: "https://us.i.posthog.com"');
+    expect(js).toMatch(/host === "localhost"/);
+    expect(js).not.toMatch(/disable_session_recording:\s*true/);
+  });
+});
+
+// public/replay.js runs in a browser. Here it runs in a vm with just enough of
+// a fake document to see what it does: whether it fetches PostHog's script,
+// whether it shows the banner, and what it stores.
+class FakeStorage {
+  getItem(k) { return Object.hasOwn(this, k) ? this[k] : null; }
+  setItem(k, v) { this[k] = String(v); }
+  removeItem(k) { delete this[k]; }
+}
+
+function fakeElement(tag) {
+  const attrs = {};
+  return {
+    tagName: tag, attrs, hidden: false, removed: false, listeners: {},
+    setAttribute(k, v) { attrs[k] = v; },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    remove() { this.removed = true; },
+  };
+}
+
+function runReplay({ hostname = "afterword.fyi", stored = {}, resetButtons = 0 } = {}) {
+  const localStorage = Object.assign(new FakeStorage(), stored);
+  const appended = [];
+  const fetched = [];
+  const docListeners = {};
+  const resets = Array.from({ length: resetButtons }, () => ({ hidden: true }));
+  const document = {
+    cookie: "",
+    body: { appendChild: (el) => appended.push(el) },
+    head: { appendChild: (el) => appended.push(el) },
+    createElement: fakeElement,
+    getElementById: (id) => appended.find((el) => el.id === id) ?? null,
+    getElementsByTagName: () => [{ parentNode: { insertBefore: (el) => fetched.push(el.src) } }],
+    querySelectorAll: () => resets,
+    addEventListener: (type, fn) => { docListeners[type] = fn; },
+  };
+  const ctx = { location: { hostname, reloads: 0, reload() { this.reloads += 1; } }, document, localStorage, sessionStorage: new FakeStorage() };
+  ctx.window = ctx;
+  vm.runInNewContext(readFileSync(path.join("public", REPLAY_SCRIPT), "utf8"), ctx);
+  const banner = () => appended.find((el) => /^aw-consent\b/.test(el.className ?? "") && !el.removed);
+  const press = (value) => banner().listeners.click({ target: { closest: () => ({ getAttribute: () => value }) } });
+  const reset = () => docListeners.click({ target: { closest: () => resets[0] } });
+  return { ctx, localStorage, fetched, resets, banner, press, reset };
+}
+
+describe("replay consent banner", () => {
+  it("asks first, and loads nothing from PostHog until someone allows it", () => {
+    const run = runReplay();
+    expect(run.banner()).toBeTruthy();
+    expect(run.banner().innerHTML).toContain('data-consent="yes">Allow</button>');
+    expect(run.banner().innerHTML).toContain('data-consent="no">No thanks</button>');
+    expect(run.banner().innerHTML).toContain('href="/privacy#cookies"');
+    expect(run.fetched).toEqual([]);
+    expect(run.ctx.posthog).toBeUndefined();
+  });
+
+  it("Allow stores yes, hides the banner and starts PostHog", () => {
+    const run = runReplay();
+    run.press("yes");
+    expect(run.localStorage.getItem("aw_consent")).toBe("yes");
+    expect(run.banner()).toBeUndefined();
+    expect(run.fetched).toEqual(["https://us-assets.i.posthog.com/static/array.js"]);
+    expect(run.ctx.posthog._i[0][0]).toMatch(/^phc_/);
+  });
+
+  it("No thanks stores no, hides the banner and loads nothing", () => {
+    const run = runReplay();
+    run.press("no");
+    expect(run.localStorage.getItem("aw_consent")).toBe("no");
+    expect(run.banner()).toBeUndefined();
+    expect(run.fetched).toEqual([]);
+  });
+
+  it("remembers the choice on the next page", () => {
+    const yes = runReplay({ stored: { aw_consent: "yes" } });
+    expect(yes.banner()).toBeUndefined();
+    expect(yes.fetched).toHaveLength(1);
+    const no = runReplay({ stored: { aw_consent: "no" } });
+    expect(no.banner()).toBeUndefined();
+    expect(no.fetched).toEqual([]);
+  });
+
+  it("Change your choice forgets the answer and PostHog's storage, and asks again", () => {
+    const run = runReplay({ stored: { aw_consent: "no", ph_phc_x_posthog: "{}" }, resetButtons: 1 });
+    expect(run.resets[0].hidden).toBe(false);
+    run.reset();
+    expect(run.localStorage.getItem("aw_consent")).toBeNull();
+    expect(run.localStorage.getItem("ph_phc_x_posthog")).toBeNull();
+    expect(run.banner()).toBeTruthy();
+  });
+
+  it("Change your choice after Allow stops PostHog and reloads, so it can't write its cookie back", () => {
+    const run = runReplay({ stored: { aw_consent: "yes" }, resetButtons: 1 });
+    run.reset();
+    expect(run.localStorage.getItem("aw_consent")).toBeNull();
+    expect(run.ctx.posthog.map((call) => call[0])).toEqual(["opt_out_capturing", "set_config"]);
+    expect(run.ctx.location.reloads).toBe(1);
+  });
+
+  it("clears PostHog's leftovers on any page without a yes", () => {
+    const run = runReplay({ stored: { aw_consent: "no", ph_phc_x_posthog: "{}", __ph_opt_in_out_phc_x: "0" } });
+    expect(Object.keys(run.localStorage)).toEqual(["aw_consent"]);
+  });
+
+  it("does nothing on localhost", () => {
+    const run = runReplay({ hostname: "localhost" });
+    expect(run.banner()).toBeUndefined();
+    expect(run.fetched).toEqual([]);
   });
 });

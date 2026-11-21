@@ -230,8 +230,11 @@ export function renderUnsubscribePage({ state, token = "" }) {
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
+export const PRIVACY_UPDATED = "20 November 2026";
+
 export function renderPrivacyPage({ openSignup = false, connectorRerank = false } = {}) {
-  const body = `<h1 class="title">Privacy</h1>
+  const body = `<h1 class="title">Privacy and cookies</h1>
+<p class="meta">Updated ${PRIVACY_UPDATED}</p>
 <section class="prose">
 <h2>Who runs Afterword</h2>
 <p>Golden Huang builds and runs Afterword. Write to <a href="mailto:${CONTACT}">${CONTACT}</a> about anything on this page.</p>
@@ -257,6 +260,16 @@ ${
 `
     : ""
 }
+<h2 id="app">The Afterword app</h2>
+<p>At afterword.fyi you can also sign in to the Afterword app with your Google account. Google tells us your name, email address and profile picture. The app keeps:</p>
+<ul>
+<li>your email address, your name (or, without one, the part of your email before the @) and when you joined;</li>
+<li>the notes you write about your work, and the ones your connected assistant saves;</li>
+<li>the papers you save to your library;</li>
+<li>the briefings it writes for you, with the papers in them.</li>
+</ul>
+<p>To find papers for a note, a short search phrase made from it goes to Paperclip, a search index of research papers, or to OpenAlex. When you type about your work, Anthropic’s Claude turns what you wrote into a note. When it writes a briefing, Claude reads your notes and the papers it found, and writes why each paper fits. Claude never sees your email address. Briefings are emailed to you.</p>
+
 <h2>What an account stores</h2>
 <p>When you tap “Get next week’s” and type the code we email you, Afterword creates an account. It stores:</p>
 <ul>
@@ -271,7 +284,21 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>
 
-<h2>Click tracking</h2>
+<h2 id="cookies">Cookies and browser storage</h2>
+<p>Afterword sets two cookies of its own, both only on afterword.fyi:</p>
+<ul>
+<li><strong>aw_session</strong> keeps you signed in to your account and connect pages. It is set when you type your sign-in code and lasts as long as that sign-in, about a week. Signing out deletes it.</li>
+<li><strong>aw_ref</strong> is set only when you open someone’s invite link. It remembers that invite for 30 days, so that if you make an account, it counts for them. It is deleted once you sign in.</li>
+</ul>
+<p>Both are marked HttpOnly, so scripts on the page can’t read them, and Secure, so they only travel over HTTPS. If you sign in to the Afterword app, Google’s Firebase keeps your sign-in in your browser’s storage, and signing in with Google opens a Google window that uses Google’s own cookies.</p>
+<p>The first time you open a page, a banner asks whether PostHog, our analytics service, may record your visits (see “What we count”). Until you choose <strong>Allow</strong>, PostHog isn’t loaded and sets nothing. If you allow it, PostHog sets an analytics cookie on afterword.fyi whose name starts with <strong>ph_</strong>, and keeps a copy of it in your browser’s storage. It holds a random ID for your browser and the current visit, so that the pages you see on one visit are recorded together. It lasts a year unless you delete it.</p>
+<p>Your answer is kept in your browser’s storage as <strong>aw_consent</strong>, so we ask only once. It never leaves your browser. <button type="button" class="link-button" data-consent-reset hidden>Change your choice</button></p>
+<p>We use no advertising cookies, and nothing we set is shared with another site. The PostHog cookie is the only one not needed for something you asked for, which is why we ask before setting it. The app loads its fonts and icons from Google Fonts, so your browser asks Google for them, which shows Google your IP address.</p>
+<p>You can delete these cookies in your browser’s settings at any time. If you block them, you can still read every public page, but you can’t stay signed in.</p>
+
+<h2>What we count</h2>
+<p>If you allow it on the banner, every page of afterword.fyi and the Afterword app loads PostHog, an analytics service, in your browser. It records your visits as session replays: what the page showed, where you moved, clicked and scrolled, the pages you went to, and errors and load times, so we can watch where Afterword is confusing or broken. What you type into form fields, such as your email address, sign-in code or a note, is hidden before it leaves your browser, but other text on the page, such as your note and paper titles, is recorded. PostHog also receives your IP address and browser, and works out a rough location from the IP address. Recordings are kept for 30 days. If you choose <strong>No thanks</strong>, nothing is recorded.</p>
+<p>When someone makes an account, our server also records it in PostHog: the account’s random ID, how it was made (following papers or signing in), how many papers it followed, and whether it came through an invite or a page request. That event carries no email address, IP address or paper.</p>
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
@@ -280,16 +307,28 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
-<li><strong>Resend</strong> sends the weekly emails.</li>
+<li><strong>Google (Firebase)</strong> runs the Afterword app: Google sign-in, the app’s database (your notes, library and briefings) and the code that finds papers and writes briefings. Google Fonts serves the app’s fonts.</li>
+<li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, never your email address.</li>
+<li><strong>Paperclip</strong> receives the search phrases made from your notes, never your email address.</li>
+<li><strong>PostHog</strong> records session replays and counts new accounts, as described above.</li>
+<li><strong>Resend</strong> sends the weekly emails and app briefings.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
+<p>We don’t sell your data, share it for advertising, or let anyone else use it for their own purposes.</p>
 
 <h2>Unsubscribe, delete your account, or take a page down</h2>
 <ul>
 <li><strong>Unsubscribe:</strong> every weekly email has a one-click unsubscribe link. It stops weekly emails without signing in.</li>
-<li><strong>Delete your account:</strong> ${DELETE_NOTE} That removes your email, sessions, followed papers, your answer, and any notes and assistant connections.</li>
+<li><strong>Delete your account:</strong> ${DELETE_NOTE} That removes your email, sessions, followed papers, your answer, and any notes and assistant connections, and, if you use the Afterword app, your app sign-in, library and briefings.</li>
 <li><strong>Take a page down:</strong> removal takes down the public page and its listing on the index and author pages. Anyone who already signed up keeps getting their own weekly email (they asked for it). To stop those too, say so in your email.</li>
+<li><strong>See, correct or get a copy of your data:</strong> write to <a href="mailto:${CONTACT}">${CONTACT}</a> from the address you signed up with. We answer within 30 days.</li>
 </ul>
+
+<h2>Children</h2>
+<p>Afterword is for researchers and is not meant for anyone under 16. If you think a child has made an account, write to us and we will delete it.</p>
+
+<h2>Changes to this page</h2>
+<p>The date at the top changes whenever this page does. If a change affects how we use data you have already given us, we will email you before it takes effect.</p>
 </section>`;
-  return layout({ title: "Privacy · Afterword", body, footer: "" });
+  return layout({ title: "Privacy and cookies · Afterword", body, footer: "" });
 }

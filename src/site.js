@@ -144,6 +144,8 @@ a:hover{text-decoration-thickness:2px}
 .button:hover{background:var(--ink-hover)}
 .button:active{transform:translateY(1px)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.link-button{padding:0;border:0;background:none;color:var(--ink);font:inherit;text-decoration:underline;cursor:pointer}
+.link-button[hidden]{display:none}
 .subscribe .sent{margin-top:16px;color:var(--text)}
 .field{margin-top:16px}
 .field label{display:block;font:600 15px/22px var(--sans)}
@@ -196,6 +198,9 @@ footer p+p{margin-top:8px}
 @media (min-width:900px){.title{font-size:40px;line-height:46px}}
 `.trim();
 
+// Every page loads PostHog's browser SDK for session replay (public/replay.js).
+export const REPLAY_SCRIPT = "/replay.js";
+
 // script: an optional same-origin path (the follow form uses /follow.js).
 // head: optional extra <head> markup (the /start pages and the private pages
 // made on request use it; every other page leaves it empty).
@@ -211,6 +216,7 @@ export function layout({ title, body, footer = "", script = "", head = "", index
 ${indexable ? "" : `<meta name="robots" content="noindex">\n`}${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
+<script src="${REPLAY_SCRIPT}" defer></script>
 ${script ? `<script src="${escapeHtml(script)}" defer></script>\n` : ""}</head>
 <body>
 <header class="wrap"><p class="wordmark">Afterword</p>${nav}</header>
