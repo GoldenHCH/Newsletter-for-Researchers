@@ -1,0 +1,29 @@
+:host {
+  display: block;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: var(--aw-space-1) var(--aw-space-3);
+  border-radius: 6px;
+  background: var(--aw-theme--pill);
+  color: var(--aw-theme--on-pill);
+  font-size: var(--aw-text-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+
+  &--connected {
+    color: var(--aw-theme--primary);
+    font-weight: 600;
+  }
+}
+
+.pill-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}

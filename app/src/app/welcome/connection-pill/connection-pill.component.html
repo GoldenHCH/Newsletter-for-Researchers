@@ -1,0 +1,4 @@
+<p class="pill" [class.pill--connected]="status.state === 'connected'" role="status">
+  <mat-icon class="pill-icon" aria-hidden="true">{{ status.state === 'connected' ? 'check_circle' : 'schedule' }}</mat-icon>
+  <span>{{ label }}</span>
+</p>

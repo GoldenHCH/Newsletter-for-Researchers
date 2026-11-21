@@ -101,6 +101,25 @@ declare namespace Afterword.Firestore {
     }
   }
 
+  namespace Onboarding {
+    type FirstBriefingStatus = 'building' | 'ready' | 'failed' | 'skipped';
+
+    interface IFirstBriefing {
+      status: FirstBriefingStatus;
+      noteId: string;
+      startedAt: Timestamp;
+      briefingId?: string;
+      finishedAt?: Timestamp;
+      warning?: string;
+      error?: string;
+    }
+
+    interface IOnboarding {
+      id?: string;
+      firstBriefing?: IFirstBriefing;
+    }
+  }
+
   namespace Library {
     interface ILibraryItem extends Item.IItemSnapshot {
       id?: string;
