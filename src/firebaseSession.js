@@ -6,11 +6,18 @@
 // The connector's consent page then knows the reader without an email code,
 // and issues the OAuth code for their Firebase uid.
 //
-// - The ID token is checked with revocation, and only a recent sign-in
-//   (auth_time in the last 5 minutes) may start a session: Firebase's rule
-//   for minting session cookies, so a token lifted from an old tab can't.
-// - The cookie lasts 7 days, HttpOnly, Secure, SameSite=Lax, on this host.
-// - Ending it clears the cookie and revokes the reader's refresh tokens.
+// - The ID token is checked with revocation, and its email must be verified,
+//   so "Continue as" always names an address someone proved they own.
+// - A recent sign-in (auth_time in the last 5 minutes, Firebase's rule for
+//   long sessions) gets a 7-day cookie. An older one, a reader who signed
+//   into the app days ago, gets a 15-minute cookie (Firebase's minimum is 5):
+//   enough to finish connecting in one click, short enough that a token
+//   lifted from an old tab buys little.
+// - The cookie is HttpOnly, Secure, SameSite=Lax, on this host.
+// - Ending it clears the cookie and revokes the reader's refresh tokens. The
+//   app's sign-out does this (DELETE /api/session), and /account's sign-out
+//   clears the cookie, so the next reader on a shared computer can't connect
+//   an assistant as the last one.
 //
 // The cookie is named __session because that is the one cookie Firebase
 // Hosting passes through to functions, should these pages move there.
@@ -18,7 +25,8 @@
 export const FIREBASE_SESSION_COOKIE = "__session";
 export const SESSION_DAYS = 7;
 export const RECENT_SIGNIN_S = 5 * 60;
-const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
+export const SESSION_S = SESSION_DAYS * 24 * 3600;
+export const SHORT_SESSION_S = 15 * 60;
 
 // Why a session was refused, as /api/session reports it.
 export class SessionError extends Error {
@@ -28,38 +36,46 @@ export class SessionError extends Error {
   }
 }
 
-export function firebaseSessionCookie(value) {
-  const maxAge = value ? SESSION_MS / 1000 : 0;
+// Firebase Admin's verdict on a token or cookie (auth/...), as opposed to a
+// failure to reach Firebase at all, which callers report as unavailable.
+const rejected = (err) => typeof err?.code === "string" && err.code.startsWith("auth/");
+
+export function firebaseSessionCookie(value, maxAgeSeconds = SESSION_S) {
+  const maxAge = value ? maxAgeSeconds : 0;
   return `${FIREBASE_SESSION_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
 // auth: Firebase Admin's Auth (src/firebase.js).
 export function createFirebaseSession({ auth, now = Date.now }) {
   return {
-    // A session cookie for a fresh ID token, or a SessionError.
+    // { cookie, maxAge } (seconds) for a good ID token, or a SessionError.
     async start(idToken) {
       if (typeof idToken !== "string" || !idToken) throw new SessionError("no_token", "Send the Firebase ID token");
       let decoded;
       try {
         decoded = await auth.verifyIdToken(idToken, true);
-      } catch {
+      } catch (err) {
+        if (!rejected(err)) throw err;
         throw new SessionError("invalid_token", "The ID token is invalid, expired or revoked");
       }
-      if (!(now() / 1000 - Number(decoded.auth_time) < RECENT_SIGNIN_S)) {
-        throw new SessionError("stale_sign_in", "Sign in again: a session needs a sign-in from the last 5 minutes");
-      }
-      return auth.createSessionCookie(idToken, { expiresIn: SESSION_MS });
+      if (decoded.email_verified !== true) throw new SessionError("unverified_email", "The account's email address isn't verified");
+      const recent = now() / 1000 - Number(decoded.auth_time) < RECENT_SIGNIN_S;
+      const maxAge = recent ? SESSION_S : SHORT_SESSION_S;
+      const cookie = await auth.createSessionCookie(idToken, { expiresIn: maxAge * 1000 });
+      return { cookie, maxAge };
     },
 
-    // The reader behind a session cookie, as { user_id: uid, email }, or
-    // null when it is missing, expired or revoked.
+    // The reader behind a session cookie, as { user_id: uid, email }; null
+    // when it is missing, expired or revoked. Throws when Firebase can't be
+    // asked, so the caller can tell "not signed in" from "can't tell".
     async user(cookie) {
       if (!cookie) return null;
       try {
         const decoded = await auth.verifySessionCookie(cookie, true);
         return { user_id: decoded.uid, email: decoded.email ?? "" };
-      } catch {
-        return null;
+      } catch (err) {
+        if (rejected(err)) return null;
+        throw err;
       }
     },
 
@@ -72,7 +88,8 @@ export function createFirebaseSession({ auth, now = Date.now }) {
   };
 }
 
-// The session for this deployment, Firebase Admin loaded on first use.
+// The session for this deployment, Firebase Admin loaded on first use. A
+// setup that fails (no FIREBASE_SERVICE_ACCOUNT, say) throws, as above.
 export function defaultFirebaseSession(env = process.env) {
   let session = null;
   const load = async () => {

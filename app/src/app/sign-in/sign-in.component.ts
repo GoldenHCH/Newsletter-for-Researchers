@@ -42,7 +42,9 @@ export class SignInComponent implements OnInit {
       }
 
       if (this.serverReturnUrl) {
-        void this._continue(null);
+        if (this._route.snapshot.queryParamMap.get(serverReturn.RETRY_PARAM) !== '1') {
+          void this._continue(null);
+        }
 
         return;
       }
@@ -70,7 +72,7 @@ export class SignInComponent implements OnInit {
       }
 
       if (this.serverReturnUrl) {
-        await this._authService.startServerSession(serverReturn.SESSION_URL);
+        await this._authService.startServerSession();
         isLeaving = true;
         this._document.location.assign(this.serverReturnUrl);
 
@@ -93,8 +95,8 @@ export class SignInComponent implements OnInit {
       return '';
     }
 
-    if (code === serverReturn.STALE_SIGN_IN) {
-      return signInCopy.ERROR_STALE_SIGN_IN;
+    if (code === serverReturn.UNVERIFIED_EMAIL) {
+      return signInCopy.ERROR_UNVERIFIED_EMAIL;
     }
 
     if (code === serverReturn.NETWORK_ERROR) {

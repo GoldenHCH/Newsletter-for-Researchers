@@ -3,8 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import vercelConfig from "../vercel.json";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createStore, hash } from "../src/accounts.js";
-import { FIREBASE_SESSION_COOKIE, RECENT_SIGNIN_S, SESSION_DAYS, createFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
-import { createResolver, isNeonId, migrateUser } from "../src/identity.js";
+import { FIREBASE_SESSION_COOKIE, RECENT_SIGNIN_S, SESSION_DAYS, SESSION_S, SHORT_SESSION_S, SessionError, createFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
+import { UnverifiedEmailError, createResolver, isNeonId, isUnverified, migrateUser } from "../src/identity.js";
 import { createOAuthStore } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 
@@ -125,9 +125,10 @@ describe("migrate on touch", () => {
     expect(rename.text).toContain("where user_id = ? and not exists (select 1 from accounts where user_id = ?)");
     expect(rename.values).toEqual([UID, "ann@umn.edu", NEON, UID]);
     const merge = steps[at(/^with legacy as \(delete from accounts/)];
-    expect(merge.text).toContain("unsubscribe_token = case when legacy.created_at < a.created_at then legacy.unsubscribe_token else a.unsubscribe_token end");
-    for (const field of ["unsubscribed_at", "working_on", "working_on_saved_at", "working_on_cleared_at"]) expect(merge.text).toContain(`${field} = coalesce(a.${field}, legacy.${field})`);
-    expect(merge.text).toContain("referral_code = coalesce(a.referral_code, legacy.referral_code)");
+    // The uid row's own value wins everywhere; the legacy row only fills a gap.
+    for (const field of ["unsubscribe_token", "referral_code", "unsubscribed_at", "working_on", "working_on_saved_at", "working_on_cleared_at"]) {
+      expect(merge.text).toContain(`${field} = coalesce(a.${field}, legacy.${field})`);
+    }
     expect(merge.text).toContain("work_paused = a.work_paused or legacy.work_paused");
     expect(merge.text).toContain("email = coalesce(a.email, legacy.email, ?)");
     expect(at(/^update accounts set user_id/)).toBeLessThan(at(/^with legacy as/));
@@ -153,11 +154,14 @@ describe("migrate on touch", () => {
 });
 
 describe("refresh rotation maps the id", () => {
+  const live = (userId) => ({ match: /^select family_id, user_id from oauth_tokens/, rows: [{ family_id: "fam", user_id: userId }] });
+  // As in Postgres: the spend returns the id the rewrite left on the token.
   const spent = (userId) => ({ match: /^update oauth_tokens set revoked_at = now\(\), last_used_at/, rows: [{ family_id: "fam", client_id: "dcr_x", user_id: userId, scope: "work", resource: RESOURCE }] });
   const issued = { match: /^with family as \( update oauth_families set issued_at/, rows: [{ ok: 1 }, { ok: 1 }] };
+  const SPEND = /^update oauth_tokens set revoked_at = now\(\), last_used_at/;
 
-  it("rewrites a Neon-id family and its live tokens to the uid before the next pair is issued under it", async () => {
-    const { sql, queries } = fakeSql([spent(NEON), issued]);
+  it("rewrites a Neon-id family and its live tokens to the uid before the token is spent and the next pair issued", async () => {
+    const { sql, queries } = fakeSql([live(NEON), spent(UID), issued]);
     const store = createOAuthStore(sql, { resolveUid: async (id) => (id === NEON ? UID : id) });
     const handler = createOAuthHandler({ store: () => store, accounts: () => ({}), ranges: async () => ({}), env: {}, random: () => 1 });
     const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = b; } };
@@ -168,16 +172,42 @@ describe("refresh rotation maps the id", () => {
     const issue = queries.findIndex((q) => issued.match.test(q.text));
     expect(queries[family].values).toEqual([UID, "fam"]);
     expect(queries[tokens].values).toEqual([UID, "fam"]);
-    expect(family).toBeLessThan(issue);
-    expect(tokens).toBeLessThan(issue);
+    const spend = queries.findIndex((q) => SPEND.test(q.text));
+    expect(family).toBeLessThan(spend);
+    expect(tokens).toBeLessThan(spend);
+    expect(spend).toBeLessThan(issue);
     expect(queries[issue].values).toContain(UID);
     expect(queries[issue].values).not.toContain(NEON);
   });
 
   it("leaves a family already under a uid alone", async () => {
-    const { sql, queries } = fakeSql([spent(UID)]);
+    const { sql, queries } = fakeSql([live(UID), spent(UID)]);
     expect((await createOAuthStore(sql, { resolveUid: async (id) => id }).rotateRefresh(hash("t"))).token.user_id).toBe(UID);
-    expect(queries).toHaveLength(1);
+    expect(queries.map((q) => q.text.split(" ")[0])).toEqual(["select", "update"]);
+  });
+
+  it("a resolver that fails leaves the refresh token and the code unspent, for a retry", async () => {
+    const failing = async () => Promise.reject(new Error("firebase down"));
+    const refresh = fakeSql([live(NEON), spent(NEON)]);
+    await expect(createOAuthStore(refresh.sql, { resolveUid: failing }).rotateRefresh("h")).rejects.toThrow("firebase down");
+    expect(refresh.queries.some((q) => SPEND.test(q.text))).toBe(false);
+    const code = fakeSql([{ match: /^select user_id from oauth_codes/, rows: [{ user_id: NEON }] }]);
+    await expect(createOAuthStore(code.sql, { resolveUid: failing }).spendCode("h")).rejects.toThrow("firebase down");
+    expect(code.queries.some((q) => q.text.startsWith("update oauth_codes set used_at"))).toBe(false);
+  });
+
+  it("resolves a legacy code's id before spending it", async () => {
+    const order = [];
+    const { sql, queries } = fakeSql([
+      { match: /^select user_id from oauth_codes/, rows: [{ user_id: NEON }] },
+      { match: /^update oauth_codes set used_at/, rows: [{ user_id: UID, family_id: "fam", live: true }] },
+    ]);
+    const resolveUid = async (id) => {
+      order.push(`resolve after ${queries.length} queries`);
+      return id === NEON ? UID : id;
+    };
+    expect((await createOAuthStore(sql, { resolveUid }).spendCode("h")).code.user_id).toBe(UID);
+    expect(order[0]).toBe("resolve after 1 queries");
   });
 });
 
@@ -198,44 +228,59 @@ describe("the Firebase session", () => {
   const NOW = Date.parse("2026-11-21T15:00:00Z");
   const fakeAuth = (over = {}) => ({
     verifyIdToken: vi.fn(async (token) => {
-      if (token === "fresh") return { uid: UID, auth_time: NOW / 1000 - 60 };
-      if (token === "stale") return { uid: UID, auth_time: NOW / 1000 - RECENT_SIGNIN_S - 1 };
+      if (token === "fresh") return { uid: UID, email_verified: true, auth_time: NOW / 1000 - 60 };
+      if (token === "old") return { uid: UID, email_verified: true, auth_time: NOW / 1000 - RECENT_SIGNIN_S - 1 };
+      if (token === "unverified") return { uid: UID, email_verified: false, auth_time: NOW / 1000 - 60 };
+      if (token === "outage") throw new Error("socket hang up");
       throw Object.assign(new Error("bad"), { code: "auth/argument-error" });
     }),
     createSessionCookie: vi.fn(async () => "session-cookie-value"),
     verifySessionCookie: vi.fn(async (cookie) => {
       if (cookie === "session-cookie-value") return { uid: UID, email: "ann@gmail.com" };
-      throw new Error("revoked");
+      if (cookie === "outage") throw new Error("socket hang up");
+      throw Object.assign(new Error("revoked"), { code: "auth/session-cookie-revoked" });
     }),
     revokeRefreshTokens: vi.fn(async () => {}),
     ...over,
   });
 
-  it("mints a 7-day cookie only from a sign-in in the last 5 minutes, checking revocation", async () => {
+  it("a sign-in in the last 5 minutes gets 7 days, an older one 15 minutes; revocation is checked either way", async () => {
     const auth = fakeAuth();
     const session = createFirebaseSession({ auth, now: () => NOW });
-    expect(await session.start("fresh")).toBe("session-cookie-value");
+    expect(await session.start("fresh")).toEqual({ cookie: "session-cookie-value", maxAge: SESSION_S });
     expect(auth.verifyIdToken).toHaveBeenCalledWith("fresh", true);
-    expect(auth.createSessionCookie).toHaveBeenCalledWith("fresh", { expiresIn: SESSION_DAYS * 24 * 3600 * 1000 });
-    await expect(session.start("stale")).rejects.toMatchObject({ code: "stale_sign_in" });
-    await expect(session.start("forged")).rejects.toMatchObject({ code: "invalid_token" });
-    await expect(session.start(undefined)).rejects.toMatchObject({ code: "no_token" });
-    expect(auth.createSessionCookie).toHaveBeenCalledTimes(1);
+    expect(auth.createSessionCookie).toHaveBeenLastCalledWith("fresh", { expiresIn: SESSION_DAYS * 24 * 3600 * 1000 });
+    expect(await session.start("old")).toEqual({ cookie: "session-cookie-value", maxAge: SHORT_SESSION_S });
+    expect(auth.verifyIdToken).toHaveBeenLastCalledWith("old", true);
+    expect(auth.createSessionCookie).toHaveBeenLastCalledWith("old", { expiresIn: 15 * 60 * 1000 });
+    expect(SHORT_SESSION_S).toBeGreaterThan(5 * 60);
   });
 
-  it("reads the reader from the cookie, or nobody, and signing out revokes their refresh tokens", async () => {
+  it("refuses an unverified email, a bad token and no token; an outage is not a bad token", async () => {
+    const auth = fakeAuth();
+    const session = createFirebaseSession({ auth, now: () => NOW });
+    await expect(session.start("unverified")).rejects.toMatchObject({ code: "unverified_email" });
+    await expect(session.start("forged")).rejects.toMatchObject({ code: "invalid_token" });
+    await expect(session.start(undefined)).rejects.toMatchObject({ code: "no_token" });
+    await expect(session.start("outage")).rejects.not.toBeInstanceOf(SessionError);
+    expect(auth.createSessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("reads the reader from the cookie, or nobody, throws when Firebase can't answer, and signing out revokes their refresh tokens", async () => {
     const auth = fakeAuth();
     const session = createFirebaseSession({ auth, now: () => NOW });
     expect(await session.user("session-cookie-value")).toEqual({ user_id: UID, email: "ann@gmail.com" });
     expect(auth.verifySessionCookie).toHaveBeenCalledWith("session-cookie-value", true);
     expect(await session.user("revoked")).toBeNull();
     expect(await session.user("")).toBeNull();
+    await expect(session.user("outage")).rejects.toThrow("socket hang up");
     await session.end("session-cookie-value");
     expect(auth.revokeRefreshTokens).toHaveBeenCalledWith(UID);
   });
 
   it("the cookie is __session, HttpOnly, Secure, SameSite=Lax", () => {
     expect(firebaseSessionCookie("v")).toBe(`${FIREBASE_SESSION_COOKIE}=v; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+    expect(firebaseSessionCookie("v", SHORT_SESSION_S)).toMatch(/Max-Age=900$/);
     expect(firebaseSessionCookie("")).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
   });
 });
@@ -245,9 +290,14 @@ describe("/api/session", () => {
   const call = async ({ method = "POST", body, headers = SAME_SITE, cookie = "", session } = {}) => {
     const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b = "") { this.body = b; } };
     const firebaseSession = session ?? createFirebaseSession({ auth: {
-      verifyIdToken: async (t) => (t === "fresh" ? { uid: UID, auth_time: Date.now() / 1000 - 10 } : t === "stale" ? { uid: UID, auth_time: Date.now() / 1000 - 3600 } : Promise.reject(new Error("bad"))),
+      verifyIdToken: async (t) => {
+        if (t === "fresh") return { uid: UID, email_verified: true, auth_time: Date.now() / 1000 - 10 };
+        if (t === "old") return { uid: UID, email_verified: true, auth_time: Date.now() / 1000 - 3600 };
+        if (t === "unverified") return { uid: UID, email_verified: false, auth_time: Date.now() / 1000 - 10 };
+        throw Object.assign(new Error("bad"), { code: "auth/argument-error" });
+      },
       createSessionCookie: async () => "minted",
-      verifySessionCookie: async (c) => (c === "minted" ? { uid: UID, email: "ann@gmail.com" } : Promise.reject(new Error("no"))),
+      verifySessionCookie: async (c) => (c === "minted" ? { uid: UID, email: "ann@gmail.com" } : Promise.reject(Object.assign(new Error("no"), { code: "auth/argument-error" }))),
       revokeRefreshTokens: vi.fn(async () => {}),
     } });
     await accountHandler({ firebaseSession: () => firebaseSession })({ method, query: { session: "1" }, body, headers: { cookie, ...headers } }, res);
@@ -267,8 +317,8 @@ describe("/api/session", () => {
     }
   });
 
-  it("refuses a sign-in older than 5 minutes, a bad token and no token, with no cookie", async () => {
-    for (const [body, status, error] of [[{ idToken: "stale" }, 401, "stale_sign_in"], [{ idToken: "forged" }, 401, "invalid_token"], [{}, 400, "no_token"]]) {
+  it("refuses an unverified email, a bad token and no token, with no cookie", async () => {
+    for (const [body, status, error] of [[{ idToken: "unverified" }, 403, "unverified_email"], [{ idToken: "forged" }, 401, "invalid_token"], [{}, 400, "no_token"]]) {
       const { res } = await call({ body });
       expect(res.statusCode).toBe(status);
       expect(JSON.parse(res.body).error).toBe(error);
@@ -276,11 +326,14 @@ describe("/api/session", () => {
     }
   });
 
-  it("a fresh ID token sets the __session cookie", async () => {
-    const { res } = await call({ body: { idToken: "fresh" } });
-    expect(res.statusCode).toBe(204);
-    expect(res.headers["set-cookie"]).toBe(firebaseSessionCookie("minted"));
-    expect(res.headers["set-cookie"]).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+  it("a fresh sign-in sets a 7-day __session cookie, an older one a 15-minute cookie", async () => {
+    const fresh = (await call({ body: { idToken: "fresh" } })).res;
+    expect(fresh.statusCode).toBe(204);
+    expect(fresh.headers["set-cookie"]).toBe(firebaseSessionCookie("minted"));
+    expect(fresh.headers["set-cookie"]).toMatch(/HttpOnly; Secure; SameSite=Lax; Max-Age=604800$/);
+    const old = (await call({ body: { idToken: "old" } })).res;
+    expect(old.statusCode).toBe(204);
+    expect(old.headers["set-cookie"]).toMatch(/^__session=minted; .*Max-Age=900$/);
   });
 
   it("DELETE clears the cookie and revokes the reader's refresh tokens; GET is not allowed", async () => {
@@ -297,5 +350,79 @@ describe("/api/session", () => {
     const { res } = await call({ body: { idToken: "fresh" }, session });
     expect(res.statusCode).toBe(503);
     expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+});
+
+// An unverified Firebase user holding a reader's email is never linked; the
+// reader is told what happened and where to write, wherever they meet it.
+describe("an unverified app account with the reader's email", () => {
+  const fakeRes = () => ({ statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b = "") { this.body = b; } });
+  const locked = () => Promise.reject(new UnverifiedEmailError());
+
+  it("is a typed error, and createFirebaseUserFor neither links nor verifies the other user", async () => {
+    const auth = { getUserByEmail: vi.fn(async () => ({ uid: "planted", emailVerified: false })), createUser: vi.fn(), updateUser: vi.fn() };
+    const { sql } = fakeSql([{ match: /from neon_auth\."user"/, rows: [{ email: "ann@umn.edu" }] }]);
+    const { createFirebaseUserFor } = await import("../src/identity.js");
+    const err = await createFirebaseUserFor({ auth, sql })(NEON).catch((e) => e);
+    expect(isUnverified(err)).toBe(true);
+    expect(auth.createUser).not.toHaveBeenCalled();
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("/account says so (409) instead of a 503 sign-in page", async () => {
+    const res = fakeRes();
+    await accountHandler({ store: () => ({ sessionUser: locked }) })({ method: "GET", query: {}, headers: { cookie: "aw_session=s", host: "afterword.fyi" } }, res);
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toContain("We can’t open your account yet.");
+    expect(res.body).toContain("mailto:hello@afterword.fyi");
+  });
+
+  it("the code sign-in and the profile step say so instead of asking for the code again", async () => {
+    const { createHandler: verifyHandler } = await import("../api/verify.js");
+    const { createHandler: profileHandler } = await import("../api/profile.js");
+    const signIn = { signIn: async () => ({ ok: true, status: 200, data: { token: "t", user: { id: NEON } } }) };
+    const verified = fakeRes();
+    await verifyHandler({ store: () => ({ follow: locked }), auth: () => signIn })({ method: "POST", body: { email: "ann@umn.edu", code: "123456" }, headers: { accept: "application/json", host: "afterword.fyi" } }, verified);
+    expect(verified.statusCode).toBe(409);
+    expect(JSON.parse(verified.body)).toMatchObject({ ok: false, error: "unverified_email" });
+    expect(JSON.parse(verified.body).html).toContain("hello@afterword.fyi");
+    expect(verified.headers["set-cookie"]).toBeUndefined();
+    const profile = fakeRes();
+    await profileHandler({ store: () => ({ sessionUser: locked }) })({ method: "POST", body: { working_on: "x" }, headers: { accept: "application/json", cookie: "aw_session=s" } }, profile);
+    expect(profile.statusCode).toBe(409);
+    expect(JSON.parse(profile.body).error).toBe("unverified_email");
+  });
+
+  it("the connector's sign-in says so (409)", async () => {
+    const store = { client: async () => ({ client_id: "dcr_x", kind: "dcr", client_name: "Test App", redirect_uris: ["https://app.example/cb"] }) };
+    const handler = createOAuthHandler({ store: () => store, accounts: () => ({ sessionUser: locked }), ranges: async () => ({}), env: {} });
+    const res = fakeRes();
+    const query = { response_type: "code", client_id: "dcr_x", redirect_uri: "https://app.example/cb", code_challenge: "a".repeat(43), code_challenge_method: "S256", email_code: "1" };
+    await handler({ method: "GET", query, headers: { cookie: "aw_session=s", host: "afterword.fyi" } }, res, "authorize");
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toContain("hello@afterword.fyi");
+  });
+});
+
+describe("the app's sign-out (app/src/app/core/services/auth.helper.ts)", () => {
+  it("ends the server session before signing out of Firebase", async () => {
+    const { signOutEverywhere } = await import("../app/src/app/core/services/auth.helper.ts");
+    const order = [];
+    await signOutEverywhere(async () => order.push("DELETE /api/session"), async () => order.push("firebase signOut"));
+    expect(order).toEqual(["DELETE /api/session", "firebase signOut"]);
+  });
+
+  it("still signs out of Firebase when the server can't be reached", async () => {
+    const { signOutEverywhere } = await import("../app/src/app/core/services/auth.helper.ts");
+    const signOut = vi.fn(async () => {});
+    await signOutEverywhere(async () => Promise.reject(new TypeError("Failed to fetch")), signOut);
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("AuthService.signOut sends DELETE to /api/session, same-origin, through it", () => {
+    const service = readFileSync(new URL("../app/src/app/core/services/auth.service.ts", import.meta.url), "utf8");
+    const constants = readFileSync(new URL("../app/src/app/core/services/auth.constants.ts", import.meta.url), "utf8");
+    expect(constants).toContain("URL: '/api/session'");
+    expect(service).toMatch(/signOutEverywhere\(\s*\(\) => fetch\(serverSession\.URL, \{ method: 'DELETE', credentials: 'same-origin' \}\),\s*\(\) => signOut\(auth\),\s*\)/);
   });
 });

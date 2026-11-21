@@ -237,7 +237,7 @@ const SAME_SITE = { "sec-fetch-site": "same-origin", origin: ORIGIN };
 const location = (res) => new URL(res.headers.location);
 
 async function allow(t, over = {}) {
-  const res = await t.call("authorize", { method: "POST", body: { ...params(over), decision: "allow" }, headers: SAME_SITE });
+  const res = await t.call("authorize", { method: "POST", body: { ...params(over), decision: "allow", account: hash(USER) }, headers: SAME_SITE });
   expect(res.statusCode).toBe(303);
   return location(res).searchParams.get("code");
 }
@@ -411,7 +411,7 @@ describe("authorize", () => {
 
   it("Allow sends back a 60-second code, stored only as its hash, with state and iss", async () => {
     const t = setup();
-    const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow", account: hash(USER) }, headers: SAME_SITE });
     expect(res.statusCode).toBe(303);
     const url = location(res);
     expect(url.origin + url.pathname).toBe(DCR_REDIRECT);
@@ -515,7 +515,7 @@ describe("authorize", () => {
   it("turns away a consent post from another site", async () => {
     const t = setup();
     for (const headers of [{ "sec-fetch-site": "cross-site" }, { origin: "https://evil.example" }, { "sec-fetch-site": "same-site", origin: ORIGIN }, {}]) {
-      const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers });
+      const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow", account: hash(USER) }, headers });
       expect(res.statusCode).toBe(403);
       expect(res.body).toContain(ERRORS.crossSite);
     }
@@ -1491,7 +1491,7 @@ describe("authorize with the app's Firebase session", () => {
 
   it("Allow issues the code for the Firebase uid, and record_work through the connector saves under it", async () => {
     const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
-    const res = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    const res = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow", account: hash(UID) }, headers: SAME_SITE });
     expect(res.statusCode).toBe(303);
     expect(t.store.createCode.mock.calls[0][0].userId).toBe(UID);
     const tokens = (await exchange(t, { code: location(res).searchParams.get("code") })).json;
@@ -1502,12 +1502,50 @@ describe("authorize with the app's Firebase session", () => {
     expect(notes.record.mock.calls[0][0]).toBe(UID);
   });
 
-  it("an expired or revoked app session, with no Neon session, goes back to the app's sign-in", async () => {
+  it("an expired or revoked app session, with no Neon session, is cleared and goes back to the app's sign-in once, with retry=1", async () => {
     const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
     const res = await t.call("authorize", { query: params(), cookie: "__session=stale" });
     expect(res.statusCode).toBe(303);
-    expect(res.headers.location).toMatch(/^\/sign-in\?returnUrl=%2Foauth%2Fauthorize%3F/);
+    const to = new URL(res.headers.location, ORIGIN);
+    expect(to.pathname).toBe("/sign-in");
+    expect(to.searchParams.get("retry")).toBe("1");
+    expect(Object.fromEntries(new URL(to.searchParams.get("returnUrl"), ORIGIN).searchParams)).toEqual(params());
+    expect(res.headers["set-cookie"]).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     expect(outcomes()).toEqual(["[oauth] authorize: signin redirect client=dcr"]);
+    // With no app session at all there is nothing to retry: the app may continue on its own.
+    const fresh = await t.call("authorize", { query: params(), cookie: "" });
+    expect(new URL(fresh.headers.location, ORIGIN).searchParams.has("retry")).toBe(false);
+    expect(fresh.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("when Firebase can't be reached, a Neon session still signs in; with none, the page says try again", async () => {
+    const down = { user: vi.fn(async () => Promise.reject(new Error("FIREBASE_SERVICE_ACCOUNT is not set"))) };
+    const t = setup({ firebaseSession: down });
+    const res = await t.call("authorize", { query: params(), cookie: `${APP}; aw_session=s` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("Signed in as a•••@umn.edu");
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    const alone = setup({ firebaseSession: down, accounts: { sessionUser: vi.fn(async () => null) } });
+    const unavailable = await alone.call("authorize", { query: params(), cookie: APP });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).toContain(ERRORS.unavailable);
+  });
+
+  it("an Allow for an account other than the one the consent page named gets this account's consent page, not a code", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession });
+    const shown = await t.call("authorize", { query: params(), cookie: APP });
+    const field = /name="account" value="([0-9a-f]{64})"/.exec(shown.body)[1];
+    expect(field).toBe(hash(UID));
+    // Meanwhile another tab signed in as someone else: the cookie now names Bo.
+    firebaseSession.user.mockResolvedValue({ user_id: "bOsUiD00000000000000000000b0", email: "bo@gmail.com" });
+    const posted = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), account: field, decision: "allow" }, headers: SAME_SITE });
+    expect(posted.statusCode).toBe(200);
+    expect(posted.body).toContain('value="allow">Continue as b•••@gmail.com</button>');
+    expect(t.store.createCode).not.toHaveBeenCalled();
+    const missing = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    expect(missing.statusCode).toBe(200);
+    expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
   it("a Neon session alone still works, as the id sessionUser resolved", async () => {
@@ -1526,7 +1564,7 @@ describe("authorize with the app's Firebase session", () => {
     expect(firebaseSession.user).not.toHaveBeenCalled();
     expect(res.body).toContain("Signed in as a•••@umn.edu");
     expect(res.body).toContain('name="email_code" value="1"');
-    const posted = await t.call("authorize", { method: "POST", cookie: `${APP}; aw_session=s`, body: { ...params(), email_code: "1", decision: "allow" }, headers: SAME_SITE });
+    const posted = await t.call("authorize", { method: "POST", cookie: `${APP}; aw_session=s`, body: { ...params(), email_code: "1", decision: "allow", account: hash(USER) }, headers: SAME_SITE });
     expect(posted.statusCode).toBe(303);
     expect(t.store.createCode.mock.calls[0][0].userId).toBe(USER);
   });
@@ -1651,7 +1689,7 @@ describe("OAuth store SQL", () => {
   it("spends a code in one statement that only matches an unspent code", async () => {
     const { sql, queries } = fakeSql([{ match: /^update oauth_codes/, rows: [{ client_id: DCR, live: true }] }]);
     expect(await createOAuthStore(sql).spendCode("h")).toEqual({ code: { client_id: DCR, live: true } });
-    expect(queries[0].text).toContain("update oauth_codes set used_at = now() where code_hash = ? and used_at is null returning");
+    expect(queries.find((q) => q.text.startsWith("update oauth_codes")).text).toContain("update oauth_codes set used_at = now() where code_hash = ? and used_at is null returning");
   });
 
   it("a spent code revokes its family: the family row first, then its tokens", async () => {
@@ -1697,7 +1735,7 @@ describe("OAuth store SQL", () => {
   it("rotates a refresh token in one statement, and a revoked one revokes its family", async () => {
     const live = fakeSql([{ match: /^update oauth_tokens set revoked_at = now\(\), last_used_at/, rows: [{ family_id: "fam" }] }]);
     expect(await createOAuthStore(live.sql).rotateRefresh("h")).toEqual({ token: { family_id: "fam" } });
-    expect(live.queries[0].text).toContain("where token_hash = ? and kind = 'refresh' and revoked_at is null and expires_at > now()");
+    expect(live.queries.find((q) => q.text.startsWith("update oauth_tokens")).text).toContain("where token_hash = ? and kind = 'refresh' and revoked_at is null and expires_at > now()");
     const spent = fakeSql([{ match: /^select family_id from oauth_tokens/, rows: [{ family_id: "fam" }] }]);
     expect(await createOAuthStore(spent.sql).rotateRefresh("h")).toEqual({ reused: true });
     expect(spent.queries.at(-1).values).toEqual(["fam"]);

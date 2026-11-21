@@ -27,7 +27,21 @@ export const isNeonId = (id) => typeof id === "string" && UUID.test(id);
 // unverified one may have been registered by someone else with that address.
 // Looked up on every call, not cached, so a changed email or a re-linked
 // Firebase user takes effect at once.
+//
+// That refusal is final until someone looks: the unverified user is never
+// linked or marked verified, since whoever made it knows its password. The
+// pages that resolve an id catch UnverifiedEmailError (isUnverified) and tell
+// the reader to write to us (src/accountPages.js renderUnverifiedPage),
+// instead of failing as if Afterword were down.
 export const UNVERIFIED = "this email has an unverified Afterword app account";
+export class UnverifiedEmailError extends Error {
+  constructor() {
+    super(UNVERIFIED);
+    this.code = "unverified_email";
+  }
+}
+export const isUnverified = (err) => err?.code === "unverified_email";
+
 export function createFirebaseUserFor({ auth, sql }) {
   return async function firebaseUserFor(userId) {
     const [row] = await sql`select email from neon_auth."user" where id = ${userId}`;
@@ -35,7 +49,7 @@ export function createFirebaseUserFor({ auth, sql }) {
     let user;
     try {
       user = await auth.getUserByEmail(row.email);
-      if (user.emailVerified !== true) throw new Error(UNVERIFIED);
+      if (user.emailVerified !== true) throw new UnverifiedEmailError();
     } catch (err) {
       if (err?.code !== "auth/user-not-found") throw err;
       try {
@@ -44,7 +58,7 @@ export function createFirebaseUserFor({ auth, sql }) {
         // Another call made it first.
         if (again?.code !== "auth/email-already-exists") throw again;
         user = await auth.getUserByEmail(row.email);
-        if (user.emailVerified !== true) throw new Error(UNVERIFIED);
+        if (user.emailVerified !== true) throw new UnverifiedEmailError();
       }
     }
     return { uid: user.uid, email: row.email };
@@ -62,10 +76,11 @@ export function createUidFor({ auth, sql }) {
 // has rows never hits a key conflict:
 //
 // - accounts: with no uid row, the legacy row is renamed. With both, the uid
-//   row stays and only its empty fields are filled from the legacy one; the
-//   unsubscribe token of the older row is kept (it is in the emails already
-//   sent), the uid row's invite code is kept and the legacy one used only if
-//   it has none, and saving stays paused if either row paused it. The legacy
+//   row stays and only its empty fields are filled from the legacy one: the
+//   uid row's unsubscribe token and invite code are kept, and the legacy
+//   ones used only where the uid row has none (the token is never empty, so
+//   unsubscribe links in emails sent to the legacy row stop working), and
+//   saving stays paused if either row paused it. The legacy
 //   row is deleted in the same statement that reads it, so its unique token
 //   and code are free by the time the uid row takes them.
 // - follows: the legacy pairs are added (on a paper both follow, is_author is
@@ -97,7 +112,7 @@ export async function migrateUser(sql, legacyId, uid, email = null) {
     sql`
       with legacy as (delete from accounts where user_id = ${legacyId} returning *)
       update accounts a set
-        unsubscribe_token = case when legacy.created_at < a.created_at then legacy.unsubscribe_token else a.unsubscribe_token end,
+        unsubscribe_token = coalesce(a.unsubscribe_token, legacy.unsubscribe_token),
         unsubscribed_at = coalesce(a.unsubscribed_at, legacy.unsubscribed_at),
         working_on = coalesce(a.working_on, legacy.working_on),
         working_on_saved_at = coalesce(a.working_on_saved_at, legacy.working_on_saved_at),

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { hash } from "./accounts.js";
-import { defaultResolver } from "./identity.js";
+import { defaultResolver, isNeonId } from "./identity.js";
 
 // The connector's own small OAuth 2.1 authorization server, Phase 1 of
 // docs/designs/reader-work-connector.md ("Auth"). A session only says who the
@@ -375,7 +375,12 @@ export function createOAuthStore(sql, { resolveUid = async (id) => id } = {}) {
     // { code } when it was unspent (live says whether it was still in its 60
     // seconds), { reused: true } when it was already spent (its family is
     // revoked), {} when it never existed.
+    //
+    // A code issued under a Neon id has its id resolved first, before it is
+    // spent: if resolving fails, the code is still there for a retry.
     async spendCode(codeHash) {
+      const [pending] = await sql`select user_id from oauth_codes where code_hash = ${codeHash} and used_at is null`;
+      if (isNeonId(String(pending?.user_id))) await resolveUid(String(pending.user_id));
       const [code] = await sql`
         update oauth_codes set used_at = now() where code_hash = ${codeHash} and used_at is null
         returning client_id, user_id, family_id, redirect_uri, code_challenge, scope, resource, expires_at > now() as live`;
@@ -411,23 +416,26 @@ export function createOAuthStore(sql, { resolveUid = async (id) => id } = {}) {
     //
     // Token rotation maps the id: issueTokens copies the grant's user id into
     // each new pair, so a family issued under a Neon id would otherwise live
-    // on under it forever. When the spent token carries a Neon id, the family
-    // and its live tokens are rewritten to the uid here, before the caller
-    // issues the next pair under it. (Resolving the id also moves the reader's
-    // other rows; these two statements make sure of this family in any case.)
+    // on under it forever. When the live token carries a Neon id, the family
+    // and its live tokens are rewritten to the uid first, before the token is
+    // spent (so a resolver failure doesn't cost the app its grant) and before
+    // the caller issues the next pair under it. (Resolving the id also moves
+    // the reader's other rows; these two statements make sure of this family
+    // in any case.)
     async rotateRefresh(tokenHash) {
+      const [live] = await sql`
+        select family_id, user_id from oauth_tokens
+        where token_hash = ${tokenHash} and kind = 'refresh' and revoked_at is null and expires_at > now()`;
+      if (isNeonId(String(live?.user_id))) {
+        const uid = await resolveUid(String(live.user_id));
+        await sql`update oauth_families set user_id = ${uid} where family_id = ${live.family_id}`;
+        await sql`update oauth_tokens set user_id = ${uid} where family_id = ${live.family_id} and revoked_at is null`;
+      }
       const [token] = await sql`
         update oauth_tokens set revoked_at = now(), last_used_at = now()
         where token_hash = ${tokenHash} and kind = 'refresh' and revoked_at is null and expires_at > now()
         returning family_id, client_id, user_id, scope, resource`;
-      if (token) {
-        const mapped = await resolved(token);
-        if (mapped.user_id != null && mapped.user_id !== String(token.user_id)) {
-          await sql`update oauth_families set user_id = ${mapped.user_id} where family_id = ${token.family_id}`;
-          await sql`update oauth_tokens set user_id = ${mapped.user_id} where family_id = ${token.family_id} and revoked_at is null`;
-        }
-        return { token: mapped };
-      }
+      if (token) return { token: await resolved(token) };
       const [spent] = await sql`
         select family_id from oauth_tokens where token_hash = ${tokenHash} and kind = 'refresh' and revoked_at is not null`;
       if (!spent) return {};

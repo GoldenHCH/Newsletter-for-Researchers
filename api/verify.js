@@ -13,7 +13,8 @@ import {
   sessionCookie,
   wantsJson,
 } from "../src/accounts.js";
-import { codeStep, doneStep, emailStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { codeStep, doneStep, emailStep, errorStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { isUnverified } from "../src/identity.js";
 import { safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 import { REF_COOKIE, clearRefCookie, defaultReferralStore } from "../src/referrals.js";
@@ -98,6 +99,8 @@ export function createHandler({
       session = result.data;
     } catch (err) {
       console.error(`[verify] ${err.message}`);
+      // An unverified app account holds this email (src/identity.js): retrying the code can't help.
+      if (isUnverified(err)) return reply(409, errorStep("unverified_email"), "unverified_email");
       return reply(502, codeStep({ email, dois, author, mode, request, returnTo, error: "send_failed" }), "send_failed");
     }
 

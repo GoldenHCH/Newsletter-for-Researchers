@@ -5,6 +5,8 @@ import { Observable, distinctUntilChanged, map, shareReplay } from 'rxjs';
 
 import { auth, firestore } from '../firebase';
 import { collections } from '../firebase.constants';
+import { serverSession } from './auth.constants';
+import { signOutEverywhere } from './auth.helper';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -32,7 +34,7 @@ export class AuthService {
     await this._completeSignIn(credential.user);
   }
 
-  public async startServerSession(sessionUrl: string): Promise<void> {
+  public async startServerSession(): Promise<void> {
     const user = auth.currentUser;
 
     if (!user) {
@@ -40,7 +42,7 @@ export class AuthService {
     }
 
     const idToken = await user.getIdToken();
-    const response = await fetch(sessionUrl, {
+    const response = await fetch(serverSession.URL, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -65,7 +67,10 @@ export class AuthService {
 
   public async signOut(): Promise<void> {
     this._profileEnsuredForUid = null;
-    await signOut(auth);
+    await signOutEverywhere(
+      () => fetch(serverSession.URL, { method: 'DELETE', credentials: 'same-origin' }),
+      () => signOut(auth),
+    );
   }
 
   private async _completeSignIn(user: User): Promise<void> {

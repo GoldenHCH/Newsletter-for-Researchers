@@ -9,17 +9,17 @@ export const signInCopy = {
   STEPS_LABEL: 'How it works',
   ERROR_GENERIC: 'We could not sign you in. Please try again.',
   ERROR_NETWORK: 'We could not reach the sign-in service. Check your connection and try again.',
-  ERROR_STALE_SIGN_IN: 'To connect your assistant, continue with Google once more.',
+  ERROR_UNVERIFIED_EMAIL: 'Your Google account’s email address is not verified, so it cannot connect an assistant. Use an email code instead.',
   ERROR_CONNECT: 'We could not connect your assistant just now. Please try again.',
 } as const;
 
 export const ignoredSignInErrorCodes = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'] as const;
 
 export const serverReturn = {
-  SESSION_URL: '/api/session',
   PATHS: ['/oauth/authorize'],
   EMAIL_CODE_PARAM: 'email_code',
-  STALE_SIGN_IN: 'stale_sign_in',
+  RETRY_PARAM: 'retry',
+  UNVERIFIED_EMAIL: 'unverified_email',
   NETWORK_ERROR: 'auth/network-request-failed',
 } as const;
 

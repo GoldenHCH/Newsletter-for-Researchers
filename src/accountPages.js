@@ -24,6 +24,19 @@ ${emailStep({ mode: "signin" })}
   return layout({ title: "Sign in · Afterword", body, footer, script: FOLLOW_SCRIPT });
 }
 
+// For a reader whose email matches an Afterword app account that was never
+// verified (src/identity.js UnverifiedEmailError). We don't join the two: the
+// app account may be someone else's. Shown by /account and the connector's
+// sign-in; the email-code steps say the same in short (src/followForm.js).
+export const UNVERIFIED_SUBJECT = "My Afterword account won’t open";
+export function renderUnverifiedPage() {
+  const mail = `<a href="mailto:${CONTACT}?subject=${encodeURIComponent(UNVERIFIED_SUBJECT)}">${CONTACT}</a>`;
+  const body = `<h1 class="notice">We can’t open your account yet.</h1>
+<p>Someone made an Afterword app account with your email address and never confirmed the address. It may not have been you, so we won’t join it to your account.</p>
+<p class="next">Write to ${mail} from this address and we’ll sort it out, usually within a day.</p>`;
+  return layout({ title: "Can’t open your account · Afterword", body, footer });
+}
+
 // Where a page made on request stands, for the account page (OPEN_SIGNUP on).
 function requestNote(request, email) {
   if (!request) return "";

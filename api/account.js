@@ -1,6 +1,7 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
-import { renderAccountPage, renderSignInPage } from "../src/accountPages.js";
+import { renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
+import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
@@ -24,12 +25,18 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 // the Hobby plan's 12 functions are all taken): the Firebase session for the
 // server pages (src/firebaseSession.js). The app's sign-in posts here before
 // sending the reader back to /oauth/authorize.
-//   POST   { idToken }  a recent sign-in's ID token → 204 and the __session
-//                       cookie; 400 no_token, 401 invalid_token or
-//                       stale_sign_in (sign in again), 403 cross_site, 503.
+//   POST   { idToken }  an ID token with a verified email → 204 and the
+//                       __session cookie (7 days for a sign-in in the last 5
+//                       minutes, else 15 minutes); 400 no_token, 401
+//                       invalid_token, 403 unverified_email or cross_site, 503.
 //   DELETE              clears the cookie and revokes the reader's refresh
-//                       tokens → 204.
+//                       tokens → 204. The app's sign-out calls it.
 // Both must come from this site (src/accounts.js sameOriginPost).
+//
+// Signing out here (action=signout) clears __session as well as aw_session,
+// so the next reader on a shared computer isn't connected as this one.
+// A reader whose email matches an unverified app account (src/identity.js
+// UnverifiedEmailError) gets a page saying so (409), not a 503.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
@@ -56,12 +63,12 @@ export function createHandler({
         await firebaseSession().end(readCookie(req, FIREBASE_SESSION_COOKIE));
         return send(res, 204, { html: "", headers: cleared });
       }
-      const cookie = await firebaseSession().start(readBody(req).idToken);
-      return send(res, 204, { html: "", headers: { "Set-Cookie": firebaseSessionCookie(cookie) } });
+      const { cookie, maxAge } = await firebaseSession().start(readBody(req).idToken);
+      return send(res, 204, { html: "", headers: { "Set-Cookie": firebaseSessionCookie(cookie, maxAge) } });
     } catch (err) {
       if (err instanceof SessionError) {
         console.log(`[session] refused: ${err.code}`);
-        return fail(err.code === "no_token" ? 400 : 401, err.code);
+        return fail(err.code === "no_token" ? 400 : err.code === "unverified_email" ? 403 : 401, err.code);
       }
       console.error(`[session] ${err.message}`);
       // A sign-out that couldn't revoke still clears this browser's cookie.
@@ -123,8 +130,14 @@ export function createHandler({
           return redirect(res, "/account#assistant");
         }
         if (body.action === "signout") {
-          await db.endSession(token);
-          return redirect(res, "/account", { "Set-Cookie": sessionCookie("") });
+          const cleared = { "Set-Cookie": [sessionCookie(""), firebaseSessionCookie("")] };
+          try {
+            await db.endSession(token);
+          } catch (err) {
+            // This browser is signed out either way.
+            console.error(`[account] signout: ${err.message}`);
+          }
+          return redirect(res, "/account", cleared);
         }
         return redirect(res, "/account");
       }
@@ -150,6 +163,7 @@ export function createHandler({
       });
     } catch (err) {
       console.error(`[account] ${err.message}`);
+      if (isUnverified(err)) return send(res, 409, { html: renderUnverifiedPage(), headers: NO_FRAME });
       return send(res, 503, { html: renderSignInPage() });
     }
   };
