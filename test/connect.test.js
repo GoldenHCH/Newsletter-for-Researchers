@@ -22,9 +22,10 @@ describe("/connect", () => {
   it("shows the server address, the guides, sign-in in plain words and a QR code back to the page", async () => {
     const qrSvg = await connectQrSvg();
     const html = renderConnectPage({ qrSvg });
-    expect(html).toContain("<title>Use Afterword in Claude, ChatGPT, Cursor or Grok</title>");
-    expect(html).toContain('<h1 class="title">Find papers from inside Claude, ChatGPT, Cursor or Grok</h1>');
-    expect(html).toContain("with or without a paper");
+    expect(html).toContain("<title>Connect your AI assistant to Afterword</title>");
+    expect(html).toContain('<h1 class="title">Connect your AI assistant to Afterword</h1>');
+    // The page is for anyone, not just SIGDOC attendees: no event name anywhere on it.
+    expect(html).not.toContain("SIGDOC");
     expect(html).toContain('<p class="server"><code id="address">https://afterword.fyi/mcp</code></p>');
     expect(html).toContain("Customize → Connectors → Add custom connector");
     expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/mcp</code>');

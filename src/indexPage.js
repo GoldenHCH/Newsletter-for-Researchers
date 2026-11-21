@@ -240,7 +240,7 @@ ${published}
 </div>`;
 
   const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · <a href="/connect">Connect</a> · <a href="/account">Your account</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p><p>Got a card at SIGDOC 2026? Scan it to open your page.</p></div></footer>`;
-  const nav = `<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/account">Sign in</a></nav>`;
+  const nav = `<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/sign-in">Sign in</a></nav>`;
   return layout({
     title: "Afterword",
     body,

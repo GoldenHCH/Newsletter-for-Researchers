@@ -4,9 +4,9 @@ import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorConfig, cursorIns
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
-// Afterword to Claude, ChatGPT, Cursor or Grok, for anyone at the conference,
-// with or without a paper of their own. Claude and ChatGPT take serverUrl
-// (/mcp); Cursor and Grok take accountUrl (/account/mcp, see accountMcpUrl in
+// Afterword to Claude, ChatGPT, Cursor or Grok, for anyone, with or without a
+// paper of their own. Claude and ChatGPT take serverUrl (/mcp); Cursor and
+// Grok take accountUrl (/account/mcp, see accountMcpUrl in
 // src/accountPages.js). The QR code points back to this page, so it can be
 // shown on a screen or printed. Follows DESIGN.md (The Index Card).
 
@@ -74,8 +74,7 @@ ${copyable("command-grok-build", grokBuildCommand(accountUrl), "Copy the command
 }
 
 export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl() }) {
-  const body = `<p class="greeting">For SIGDOC 2026, with or without a paper</p>
-<h1 class="title">Find papers from inside Claude, ChatGPT, Cursor or Grok</h1>
+  const body = `<h1 class="title">Connect your AI assistant to Afterword</h1>
 <p class="meta">Tell your AI assistant what you’re working on or stuck on. Afterword finds recent research papers that bear on it, and your assistant explains how each one helps.</p>
 <section class="subscribe connect" aria-labelledby="add-heading">
 <h2 id="add-heading">Add Afterword to your assistant</h2>
@@ -98,5 +97,5 @@ ${promptsSection(serverUrl, accountUrl)}
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
 <p class="meta">${escapeHtml(pageUrl.replace(/^https:\/\//, ""))}</p>
 </section>`;
-  return layout({ title: "Use Afterword in Claude, ChatGPT, Cursor or Grok", body, footer, script: "/copy.js" });
+  return layout({ title: "Connect your AI assistant to Afterword", body, footer, script: "/copy.js" });
 }
