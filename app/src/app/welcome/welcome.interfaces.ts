@@ -26,3 +26,11 @@ export interface IBuildFailed {
   kind: 'failed';
   error: string;
 }
+
+export interface IConnectionResponse {
+  connected?: boolean;
+  email?: string;
+  client?: string;
+  connectedAt?: string;
+  error?: string;
+}

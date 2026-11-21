@@ -12,6 +12,12 @@ export const claudeUrls = {
   WEB_NEW_CHAT: 'https://claude.ai/new?q=',
 } as const;
 
+export const connectionApi = {
+  PATH: '/api/connection',
+  STOP_STATUSES: [403, 405],
+  UNAUTHORIZED_STATUS: 401,
+} as const;
+
 export const onboardingPromptParagraphs = [
   "I just connected Afterword, which finds research papers for what I'm stuck on. Please do two things.",
   "1. From what you know about my research, draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If you don't know enough about my research, ask me a few questions first.",
@@ -27,6 +33,7 @@ export const welcomeConfig = {
   BUILD_TIMEOUT_MS: 10 * 60 * 1000,
   COPIED_RESET_MS: 2500,
   TICK_MS: 1000,
+  CONNECTION_POLL_MS: 4000,
   SHOWN_NOTES: 3,
   EMAIL_MASK: '•••',
 } as const;
