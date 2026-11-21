@@ -1,11 +1,13 @@
 import * as logger from 'firebase-functions/logger';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
-import { collections } from '../../constants';
+import { collections, demoUser } from '../../constants';
 import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { errorMessage } from '../../shared/error.helper';
+import { noteSources } from '../../shared/note.constants';
+import { IBriefingRunResult } from '../services/briefing-runner.interfaces';
 import { BriefingRunnerService } from '../services/briefing-runner.service';
 import { firstBriefingConfig, firstBriefingDecisions, firstBriefingMessages } from '../services/first-briefing.constants';
-import { waitFor } from '../services/first-briefing.helper';
 import { FirstBriefingService } from '../services/first-briefing.service';
 import { FirstBriefingDecision } from '../services/first-briefing.types';
 
@@ -26,6 +28,12 @@ export const buildFirstBriefing = onDocumentCreated(
       return;
     }
 
+    if (userId === demoUser.UID) {
+      logger.info('buildFirstBriefing skipped', { userId, noteId, reason: 'demo-user' });
+
+      return;
+    }
+
     const firstBriefing = new FirstBriefingService();
     const createdAtMillis = note.createdAt ? note.createdAt.toMillis() : Date.now();
     let decision: FirstBriefingDecision;
@@ -33,7 +41,7 @@ export const buildFirstBriefing = onDocumentCreated(
     try {
       decision = await firstBriefing.claim(userId, noteId, createdAtMillis);
     } catch (error) {
-      logger.error('buildFirstBriefing could not check the user', { userId, noteId, error: messageOf(error) });
+      logger.error('buildFirstBriefing could not check the user', { userId, noteId, error: errorMessage(error) });
 
       return;
     }
@@ -44,10 +52,27 @@ export const buildFirstBriefing = onDocumentCreated(
       return;
     }
 
-    await waitFor(firstBriefingConfig.SETTLE_MS);
+    const claimedAtMillis = Date.now();
+    let result: IBriefingRunResult;
 
     try {
-      const result = await new BriefingRunnerService().buildAndSend(userId);
+      if (note.source !== noteSources.APP) {
+        await firstBriefing.waitForQuiet(userId, createdAtMillis, claimedAtMillis);
+      }
+
+      result = await new BriefingRunnerService().buildAndSend(userId);
+    } catch (error) {
+      logger.error('buildFirstBriefing failed', { userId, noteId, error: errorMessage(error) });
+      await firstBriefing
+        .fail(userId, firstBriefingMessages.UNEXPECTED)
+        .catch((markError: unknown) =>
+          logger.error('buildFirstBriefing could not mark the failure', { userId, error: errorMessage(markError) }),
+        );
+
+      return;
+    }
+
+    try {
       await firstBriefing.finish(userId, result);
       logger.info('buildFirstBriefing finished', {
         userId,
@@ -55,18 +80,16 @@ export const buildFirstBriefing = onDocumentCreated(
         briefingId: result.briefingId,
         status: result.status,
         sent: result.sent,
+        elapsedMs: Date.now() - claimedAtMillis,
       });
     } catch (error) {
-      logger.error('buildFirstBriefing failed', { userId, noteId, error: messageOf(error) });
-      await firstBriefing
-        .fail(userId, firstBriefingMessages.UNEXPECTED)
-        .catch((markError: unknown) =>
-          logger.error('buildFirstBriefing could not mark the failure', { userId, error: messageOf(markError) }),
-        );
+      logger.error('buildFirstBriefing built the briefing but could not record it', {
+        userId,
+        noteId,
+        briefingId: result.briefingId,
+        sent: result.sent,
+        error: errorMessage(error),
+      });
     }
   },
 );
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

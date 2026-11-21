@@ -2,9 +2,10 @@ import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { errorMessage } from '../../shared/error.helper';
 import { IBriefingRunResult } from '../services/briefing-runner.interfaces';
 import { BriefingRunnerService } from '../services/briefing-runner.service';
-import { firstBriefingMessages } from '../services/first-briefing.constants';
+import { firstBriefingConfig, firstBriefingMessages, firstBriefingStatuses } from '../services/first-briefing.constants';
 import { FirstBriefingService } from '../services/first-briefing.service';
 
 export const buildBriefingNow = onCall<
@@ -17,9 +18,24 @@ export const buildBriefingNow = onCall<
     throw new HttpsError('unauthenticated', 'Please sign in to build your briefing.');
   }
 
-  if (await new FirstBriefingService().isInProgress(userId)) {
-    logger.info('buildBriefingNow skipped: first briefing in progress', { userId });
-    throw new HttpsError('unavailable', firstBriefingMessages.IN_PROGRESS);
+  const firstBriefingService = new FirstBriefingService();
+
+  if (await firstBriefingService.isInProgress(userId)) {
+    const firstBriefing = await firstBriefingService.waitForFinish(userId, firstBriefingConfig.WAIT_FOR_FIRST_MS);
+
+    if (firstBriefing?.status === firstBriefingStatuses.BUILDING) {
+      logger.info('buildBriefingNow gave up waiting for the first briefing', { userId });
+      throw new HttpsError('unavailable', firstBriefingMessages.IN_PROGRESS);
+    }
+
+    if (firstBriefing?.briefingId) {
+      logger.info('buildBriefingNow returned the first briefing', { userId, briefingId: firstBriefing.briefingId });
+      const warning = firstBriefing.warning ?? firstBriefing.error;
+
+      return warning ? { briefingId: firstBriefing.briefingId, warning } : { briefingId: firstBriefing.briefingId };
+    }
+
+    logger.info('buildBriefingNow building again after the first briefing failed', { userId });
   }
 
   let result: IBriefingRunResult;
@@ -27,7 +43,7 @@ export const buildBriefingNow = onCall<
   try {
     result = await new BriefingRunnerService().buildAndSend(userId);
   } catch (error) {
-    logger.error('buildBriefingNow failed', { userId, error: error instanceof Error ? error.message : String(error) });
+    logger.error('buildBriefingNow failed', { userId, error: errorMessage(error) });
     throw new HttpsError('internal', 'We could not build your briefing. Please try again in a minute.');
   }
 
