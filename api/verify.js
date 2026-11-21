@@ -81,7 +81,9 @@ export function createHandler({
         throw new Error(`Neon Auth ${result.status}: ${result.data?.code ?? "no session"}`);
       }
       // Picking their name on the paper's author list is the author claim.
-      const followed = await store().follow(userId, dois, author || Boolean(request?.authorId));
+      // The store keys the account by the reader's Firebase uid (resolved from
+      // this Neon id) and keeps the verified address for the weekly send.
+      const followed = await store().follow(userId, dois, author || Boolean(request?.authorId), email);
       if (request) created = Boolean(await store().createPageRequest(userId, request));
       if (followed?.created && invite) {
         try {

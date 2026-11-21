@@ -212,7 +212,7 @@ describe("POST /api/verify (type the code)", () => {
       res
     );
     expect(auth.signIn).toHaveBeenCalledWith("ann@umn.edu", "123456");
-    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true);
+    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true, "ann@umn.edu");
     expect(res.headers["set-cookie"]).toMatch(/^aw_session=sess-token;/);
     expect(res.json.html).toContain("You’re in.");
     expect(res.json.html).toContain("Monday, Nov 2");

@@ -1,10 +1,13 @@
 import crypto from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { hash } from "./accounts.js";
+import { defaultResolver } from "./identity.js";
 
 // The connector's own small OAuth 2.1 authorization server, Phase 1 of
-// docs/designs/reader-work-connector.md ("Auth"). Neon Auth only says who the
-// reader is (the aw_session cookie); this issues the tokens assistants
+// docs/designs/reader-work-connector.md ("Auth"). A session only says who the
+// reader is (the app's Firebase __session cookie, or Neon Auth's aw_session),
+// and every code and token is issued for their Firebase uid
+// (src/identity.js); this issues the tokens assistants
 // send to the connector. src/oauthServer.js is the HTTP side; this file
 // holds the rules and the storage (db/migrations/008_connector.sql).
 //
@@ -300,7 +303,15 @@ export function safeReturnTo(value) {
 
 // --- Postgres (db/migrations/008_connector.sql) ---
 
-export function createOAuthStore(sql) {
+// resolveUid: any user id → the reader's Firebase uid (src/identity.js). A
+// code or token issued before migration 011 carries a Neon Auth id; each is
+// resolved where it leaves the store, so callers only ever see uids and
+// nothing new is issued under a Neon id. defaultOAuthStore wires the real
+// resolver; without one ids pass through unchanged.
+export function createOAuthStore(sql, { resolveUid = async (id) => id } = {}) {
+  // A spent code's or refresh token's row, with its user id resolved.
+  const resolved = async (row) => (row?.user_id == null ? row : { ...row, user_id: await resolveUid(String(row.user_id)) });
+
   // Revokes a family, for a spent code or refresh token used again. Marking
   // the family row waits for an issueTokens that holds it, and stops any that
   // come after; the token update is a second statement so it sees the tokens
@@ -349,7 +360,8 @@ export function createOAuthStore(sql) {
     },
 
     // A consent: a new family, and the code that starts it.
-    async createCode({ codeHash, clientId, userId, familyId, redirectUri, codeChallenge, scope, resource }) {
+    async createCode({ codeHash, clientId, userId: id, familyId, redirectUri, codeChallenge, scope, resource }) {
+      const userId = await resolveUid(id);
       await sql`
         with family as (
           insert into oauth_families (family_id, client_id, user_id) values (${familyId}, ${clientId}, ${userId})
@@ -367,7 +379,7 @@ export function createOAuthStore(sql) {
       const [code] = await sql`
         update oauth_codes set used_at = now() where code_hash = ${codeHash} and used_at is null
         returning client_id, user_id, family_id, redirect_uri, code_challenge, scope, resource, expires_at > now() as live`;
-      if (code) return { code };
+      if (code) return { code: await resolved(code) };
       const [spent] = await sql`select family_id from oauth_codes where code_hash = ${codeHash}`;
       if (!spent) return {};
       await revokeFamily(spent.family_id);
@@ -396,12 +408,26 @@ export function createOAuthStore(sql) {
     // Spends a refresh token in one statement. { token } when it was live;
     // { reused: true } when it was already spent or revoked (the family is
     // revoked: someone else may hold a copy); {} when unknown or expired.
+    //
+    // Token rotation maps the id: issueTokens copies the grant's user id into
+    // each new pair, so a family issued under a Neon id would otherwise live
+    // on under it forever. When the spent token carries a Neon id, the family
+    // and its live tokens are rewritten to the uid here, before the caller
+    // issues the next pair under it. (Resolving the id also moves the reader's
+    // other rows; these two statements make sure of this family in any case.)
     async rotateRefresh(tokenHash) {
       const [token] = await sql`
         update oauth_tokens set revoked_at = now(), last_used_at = now()
         where token_hash = ${tokenHash} and kind = 'refresh' and revoked_at is null and expires_at > now()
         returning family_id, client_id, user_id, scope, resource`;
-      if (token) return { token };
+      if (token) {
+        const mapped = await resolved(token);
+        if (mapped.user_id != null && mapped.user_id !== String(token.user_id)) {
+          await sql`update oauth_families set user_id = ${mapped.user_id} where family_id = ${token.family_id}`;
+          await sql`update oauth_tokens set user_id = ${mapped.user_id} where family_id = ${token.family_id} and revoked_at is null`;
+        }
+        return { token: mapped };
+      }
       const [spent] = await sql`
         select family_id from oauth_tokens where token_hash = ${tokenHash} and kind = 'refresh' and revoked_at is not null`;
       if (!spent) return {};
@@ -420,13 +446,14 @@ export function createOAuthStore(sql) {
           and not exists (select 1 from oauth_tokens t where t.family_id = f.family_id)`;
     },
 
-    // The live access token's reader and audience, or null.
+    // The live access token's reader (their uid) and audience, or null. A
+    // token issued under a Neon id resolves on use.
     async accessToken(tokenHash) {
       const [row] = await sql`
         update oauth_tokens set last_used_at = now()
         where token_hash = ${tokenHash} and kind = 'access' and revoked_at is null and expires_at > now()
         returning user_id, client_id, scope, resource`;
-      return row ?? null;
+      return (await resolved(row)) ?? null;
     },
 
     // The apps connected to a reader's account: those holding a live token.
@@ -470,5 +497,5 @@ export function createOAuthStore(sql) {
 
 export function defaultOAuthStore(env = process.env) {
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  return createOAuthStore(neon(env.DATABASE_URL));
+  return createOAuthStore(neon(env.DATABASE_URL), { resolveUid: defaultResolver(env) });
 }

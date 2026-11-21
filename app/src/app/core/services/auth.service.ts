@@ -1,12 +1,5 @@
 import { Injectable } from '@angular/core';
-import {
-  GoogleAuthProvider,
-  User,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
+import { GoogleAuthProvider, User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Observable, distinctUntilChanged, map, shareReplay } from 'rxjs';
 
@@ -39,9 +32,26 @@ export class AuthService {
     await this._completeSignIn(credential.user);
   }
 
-  public async signInWithDemo(email: string, password: string): Promise<void> {
-    const credential = await signInWithEmailAndPassword(auth, email, password);
-    await this._completeSignIn(credential.user);
+  public async startServerSession(sessionUrl: string): Promise<void> {
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw Object.assign(new Error('Not signed in'), { code: 'no_token' });
+    }
+
+    const idToken = await user.getIdToken();
+    const response = await fetch(sessionUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+
+      throw Object.assign(new Error(`Session refused: ${response.status}`), { code: body.error ?? 'unavailable' });
+    }
   }
 
   public async ensureProfile(user: User): Promise<void> {

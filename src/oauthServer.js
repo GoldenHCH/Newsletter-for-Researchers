@@ -25,6 +25,7 @@ import {
   safeReturnTo,
   sameResource,
 } from "./oauth.js";
+import { FIREBASE_SESSION_COOKIE, defaultFirebaseSession } from "./firebaseSession.js";
 import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } from "./oauthPages.js";
 
 // Token calls, on average, between purges of expired codes and tokens.
@@ -42,7 +43,7 @@ export const PURGE_EVERY = 20;
 //   GET  /.well-known/oauth-protected-resource[/mcp|/account/mcp]  resource  RFC 9728
 //   GET  /.well-known/oauth-authorization-server      server        RFC 8414
 //   POST /oauth/register                              register      RFC 7591, public clients only
-//   GET  /oauth/authorize                             authorize     sign in, then the consent page
+//   GET  /oauth/authorize                             authorize     sign in, then the consent page (see "Who is signing in")
 //   POST /oauth/authorize                             authorize     the reader's Allow or Cancel
 //   POST /oauth/token                                 token         form-encoded, RFC 6749
 //
@@ -52,9 +53,20 @@ export const PURGE_EVERY = 20;
 // the app with error, state and iss; a cross-site post and a server fault
 // stay as pages of ours.
 //
+// Who is signing in, for authorize (docs/designs/connect-first-onboarding.md,
+// "Screen 3"): the app's Firebase session (__session, src/firebaseSession.js)
+// first, so a reader already signed into the app with Google sees "Continue
+// as …" and the code is issued for their Firebase uid. Then a Neon session
+// (aw_session), whose id src/accounts.js sessionUser resolves to the uid.
+// With neither, the reader goes to the app's /sign-in?returnUrl=<this
+// request>, which sets __session and comes back. email_code=1 (the app's "Use
+// an email code instead") skips the Firebase session and shows the 6-digit
+// email-code form instead, for a reader with no app account; it is carried
+// through the code sign-in and the consent form so both ends agree.
+//
 // Each request logs one line for its outcome, so a failed connection can be
 // traced in Vercel's runtime logs:
-//   [oauth] authorize: consent shown | signin shown | code issued | denied | error=<code> client=<label>
+//   [oauth] authorize: consent shown | signin redirect | signin shown | code issued | denied | error=<code> client=<label>
 //   [oauth] token: grant=<grant_type> client=<label> ok | error=<code> [reason=<why>]
 //   [oauth] register: ok assistant=<anthropic|openai|cursor|none> | limited | error=<code>
 // The client is named by clientLabel (src/oauth.js): its kind, plus the host
@@ -63,6 +75,8 @@ export const PURGE_EVERY = 20;
 
 const GRANT_TYPES = ["authorization_code", "refresh_token"];
 const AUTHORIZE_PARAMS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
+// Our own flag on an authorize request: sign in with the email code.
+export const EMAIL_CODE = "email_code";
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 // The consent page must not load in someone else's frame (clickjacking).
 const PAGE_HEADERS = { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'", "Referrer-Policy": "no-referrer" };
@@ -89,6 +103,7 @@ const authorizeQuery = (params) =>
 export function createOAuthHandler({
   store = () => defaultOAuthStore(),
   accounts = () => defaultStore(),
+  firebaseSession = () => defaultFirebaseSession(env),
   fetchMetadata = (clientId) => fetchClientMetadata(clientId),
   ranges = defaultRanges(),
   env = process.env,
@@ -157,15 +172,25 @@ export function createOAuthHandler({
     // The cookie is SameSite=Lax, so another site can't post with it; the post
     // must also say it came from this site (src/accounts.js sameOriginPost).
     if (post && !sameOriginPost(req)) return page(403, "crossSite");
-    const user = await accounts().sessionUser(readCookie(req, SESSION_COOKIE));
+    const emailCode = one(source[EMAIL_CODE]) === "1";
+    const appCookie = emailCode ? "" : readCookie(req, FIREBASE_SESSION_COOKIE);
+    const appUser = appCookie ? await firebaseSession().user(appCookie) : null;
+    const user = appUser ?? (await accounts().sessionUser(readCookie(req, SESSION_COOKIE)));
     if (!user) {
       const returnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery(params)}`);
+      if (!emailCode && returnTo) {
+        log("signin redirect");
+        return redirect(res, `/sign-in?returnUrl=${encodeURIComponent(returnTo)}`, PAGE_HEADERS);
+      }
       log("signin shown");
-      return send(res, 200, { html: renderConnectSignInPage({ client, returnTo }), headers: PAGE_HEADERS });
+      const codeReturnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery({ ...params, [EMAIL_CODE]: "1" })}`);
+      return send(res, 200, { html: renderConnectSignInPage({ client, returnTo: codeReturnTo }), headers: PAGE_HEADERS });
     }
     if (!post) {
       log("consent shown");
-      return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params }), headers: PAGE_HEADERS });
+      const formParams = { ...params, [EMAIL_CODE]: emailCode ? "1" : null };
+      const emailCodeUrl = appUser ? safeReturnTo(`/oauth/authorize?${authorizeQuery({ ...params, [EMAIL_CODE]: "1" })}`) : null;
+      return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params: formParams, continueAs: Boolean(appUser), emailCodeUrl }), headers: PAGE_HEADERS });
     }
 
     if (one(readBody(req).decision) !== "allow") return fail("access_denied", "The reader chose Cancel");

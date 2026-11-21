@@ -209,10 +209,11 @@ function memoryStore(clock) {
 
 const signedIn = () => ({ sessionUser: vi.fn(async (token) => (token === "s" ? { user_id: USER, email: "ann@umn.edu" } : null)) });
 
-function setup({ fetchMetadata = vi.fn(), accounts = signedIn() } = {}) {
+function setup({ fetchMetadata = vi.fn(), accounts = signedIn(), firebaseSession } = {}) {
   const clock = { now: Date.parse("2026-10-23T15:00:00Z") };
   const store = memoryStore(clock);
-  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0 });
+  const app = firebaseSession ? { firebaseSession: () => firebaseSession } : {};
+  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, ...app, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0 });
   const call = async (route, options) => {
     const res = fakeRes();
     await handler(req(options), res, route);
@@ -365,15 +366,28 @@ describe("discovery metadata", () => {
 });
 
 describe("authorize", () => {
-  it("signed out: the email-code sign-in, which returns to this exact request", async () => {
+  it("signed out: goes to the app's sign-in, which returns to this exact request", async () => {
     const t = setup();
     const res = await t.call("authorize", { query: params(), cookie: "" });
+    expect(res.statusCode).toBe(303);
+    const to = new URL(res.headers.location, ORIGIN);
+    expect(to.origin + to.pathname).toBe(`${ORIGIN}/sign-in`);
+    const returnTo = to.searchParams.get("returnUrl");
+    expect(safeReturnTo(returnTo)).toBe(returnTo);
+    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual(params());
+    expect(res.headers["x-frame-options"]).toBe("DENY");
+    expect(t.store.createCode).not.toHaveBeenCalled();
+  });
+
+  it("signed out with email_code=1: the email-code sign-in, which returns to this request with the flag", async () => {
+    const t = setup();
+    const res = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: "" });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain("Sign in to connect Test App");
     expect(res.body).toContain('name="mode" value="signin"');
     const returnTo = /name="return_to" value="([^"]+)"/.exec(res.body)[1].replace(/&amp;/g, "&");
     expect(safeReturnTo(returnTo)).toBe(returnTo);
-    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual(params());
+    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual({ ...params(), email_code: "1" });
     expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
@@ -1452,6 +1466,72 @@ describe("connect, save, refresh and disconnect, end to end", () => {
   });
 });
 
+// docs/designs/connect-first-onboarding.md "Screen 3": a reader signed into
+// the app with Google connects in one click, under their Firebase uid.
+describe("authorize with the app's Firebase session", () => {
+  const UID = "fIrEbAsEuId0000000000000ann1";
+  const appSession = () => ({ user: vi.fn(async (cookie) => (cookie === "good" ? { user_id: UID, email: "ann@gmail.com" } : null)) });
+  const APP = "__session=good";
+
+  it("shows the consent page as \"Continue as\" the app's account, with a way to the email code", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession, accounts: signedIn() });
+    const res = await t.call("authorize", { query: params(), cookie: `${APP}; aw_session=s` });
+    expect(res.statusCode).toBe(200);
+    expect(firebaseSession.user).toHaveBeenCalledWith("good");
+    // The app's session wins over a Neon session in the same browser.
+    expect(t.accounts.sessionUser).not.toHaveBeenCalled();
+    expect(res.body).toContain("Test App wants to connect to your Afterword account");
+    expect(res.body).toContain("Signed in as a•••@gmail.com");
+    expect(res.body).toContain('value="allow">Continue as a•••@gmail.com</button>');
+    expect(res.body).not.toContain('name="email_code"');
+    const link = /Not you\? <a href="([^"]+)">Use an email code instead<\/a>/.exec(res.body)[1].replace(/&amp;/g, "&");
+    expect(Object.fromEntries(new URL(link, ORIGIN).searchParams)).toEqual({ ...params(), email_code: "1" });
+  });
+
+  it("Allow issues the code for the Firebase uid, and record_work through the connector saves under it", async () => {
+    const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
+    const res = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    expect(res.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(UID);
+    const tokens = (await exchange(t, { code: location(res).searchParams.get("code") })).json;
+    expect([...t.store.tokens.values()].every((row) => row.user_id === UID)).toBe(true);
+    const notes = fakeNotes();
+    const saved = await callTool({ oauth: () => t.store, notes: () => notes }, "record_work", { kind: "stuck", summary: "Kappa drops after round two" }, { authorization: `Bearer ${tokens.access_token}` });
+    expect(saved.body.result.content[0].text).toContain("Saved note 41");
+    expect(notes.record.mock.calls[0][0]).toBe(UID);
+  });
+
+  it("an expired or revoked app session, with no Neon session, goes back to the app's sign-in", async () => {
+    const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
+    const res = await t.call("authorize", { query: params(), cookie: "__session=stale" });
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toMatch(/^\/sign-in\?returnUrl=%2Foauth%2Fauthorize%3F/);
+    expect(outcomes()).toEqual(["[oauth] authorize: signin redirect client=dcr"]);
+  });
+
+  it("a Neon session alone still works, as the id sessionUser resolved", async () => {
+    const t = setup({ firebaseSession: appSession() });
+    const res = await t.call("authorize", { query: params() });
+    expect(res.body).toContain('value="allow">Allow</button>');
+    expect(res.body).not.toContain("Use an email code instead");
+    expect(await allow(t)).toBeTruthy();
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(USER);
+  });
+
+  it("email_code=1 skips the app's session: the Neon session's consent, carrying the flag to the Allow", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession });
+    const res = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: `${APP}; aw_session=s` });
+    expect(firebaseSession.user).not.toHaveBeenCalled();
+    expect(res.body).toContain("Signed in as a•••@umn.edu");
+    expect(res.body).toContain('name="email_code" value="1"');
+    const posted = await t.call("authorize", { method: "POST", cookie: `${APP}; aw_session=s`, body: { ...params(), email_code: "1", decision: "allow" }, headers: SAME_SITE });
+    expect(posted.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(USER);
+  });
+});
+
 describe("outcome logs", () => {
   it("names clients by kind and allowlisted CIMD host, never by a DCR id or another address", () => {
     expect(clientLabel(CLAUDE_CODE)).toBe("cimd:claude.ai");
@@ -1474,7 +1554,7 @@ describe("outcome logs", () => {
     await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: { "sec-fetch-site": "cross-site" } });
     await t.call("authorize", { query: params({ client_id: "https://evil.example/client.json" }) });
     expect(outcomes()).toEqual([
-      "[oauth] authorize: signin shown client=dcr",
+      "[oauth] authorize: signin redirect client=dcr",
       "[oauth] authorize: consent shown client=dcr",
       "[oauth] authorize: code issued client=dcr",
       "[oauth] authorize: denied client=dcr",

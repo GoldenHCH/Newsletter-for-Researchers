@@ -1,0 +1,23 @@
+import { serverReturn } from './sign-in.constants';
+
+export function serverReturnUrl(returnUrl: string | null, origin: string): string | null {
+  if (!returnUrl || !returnUrl.startsWith('/') || returnUrl.startsWith('//') || /[\s\\]/.test(returnUrl)) {
+    return null;
+  }
+
+  try {
+    const url = new URL(returnUrl, origin);
+    const allowed = (serverReturn.PATHS as readonly string[]).includes(url.pathname);
+
+    return url.origin === origin && allowed && url.search ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
+}
+
+export function emailCodeUrl(returnUrl: string, origin: string): string {
+  const url = new URL(returnUrl, origin);
+  url.searchParams.set(serverReturn.EMAIL_CODE_PARAM, '1');
+
+  return `${url.pathname}${url.search}`;
+}

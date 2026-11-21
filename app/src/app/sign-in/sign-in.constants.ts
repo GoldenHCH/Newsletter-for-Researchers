@@ -2,21 +2,26 @@ export const signInCopy = {
   HEADLINE: 'Reading for what you are stuck on, in the order that helps.',
   TAGLINE: 'Tell your assistant what you are stuck on. Each week, Afterword sends the papers and posts that help, in the order to read them.',
   GOOGLE: 'Continue with Google',
-  DEMO: 'Use the demo account',
-  DEMO_SUBMIT: 'Sign in',
-  DEMO_EMAIL: 'demo@afterword.fyi',
-  DEMO_HINT: 'Trying it out? The demo account already has notes and a briefing.',
+  EMAIL_CODE: 'Use an email code instead',
   SAMPLE_KICKER: 'Sample briefing',
-  PASSWORD_HINT: 'Password is in the submission notes.',
   SAMPLE_NOTE_LABEL: 'Stuck on',
   SAMPLE_NOTE: 'Intercoder reliability in reflexive thematic analysis of my interview transcripts.',
   STEPS_LABEL: 'How it works',
   ERROR_GENERIC: 'We could not sign you in. Please try again.',
-  ERROR_CREDENTIALS: 'That email and password did not match. Please check them and try again.',
   ERROR_NETWORK: 'We could not reach the sign-in service. Check your connection and try again.',
+  ERROR_STALE_SIGN_IN: 'To connect your assistant, continue with Google once more.',
+  ERROR_CONNECT: 'We could not connect your assistant just now. Please try again.',
 } as const;
 
 export const ignoredSignInErrorCodes = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'] as const;
+
+export const serverReturn = {
+  SESSION_URL: '/api/session',
+  PATHS: ['/oauth/authorize'],
+  EMAIL_CODE_PARAM: 'email_code',
+  STALE_SIGN_IN: 'stale_sign_in',
+  NETWORK_ERROR: 'auth/network-request-failed',
+} as const;
 
 export const signInSteps = [
   'Your assistant notes what you are stuck on as you work.',

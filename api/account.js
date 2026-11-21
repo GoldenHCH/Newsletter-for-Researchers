@@ -1,5 +1,6 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
 import { renderAccountPage, renderSignInPage } from "../src/accountPages.js";
+import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
@@ -18,6 +19,17 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 // aw_ref cookie for 30 days and goes to /connect, so an account the visitor
 // makes is credited to the inviter (api/verify.js, src/referrals.js). A code
 // of the wrong shape goes to /connect with no cookie.
+//
+// /api/session (vercel.json rewrites it to ?session=1; it lives here because
+// the Hobby plan's 12 functions are all taken): the Firebase session for the
+// server pages (src/firebaseSession.js). The app's sign-in posts here before
+// sending the reader back to /oauth/authorize.
+//   POST   { idToken }  a recent sign-in's ID token → 204 and the __session
+//                       cookie; 400 no_token, 401 invalid_token or
+//                       stale_sign_in (sign in again), 403 cross_site, 503.
+//   DELETE              clears the cookie and revokes the reader's refresh
+//                       tokens → 204.
+// Both must come from this site (src/accounts.js sameOriginPost).
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
@@ -28,9 +40,35 @@ export function createHandler({
   notes = () => defaultNoteStore(),
   oauth = () => defaultOAuthStore(),
   referrals = () => defaultReferralStore(),
+  firebaseSession = () => defaultFirebaseSession(env),
   now = () => new Date(),
   env = process.env,
 } = {}) {
+  async function session(req, res) {
+    const fail = (status, error) => send(res, status, { json: { error } });
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return send(res, 405, { json: { error: "method_not_allowed" }, headers: { Allow: "POST, DELETE" } });
+    }
+    if (!sameOriginPost(req)) return fail(403, "cross_site");
+    const cleared = { "Set-Cookie": firebaseSessionCookie("") };
+    try {
+      if (req.method === "DELETE") {
+        await firebaseSession().end(readCookie(req, FIREBASE_SESSION_COOKIE));
+        return send(res, 204, { html: "", headers: cleared });
+      }
+      const cookie = await firebaseSession().start(readBody(req).idToken);
+      return send(res, 204, { html: "", headers: { "Set-Cookie": firebaseSessionCookie(cookie) } });
+    } catch (err) {
+      if (err instanceof SessionError) {
+        console.log(`[session] refused: ${err.code}`);
+        return fail(err.code === "no_token" ? 400 : 401, err.code);
+      }
+      console.error(`[session] ${err.message}`);
+      // A sign-out that couldn't revoke still clears this browser's cookie.
+      return send(res, 503, { json: { error: "unavailable" }, headers: req.method === "DELETE" ? cleared : {} });
+    }
+  }
+
   // The connector's half of the page. Null when it can't be loaded (say,
   // before migration 008 has run), so the rest of the page still shows.
   async function connector(userId) {
@@ -68,6 +106,7 @@ export function createHandler({
   }
 
   return async function handler(req, res) {
+    if (req.query?.session !== undefined) return session(req, res);
     const code = req.method === "GET" ? req.query?.invite : undefined;
     if (code !== undefined) return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     const token = readCookie(req, SESSION_COOKIE);

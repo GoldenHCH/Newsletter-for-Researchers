@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { hash, normalizeEmail } from "./accounts.js";
+import { defaultResolver } from "./identity.js";
 
 // Invites that raise the connector's per-account limits
 // (db/migrations/009_referrals.sql). A reader's invite link is
@@ -47,7 +48,10 @@ export const emailKey = (email) => hash(canonicalEmail(email));
 export const refCookie = (code) => `${REF_COOKIE}=${code}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${REF_DAYS * 24 * 3600}`;
 export const clearRefCookie = () => `${REF_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 
-export function createReferralStore(sql) {
+// resolveUid: a user id → the reader's Firebase uid (src/identity.js). The
+// other methods are called with an id already resolved (a session or an
+// access token); attribute gets the id of a code sign-in, so it resolves.
+export function createReferralStore(sql, { resolveUid = async (id) => id } = {}) {
   return {
     // The account's invite code, made the first time it is needed. Null when
     // there is no account row.
@@ -61,10 +65,13 @@ export function createReferralStore(sql) {
     // Records a new account as the referral of the code's owner. Refused for
     // an unknown code, the owner's own account or inbox, and an inbox that
     // was already someone's referral. True when recorded.
-    async attribute(refereeId, code, email) {
+    async attribute(id, code, email) {
       if (!isCode(code)) return false;
+      const refereeId = await resolveUid(id);
+      // The owner's address: Neon Auth's while their row has a Neon id, else accounts.email.
       const [owner] = await sql`
-        select a.user_id, u.email from accounts a join neon_auth."user" u on u.id = a.user_id
+        select a.user_id, coalesce(u.email, a.email) as email
+        from accounts a left join neon_auth."user" u on u.id::text = a.user_id
         where a.referral_code = ${code}`;
       if (!owner || owner.user_id === refereeId) return false;
       if (canonicalEmail(owner.email) === canonicalEmail(email)) return false;
@@ -103,5 +110,5 @@ export function createReferralStore(sql) {
 
 export function defaultReferralStore(env = process.env) {
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  return createReferralStore(neon(env.DATABASE_URL));
+  return createReferralStore(neon(env.DATABASE_URL), { resolveUid: defaultResolver(env) });
 }
