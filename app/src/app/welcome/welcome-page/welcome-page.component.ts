@@ -1,5 +1,5 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, DestroyRef, inject } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,9 +10,11 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
-import { interval, timer } from 'rxjs';
+import { combineLatest, first, interval, timer } from 'rxjs';
 
+import { briefingsCopy } from '../../briefings/briefings.constants';
 import { BriefingsService } from '../../briefings/services/briefings.service';
+import { AuthService } from '../../core/services/auth.service';
 import { describeLimits } from '../../notes/notes.constants';
 import { callableErrorMessage, trimmedMinLength, trimmedRequired } from '../../notes/notes.helper';
 import {
@@ -68,6 +70,8 @@ export class WelcomePageComponent {
   private readonly _router = inject(Router);
   private readonly _sanitizer = inject(DomSanitizer);
   private readonly _formBuilder = inject(FormBuilder);
+  private readonly _host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly _injector = inject(Injector);
   private _firstBriefing: IFirstBriefing | null = null;
   private _buildEnteredAtMs = 0;
   private _isLoadingShown = false;
@@ -76,7 +80,7 @@ export class WelcomePageComponent {
 
   public readonly copy = welcomeCopy;
   public readonly clients = otherClients;
-  public readonly stages: readonly string[] = welcomeCopy.BUILD_STAGES;
+  public readonly stages: readonly string[] = briefingsCopy.BUILD_STAGES;
   public readonly prompt = buildOnboardingPrompt();
   public readonly installUrl = claudeInstallUrl();
   public readonly desktopUrl: SafeUrl = this._sanitizer.bypassSecurityTrustUrl(claudeDesktopUrl(this.prompt));
@@ -134,20 +138,25 @@ export class WelcomePageComponent {
       this._clearCopiedTimer();
     });
 
-    this._onboardingService.notes$.pipe(takeUntilDestroyed()).subscribe({
-      next: (notes) => this._onNotes(notes),
-      error: (error) => {
-        console.error('Failed to watch notes on Welcome', error);
-        this.notesError = welcomeCopy.NOTES_LOAD_ERROR;
-        this.hasLoadedNotes = true;
-        this._hideLoading();
-      },
-    });
+    inject(AuthService)
+      .uid$.pipe(first(), takeUntilDestroyed())
+      .subscribe((uid) => {
+        if (uid) {
+          this._onboardingService.markWelcomed(uid);
+        }
+      });
 
-    this._onboardingService.firstBriefing$.pipe(takeUntilDestroyed()).subscribe((firstBriefing) => {
-      this._firstBriefing = firstBriefing;
-      this._evaluateBuild();
-    });
+    combineLatest([this._onboardingService.notes$, this._onboardingService.firstBriefing$])
+      .pipe(takeUntilDestroyed())
+      .subscribe({
+        next: ([notes, firstBriefing]) => this._onState(notes, firstBriefing),
+        error: (error) => {
+          console.error('Failed to watch notes on Welcome', error);
+          this.notesError = welcomeCopy.NOTES_LOAD_ERROR;
+          this.hasLoadedNotes = true;
+          this._hideLoading();
+        },
+      });
 
     timer(welcomeConfig.DESCRIBE_OFFER_AFTER_MS)
       .pipe(takeUntilDestroyed())
@@ -162,7 +171,7 @@ export class WelcomePageComponent {
 
   public onShowDescribe(): void {
     this.saveError = '';
-    this.view = 'describe';
+    this._switchView('describe');
   }
 
   public onBackToConnect(): void {
@@ -171,7 +180,7 @@ export class WelcomePageComponent {
     }
 
     this.saveError = '';
-    this.view = 'connect';
+    this._switchView('connect');
   }
 
   public async onCopyPrompt(): Promise<void> {
@@ -198,7 +207,15 @@ export class WelcomePageComponent {
     this.isSubmitting = true;
 
     try {
-      await this._onboardingService.describeAndSave(this.describeForm.controls.text.value.trim());
+      const response = await this._onboardingService.describeAndSave(this.describeForm.controls.text.value.trim());
+
+      if (!response.noteId) {
+        console.error('describeWork returned no noteId, so the note was not saved', response);
+        this.saveError = welcomeCopy.DESCRIBE_NOT_SAVED;
+
+        return;
+      }
+
       this._enterBuilding();
     } catch (error) {
       console.error('Failed to describe and save work', error);
@@ -208,16 +225,26 @@ export class WelcomePageComponent {
     }
   }
 
-  private _onNotes(notes: INote[]): void {
+  private _onState(notes: INote[], firstBriefing: IFirstBriefing | null): void {
+    const isFirstState = !this.hasLoadedNotes;
+    this._firstBriefing = firstBriefing;
     this.notes = notes;
     this.notesError = '';
     this.hasLoadedNotes = true;
     this._hideLoading();
 
+    if (isFirstState && notes.length > 0 && !firstBriefing) {
+      void this._navigate(['/notes']);
+
+      return;
+    }
+
     if (notes.length > 0) {
       this.isDescribeOfferShown = false;
       this._enterBuilding();
     }
+
+    this._evaluateBuild();
   }
 
   private _enterBuilding(): void {
@@ -225,9 +252,28 @@ export class WelcomePageComponent {
       return;
     }
 
-    this.view = 'building';
     this._buildEnteredAtMs = Date.now();
+    this._switchView('building');
     this._evaluateBuild();
+  }
+
+  private _switchView(view: WelcomeView): void {
+    this.view = view;
+    afterNextRender(() => this._focusView(), { injector: this._injector });
+  }
+
+  private _focusView(): void {
+    const host = this._host.nativeElement;
+
+    if (this.view === 'describe') {
+      host.querySelector('textarea')?.focus();
+
+      return;
+    }
+
+    const heading = host.querySelector('h1');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus();
   }
 
   private _evaluateBuild(): void {
@@ -244,18 +290,29 @@ export class WelcomePageComponent {
     }
 
     if (this.outcome.kind === 'ready') {
-      void this._openBriefing(this.outcome.briefingId, this.outcome.warning);
+      const { briefingId, warning } = this.outcome;
+      this._briefingsService.setPendingWarning(warning ?? '');
+      void this._navigate(briefingId ? ['/briefings', briefingId] : ['/briefings']);
     }
   }
 
-  private async _openBriefing(briefingId: string | undefined, warning: string | undefined): Promise<void> {
+  private async _navigate(commands: string[]): Promise<void> {
     if (this._isNavigating) {
       return;
     }
 
     this._isNavigating = true;
-    this._briefingsService.setPendingWarning(warning ?? '');
-    await this._router.navigate(briefingId ? ['/briefings', briefingId] : ['/briefings']);
+
+    try {
+      const didNavigate = await this._router.navigate(commands);
+
+      if (!didNavigate) {
+        this._isNavigating = false;
+      }
+    } catch (error) {
+      console.error('Failed to leave Welcome', error);
+      this._isNavigating = false;
+    }
   }
 
   private _clearCopiedTimer(): void {

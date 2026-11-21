@@ -26,12 +26,16 @@ export class OnboardingService {
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
+  public markWelcomed(uid: string): void {
+    this._welcomeCheckedForUid = uid;
+  }
+
   public async shouldWelcome(uid: string): Promise<boolean> {
     if (this._welcomeCheckedForUid === uid) {
       return false;
     }
 
-    this._welcomeCheckedForUid = uid;
+    this.markWelcomed(uid);
     const anyNoteQuery = query(collection(firestore, collections.NOTES), where('userId', '==', uid), limit(1));
     const snapshot = await getDocs(anyNoteQuery);
 

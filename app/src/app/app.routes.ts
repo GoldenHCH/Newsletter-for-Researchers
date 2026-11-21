@@ -1,8 +1,8 @@
 import { Routes } from '@angular/router';
 
 import { authGuard } from './core/guards/auth.guard';
-import { onboardingGuard } from './core/guards/onboarding.guard';
 import { ShellComponent } from './core/shell/shell.component';
+import { onboardingGuard } from './welcome/welcome.guard';
 
 export const routes: Routes = [
   {

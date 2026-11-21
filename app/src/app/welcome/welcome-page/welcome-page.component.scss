@@ -12,11 +12,16 @@
   margin: var(--aw-space-3) 0;
 }
 
+.offer,
+.prompt-text {
+  border-left: 3px solid var(--aw-theme--primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--aw-theme--surface);
+}
+
 .offer {
   margin-bottom: var(--aw-space-5);
   padding: var(--aw-space-4) var(--aw-space-5);
-  border-left: 3px solid var(--aw-theme--primary);
-  background: var(--aw-theme--surface);
 }
 
 .offer-title,
@@ -59,21 +64,17 @@
 
 .step {
   display: flex;
+  align-items: baseline;
   gap: var(--aw-space-3);
 }
 
 .step-number {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--aw-theme--pill);
-  color: var(--aw-theme--primary);
-  font-size: var(--aw-text-base);
+  width: 20px;
+  font-family: var(--aw-font-heading);
+  font-size: var(--aw-text-lg);
   font-weight: 600;
+  color: var(--aw-theme--primary);
 }
 
 .step-body {
@@ -133,14 +134,12 @@
 
 .prompt-copy {
   flex: 0 0 auto;
-  margin-right: -8px;
+  margin-right: calc(-1 * var(--aw-space-2));
 }
 
 .prompt-text {
   margin: var(--aw-space-2) 0 0;
   padding: var(--aw-space-3) var(--aw-space-4);
-  border-left: 3px solid var(--aw-theme--primary);
-  background: var(--aw-theme--surface);
   font-size: var(--aw-text-base);
   line-height: 1.55;
   white-space: pre-wrap;
@@ -256,7 +255,7 @@
   display: flex;
   align-items: center;
   gap: var(--aw-space-3);
-  min-height: 36px;
+  padding: var(--aw-space-2) 0;
   font-size: var(--aw-text-base);
   color: var(--aw-theme--text-muted);
 
@@ -293,15 +292,6 @@
 .failed-banner {
   display: block;
   margin-top: var(--aw-space-3);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 
 @media (max-width: 599.98px) {

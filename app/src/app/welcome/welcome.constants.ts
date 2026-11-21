@@ -1,3 +1,5 @@
+import { describeLimits } from '../notes/notes.constants';
+
 export const afterwordUrls = {
   ORIGIN: 'https://afterword.fyi',
   SERVER: 'https://afterword.fyi/mcp',
@@ -15,16 +17,14 @@ export const onboardingPromptParagraphs = [
   "1. From what you know about my research, draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If you don't know enough about my research, ask me a few questions first.",
   [
     '2. Then set up a scheduled task that runs every day at 6 pm, called "Sync my research to Afterword", with these instructions:',
-    '"Look through my chats from the last 24 hours for research I worked on. First read my open Afterword notes. Save anything new I\'m working on or stuck on, update notes that have changed, and mark notes I\'ve solved as solved. Only save research problems. Skip personal matters and anything I didn\'t work on. If nothing changed, save nothing. When you save with record_work, set source to "daily_sync"."',
+    '"Look through my chats from the last 24 hours for research I worked on. First read my open Afterword notes. Save anything new I\'m working on or stuck on, update notes that have changed, and mark notes I\'ve solved as solved. Only save research problems. Skip personal matters and anything I didn\'t work on. If nothing changed, save nothing. When you call get_work_context, record_work or resolve_work, set source to \'daily_sync\'."',
     'Show me the task so I can schedule it.',
   ].join('\n'),
 ] as const;
 
 export const welcomeConfig = {
-  PROMPT_URL_LIMIT: 14000,
   DESCRIBE_OFFER_AFTER_MS: 5 * 60 * 1000,
   BUILD_TIMEOUT_MS: 10 * 60 * 1000,
-  STAGE_SECONDS: [0, 25, 60],
   COPIED_RESET_MS: 2500,
   TICK_MS: 1000,
   SHOWN_NOTES: 3,
@@ -44,7 +44,7 @@ export const welcomeCopy = {
   STEP_OPEN_WEB: 'Open in the browser instead',
   ALLOW_TOOLS:
     "When Claude asks, allow Afterword's tools. If they are set to “Always ask”, the daily sync can't save.",
-  PAID_PLAN: 'The daily sync is a scheduled task, which needs a paid Claude plan. On the Free plan everything else still works.',
+  PAID_PLAN: 'The daily sync is a scheduled task, which needs a paid Claude plan. Without a paid Claude plan, everything else still works.',
   PROMPT_LABEL: 'The message Claude gets',
   PROMPT_HINT: 'Claude shows you its notes before it saves anything.',
   COPY_BUTTON: 'Copy',
@@ -62,16 +62,17 @@ export const welcomeCopy = {
   DESCRIBE_LABEL: 'What are you working on, and where are you stuck?',
   DESCRIBE_HINT: 'Write it the way you would tell a colleague. A few sentences is plenty.',
   DESCRIBE_REQUIRED: 'Tell us a little about your work.',
-  DESCRIBE_TOO_SHORT: 'Add a few more words (at least 10 characters).',
-  DESCRIBE_TOO_LONG: 'Keep it under 2000 characters.',
+  DESCRIBE_TOO_SHORT: `Add a few more words (at least ${describeLimits.MIN_TEXT_CHARS} characters).`,
+  DESCRIBE_TOO_LONG: `Keep it under ${describeLimits.MAX_TEXT_CHARS} characters.`,
   DESCRIBE_BUTTON: 'Build my briefing',
   DESCRIBE_BACK: 'Back to Connect your AI',
   DESCRIBE_ERROR: "We couldn't save that as a note. Please try again.",
+  DESCRIBE_NOT_SAVED: "We couldn't save that as a note yet. Your text is still here, so try again in a minute.",
+  DESCRIBE_SUBMITTING: 'Saving your note',
   BUILD_TITLE: 'Building your first briefing',
   BUILD_SUBTITLE: 'Papers and posts for what you are stuck on, in reading order. About a minute or two.',
   BUILD_NOTES_LABEL: 'From your note',
   BUILD_NOTES_LABEL_MANY: 'From your notes',
-  BUILD_STAGES: ['Reading your notes', 'Finding papers and posts', 'Putting them in reading order'],
   BUILD_STAGES_LABEL: 'Build progress',
   BUILD_EMAIL: 'It also arrives by email, so you can close this tab.',
   BUILD_FAILED_KICKER: 'Your first briefing did not finish',
@@ -89,25 +90,25 @@ export const otherClients = [
   {
     name: 'ChatGPT',
     text: "Most ChatGPT plans can't add a custom connector yet, so describe your work here instead. On a Business, Enterprise or Edu workspace, an admin can add it.",
-    url: `${afterwordUrls.CONNECT}#add-heading`,
+    url: `${afterwordUrls.CONNECT}#chatgpt`,
     offersDescribe: true,
   },
   {
     name: 'Claude Code',
     text: 'Add it with one command, then run /mcp to sign in.',
-    url: `${afterwordUrls.CONNECT}#prompts-heading`,
+    url: `${afterwordUrls.CONNECT}#claude-code`,
     offersDescribe: false,
   },
   {
     name: 'Cursor',
     text: 'Add it with one link, then sign in from your browser.',
-    url: `${afterwordUrls.CONNECT}#config-cursor`,
+    url: `${afterwordUrls.CONNECT}#cursor`,
     offersDescribe: false,
   },
   {
     name: 'Grok',
     text: 'Add a custom connector at grok.com, then sign in.',
-    url: `${afterwordUrls.CONNECT}#address-grok`,
+    url: `${afterwordUrls.CONNECT}#grok`,
     offersDescribe: false,
   },
 ] as const;

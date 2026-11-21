@@ -66,7 +66,7 @@
 
       <div class="prompt">
         <div class="prompt-head">
-          <h3 class="prompt-label" id="prompt-label">{{ copy.PROMPT_LABEL }}</h3>
+          <h3 class="prompt-label">{{ copy.PROMPT_LABEL }}</h3>
           <button mat-button type="button" class="prompt-copy" (click)="onCopyPrompt()">
             <div class="aw-btn-content">
               <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
@@ -74,9 +74,9 @@
             </div>
           </button>
         </div>
-        <p class="prompt-text" aria-labelledby="prompt-label">{{ prompt }}</p>
+        <p class="prompt-text">{{ prompt }}</p>
         <p class="prompt-hint">{{ copy.PROMPT_HINT }}</p>
-        <span class="visually-hidden" aria-live="polite">{{ isCopied ? copy.COPIED : '' }}</span>
+        <span class="cdk-visually-hidden" aria-live="polite">{{ isCopied ? copy.COPIED : '' }}</span>
         @if (copyError) {
           <aw-alert-banner class="banner" [message]="copyError" (dismissed)="copyError = ''"></aw-alert-banner>
         }
@@ -130,7 +130,13 @@
     }
 
     <div class="describe-actions">
-      <button mat-flat-button type="submit" class="describe-submit" [disabled]="describeForm.invalid || isSubmitting">
+      <button
+        mat-flat-button
+        type="submit"
+        class="describe-submit"
+        [disabled]="describeForm.invalid || isSubmitting"
+        [attr.aria-label]="isSubmitting ? copy.DESCRIBE_SUBMITTING : null"
+      >
         @if (isSubmitting) {
           <mat-spinner diameter="20"></mat-spinner>
         } @else {
@@ -182,25 +188,27 @@
       </div>
     </section>
   } @else {
-    <ol class="stages" [attr.aria-label]="copy.BUILD_STAGES_LABEL" role="status">
-      @for (stage of stages; track stage; let index = $index) {
-        <li
-          class="stage"
-          [class.stage--done]="index < stageIndex"
-          [class.stage--current]="index === stageIndex"
-          [attr.aria-current]="index === stageIndex ? 'step' : null"
-        >
-          @if (index < stageIndex) {
-            <mat-icon class="stage-icon" aria-hidden="true">check</mat-icon>
-          } @else if (index === stageIndex) {
-            <mat-spinner class="stage-icon" diameter="18" aria-hidden="true"></mat-spinner>
-          } @else {
-            <span class="stage-icon stage-dot" aria-hidden="true"></span>
-          }
-          <span>{{ stage }}</span>
-        </li>
-      }
-    </ol>
+    <div role="status">
+      <ol class="stages" [attr.aria-label]="copy.BUILD_STAGES_LABEL">
+        @for (stage of stages; track stage; let index = $index) {
+          <li
+            class="stage"
+            [class.stage--done]="index < stageIndex"
+            [class.stage--current]="index === stageIndex"
+            [attr.aria-current]="index === stageIndex ? 'step' : null"
+          >
+            @if (index < stageIndex) {
+              <mat-icon class="stage-icon" aria-hidden="true">check</mat-icon>
+            } @else if (index === stageIndex) {
+              <mat-spinner class="stage-icon" diameter="18" aria-hidden="true"></mat-spinner>
+            } @else {
+              <span class="stage-icon stage-dot" aria-hidden="true"></span>
+            }
+            <span>{{ stage }}</span>
+          </li>
+        }
+      </ol>
+    </div>
     <p class="build-email">{{ copy.BUILD_EMAIL }}</p>
   }
 }

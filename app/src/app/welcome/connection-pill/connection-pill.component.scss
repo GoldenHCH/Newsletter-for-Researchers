@@ -5,20 +5,15 @@
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--aw-space-1);
   margin: 0;
-  padding: var(--aw-space-1) var(--aw-space-3);
-  border-radius: 6px;
+  padding: var(--aw-space-1) var(--aw-space-2);
+  border-radius: 3px;
   background: var(--aw-theme--pill);
   color: var(--aw-theme--on-pill);
-  font-size: var(--aw-text-sm);
+  font-size: 14px;
   line-height: 20px;
   overflow-wrap: anywhere;
-
-  &--connected {
-    color: var(--aw-theme--primary);
-    font-weight: 600;
-  }
 }
 
 .pill-icon {

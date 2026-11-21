@@ -102,7 +102,7 @@ declare namespace Afterword.Firestore {
   }
 
   namespace Onboarding {
-    type FirstBriefingStatus = 'building' | 'ready' | 'failed' | 'skipped';
+    type FirstBriefingStatus = Briefing.BriefingStatus | 'skipped';
 
     interface IFirstBriefing {
       status: FirstBriefingStatus;
@@ -116,7 +116,8 @@ declare namespace Afterword.Firestore {
 
     interface IOnboarding {
       id?: string;
-      firstBriefing?: IFirstBriefing;
+      userId: string;
+      firstBriefing: IFirstBriefing;
     }
   }
 

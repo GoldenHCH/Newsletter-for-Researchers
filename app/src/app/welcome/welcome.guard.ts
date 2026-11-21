@@ -2,8 +2,8 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, first, from, map, of, switchMap } from 'rxjs';
 
-import { OnboardingService } from '../../welcome/services/onboarding.service';
-import { AuthService } from '../services/auth.service';
+import { AuthService } from '../core/services/auth.service';
+import { OnboardingService } from './services/onboarding.service';
 
 export const onboardingGuard: CanActivateFn = () => {
   const router = inject(Router);

@@ -1,3 +1,4 @@
+import { briefingsConfig } from '../briefings/briefings.constants';
 import { afterwordUrls, claudeUrls, onboardingPromptParagraphs, welcomeConfig, welcomeCopy } from './welcome.constants';
 import { BuildOutcome } from './welcome.types';
 
@@ -30,7 +31,7 @@ export function maskEmail(email: string): string {
 }
 
 export function buildStageIndex(elapsedSeconds: number): number {
-  const startTimes: readonly number[] = welcomeConfig.STAGE_SECONDS;
+  const startTimes: readonly number[] = briefingsConfig.STAGE_SECONDS;
 
   return Math.max(0, startTimes.filter((startsAt) => elapsedSeconds >= startsAt).length - 1);
 }
