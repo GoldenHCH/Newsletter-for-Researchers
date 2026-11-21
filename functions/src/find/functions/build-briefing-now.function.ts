@@ -1,9 +1,11 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { SendBriefingService } from '../../brief/send-briefing.service';
 import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
-import { BriefingBuilderService } from '../services/briefing-builder.service';
+import { IBriefingRunResult } from '../services/briefing-runner.interfaces';
+import { BriefingRunnerService } from '../services/briefing-runner.service';
+import { firstBriefingMessages } from '../services/first-briefing.constants';
+import { FirstBriefingService } from '../services/first-briefing.service';
 
 export const buildBriefingNow = onCall<
   Afterword.Types.IBuildBriefingNowRequest,
@@ -15,27 +17,19 @@ export const buildBriefingNow = onCall<
     throw new HttpsError('unauthenticated', 'Please sign in to build your briefing.');
   }
 
-  let briefingId: string;
-  let sourceWarning: string | undefined;
+  if (await new FirstBriefingService().isInProgress(userId)) {
+    logger.info('buildBriefingNow skipped: first briefing in progress', { userId });
+    throw new HttpsError('unavailable', firstBriefingMessages.IN_PROGRESS);
+  }
+
+  let result: IBriefingRunResult;
 
   try {
-    const builder = new BriefingBuilderService();
-    briefingId = await builder.build(userId);
-    const briefing = await builder.loadBriefing(briefingId);
-
-    if (briefing.status === 'failed') {
-      return { briefingId, warning: briefing.error };
-    }
-
-    sourceWarning = briefing.warning;
+    result = await new BriefingRunnerService().buildAndSend(userId);
   } catch (error) {
     logger.error('buildBriefingNow failed', { userId, error: error instanceof Error ? error.message : String(error) });
     throw new HttpsError('internal', 'We could not build your briefing. Please try again in a minute.');
   }
 
-  const outcome = await new SendBriefingService().explainAndSend(briefingId);
-
-  const warning = [sourceWarning, outcome.warning].filter((message): message is string => !!message).join(' ');
-
-  return warning ? { briefingId, warning } : { briefingId };
+  return result.warning ? { briefingId: result.briefingId, warning: result.warning } : { briefingId: result.briefingId };
 });
