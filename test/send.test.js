@@ -536,9 +536,10 @@ describe("store.sendReaders", () => {
     await createStore(sql).sendReaders();
     const { text, values } = calls[0];
     expect(values).toEqual([]);
-    expect(text).toContain('u."emailVerified" = true and a.unsubscribed_at is null');
+    expect(text).toContain('(case when u.id is null then a.email is not null else u."emailVerified" = true end) and a.unsubscribed_at is null');
+    expect(text).toContain('left join neon_auth."user" u on u.id::text = a.user_id');
     expect(text).toContain("join follows f on f.user_id = a.user_id");
-    for (const col of ["a.working_on", "a.working_on_saved_at", "a.working_on_cleared_at", "a.unsubscribe_token", "u.email"]) expect(text).toContain(col);
+    for (const col of ["a.working_on", "a.working_on_saved_at", "a.working_on_cleared_at", "a.unsubscribe_token", "coalesce(u.email, a.email) as email"]) expect(text).toContain(col);
     expect(text).toContain("order by f.created_at desc");
   });
 });

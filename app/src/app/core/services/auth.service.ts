@@ -1,17 +1,12 @@
 import { Injectable } from '@angular/core';
-import {
-  GoogleAuthProvider,
-  User,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
+import { GoogleAuthProvider, User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Observable, distinctUntilChanged, map, shareReplay } from 'rxjs';
 
 import { auth, firestore } from '../firebase';
 import { collections } from '../firebase.constants';
+import { serverSession } from './auth.constants';
+import { signOutEverywhere } from './auth.helper';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -39,9 +34,26 @@ export class AuthService {
     await this._completeSignIn(credential.user);
   }
 
-  public async signInWithDemo(email: string, password: string): Promise<void> {
-    const credential = await signInWithEmailAndPassword(auth, email, password);
-    await this._completeSignIn(credential.user);
+  public async startServerSession(): Promise<void> {
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw Object.assign(new Error('Not signed in'), { code: 'no_token' });
+    }
+
+    const idToken = await user.getIdToken();
+    const response = await fetch(serverSession.URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+
+      throw Object.assign(new Error(`Session refused: ${response.status}`), { code: body.error ?? 'unavailable' });
+    }
   }
 
   public async ensureProfile(user: User): Promise<void> {
@@ -55,7 +67,10 @@ export class AuthService {
 
   public async signOut(): Promise<void> {
     this._profileEnsuredForUid = null;
-    await signOut(auth);
+    await signOutEverywhere(
+      () => fetch(serverSession.URL, { method: 'DELETE', credentials: 'same-origin' }),
+      () => signOut(auth),
+    );
   }
 
   private async _completeSignIn(user: User): Promise<void> {

@@ -28,7 +28,11 @@ ${emailStep({ mode: "signin", returnTo })}
 }
 
 // params: the checked authorize request, posted back with the reader's choice.
-export function renderConsentPage({ client, email, redirectUri, params }) {
+// continueAs: the reader came signed in from the app (a Firebase session), so
+// the Allow button names the account it connects: "Continue as a•••@umn.edu".
+// emailCodeUrl: where "Use an email code instead" goes, for a reader who
+// wants to connect another account.
+export function renderConsentPage({ client, email, redirectUri, params, continueAs = false, emailCodeUrl = null }) {
   const destination = privateRedirectName(redirectUri) || hostOf(redirectUri);
   const unverified =
     client.kind === "dcr"
@@ -62,9 +66,9 @@ ${unverified}${local}<section class="prose">
 </section>
 <form class="consent" method="post" action="/oauth/authorize">
 ${fields}
-<button class="button" type="submit" name="decision" value="allow">Allow</button>
+<button class="button" type="submit" name="decision" value="allow">${continueAs ? `Continue as ${escapeHtml(maskEmail(email))}` : "Allow"}</button>
 <div class="actions"><button class="linkbutton" type="submit" name="decision" value="cancel">Cancel</button></div>
-</form>`;
+</form>${emailCodeUrl ? `\n<p class="next">Not you? <a href="${escapeHtml(emailCodeUrl)}">Use an email code instead</a>.</p>` : ""}`;
   return layout({ title: "Connect an AI assistant · Afterword", body, footer });
 }
 

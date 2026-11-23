@@ -103,12 +103,12 @@ describe("codes, links and cookies", () => {
 });
 
 describe("the referral store", () => {
-  const owner = (email = "golden@byu.edu", user_id = USER) => ({ "select a.user_id, u.email from accounts": () => [{ user_id, email }] });
+  const owner = (email = "golden@byu.edu", user_id = USER) => ({ "select a.user_id, coalesce(u.email, a.email) as email from accounts": () => [{ user_id, email }] });
 
   it("records a new account as the code owner's referral", async () => {
     const { sql, queries } = fakeSql({ ...owner(), "insert into referrals": () => [{ referee_id: FRIEND }] });
     expect(await createReferralStore(sql).attribute(FRIEND, CODE, "Bo@UMN.edu")).toBe(true);
-    expect(queries[0].values).toEqual([CODE]);
+    expect(queries[0].values).toEqual([CODE, CODE]);
     expect(queries[1].text).toContain("on conflict do nothing returning referee_id");
     expect(queries[1].values).toEqual([FRIEND, USER, hash("bo@umn.edu")]);
   });

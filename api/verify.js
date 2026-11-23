@@ -13,7 +13,8 @@ import {
   sessionCookie,
   wantsJson,
 } from "../src/accounts.js";
-import { codeStep, doneStep, emailStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { codeStep, doneStep, emailStep, errorStep, renderStepPage, requestedStep, requestStepPage } from "../src/followForm.js";
+import { isUnverified } from "../src/identity.js";
 import { safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 import { REF_COOKIE, clearRefCookie, defaultReferralStore } from "../src/referrals.js";
@@ -81,7 +82,9 @@ export function createHandler({
         throw new Error(`Neon Auth ${result.status}: ${result.data?.code ?? "no session"}`);
       }
       // Picking their name on the paper's author list is the author claim.
-      const followed = await store().follow(userId, dois, author || Boolean(request?.authorId));
+      // The store keys the account by the reader's Firebase uid (resolved from
+      // this Neon id) and keeps the verified address for the weekly send.
+      const followed = await store().follow(userId, dois, author || Boolean(request?.authorId), email);
       if (request) created = Boolean(await store().createPageRequest(userId, request));
       if (followed?.created && invite) {
         try {
@@ -96,6 +99,8 @@ export function createHandler({
       session = result.data;
     } catch (err) {
       console.error(`[verify] ${err.message}`);
+      // An unverified app account holds this email (src/identity.js): retrying the code can't help.
+      if (isUnverified(err)) return reply(409, errorStep("unverified_email"), "unverified_email");
       return reply(502, codeStep({ email, dois, author, mode, request, returnTo, error: "send_failed" }), "send_failed");
     }
 

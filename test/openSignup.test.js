@@ -467,7 +467,7 @@ describe("POST /api/signup and /api/verify with a page request", () => {
     const store = fakeStore();
     const res = fakeRes();
     await verifyHandler({ store: () => store, auth: () => fakeAuth() })(post({ ...body, code: "123456" }), res);
-    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true);
+    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true, "ann@umn.edu");
     expect(store.createPageRequest).toHaveBeenCalledWith(USER, { doi: DOI, authorId: "A1001" });
     expect(res.statusCode).toBe(200);
     expect(res.headers["set-cookie"]).toMatch(/^aw_session=sess-token;/);
@@ -488,7 +488,7 @@ describe("POST /api/signup and /api/verify with a page request", () => {
     const store = fakeStore();
     const res = fakeRes();
     await verifyHandler({ store: () => store, auth: () => fakeAuth() })(post({ email: "ann@umn.edu", later: "1", code: "123456" }), res);
-    expect(store.follow).toHaveBeenCalledWith(USER, [], false);
+    expect(store.follow).toHaveBeenCalledWith(USER, [], false, "ann@umn.edu");
     expect(store.createPageRequest).toHaveBeenCalledWith(USER, { later: true });
     expect(res.json.html).toContain("You’re on the list.");
   });
@@ -509,7 +509,7 @@ describe("POST /api/signup and /api/verify with a page request", () => {
     const res = fakeRes();
     await verifyHandler({ store: () => store, auth: () => fakeAuth() })(post({ ...body, doi: [DOI, PROCEEDINGS_DOI], code: "123456" }), res);
     expect(store.createPageRequest).not.toHaveBeenCalled();
-    expect(store.follow).toHaveBeenCalledWith(USER, [PROCEEDINGS_DOI], false);
+    expect(store.follow).toHaveBeenCalledWith(USER, [PROCEEDINGS_DOI], false, "ann@umn.edu");
     expect(res.json.html).toContain("First briefing");
   });
 });
@@ -613,7 +613,8 @@ describe("page_requests in Postgres", () => {
     expect((await store.pageRequest(USER)).page_id).toBe(PAGE_ID);
     expect(one.calls[0].text).toContain("from page_requests where user_id =");
     await store.requestById(7);
-    expect(one.calls[1].text).toContain('join neon_auth."user" u on u.id = r.user_id');
+    expect(one.calls[1].text).toContain('left join neon_auth."user" u on u.id::text = r.user_id left join accounts a on a.user_id = r.user_id');
+    expect(one.calls[1].text).toContain("coalesce(u.email, a.email) as email");
     expect(await store.setRequestStatus(7, "ready")).toBe(true);
     expect(one.calls[2].text).toContain("update page_requests set status =");
     expect(await createStore(fakeSql([]).sql).setRequestStatus(9, "ready")).toBe(false);

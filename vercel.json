@@ -30,6 +30,14 @@
       "destination": "/api/account"
     },
     {
+      "source": "/api/session",
+      "destination": "/api/account?session=1"
+    },
+    {
+      "source": "/api/connection",
+      "destination": "/api/account?connection=1"
+    },
+    {
       "source": "/invite/:code",
       "destination": "/api/account?invite=:code"
     },
