@@ -1,6 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { hash } from "./accounts.js";
-import { NOTES_COLLECTION, NOTE_SOURCE_MCP } from "./contract.js";
+import { NOTES_COLLECTION, NOTE_SOURCE_DAILY_SYNC, NOTE_SOURCE_MCP } from "./contract.js";
 import { createFirebaseUserFor, createResolver } from "./identity.js";
 import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 
@@ -14,7 +14,8 @@ import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 // from before. uidFor (the resolver) turns either into the uid. Pausing stays
 // in Neon (accounts.work_paused), next to the rest of the account.
 //
-// Documents carry exactly the app's INote fields, with source "mcp". The app
+// Documents carry exactly the app's INote fields, with source "mcp", or
+// "daily_sync" when the reader's scheduled sync task saved them. The app
 // shows a note until the reader resolves or deletes it. Both caps hold: the
 // open notes are counted in Firestore, the day's saves in Neon (see record).
 //
@@ -34,7 +35,9 @@ export function toDoc(uid, note, now = Timestamp.now()) {
   for (const field of ["detail", "angle"]) if (note[field]) doc[field] = note[field];
   doc.keywords = (note.keywords ?? []).filter(Boolean);
   if (note.project) doc.project = note.project;
-  return { ...doc, status: "open", source: NOTE_SOURCE_MCP, createdAt: now };
+  // "daily_sync" when the reader's daily task saved it (api/mcp.js), else "mcp".
+  const source = note.source === NOTE_SOURCE_DAILY_SYNC ? NOTE_SOURCE_DAILY_SYNC : NOTE_SOURCE_MCP;
+  return { ...doc, status: "open", source, createdAt: now };
 }
 
 // A document as src/work.js's contextText and focusAngles read an item.

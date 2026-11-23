@@ -13,7 +13,7 @@ declare namespace Afterword.Firestore {
   namespace Note {
     type NoteKind = 'working_on' | 'stuck' | 'question';
     type NoteStatus = 'open' | 'resolved';
-    type NoteSource = 'mcp' | 'app';
+    type NoteSource = 'mcp' | 'app' | 'daily_sync';
 
     interface INote {
       id?: string;
@@ -28,6 +28,12 @@ declare namespace Afterword.Firestore {
       source: NoteSource;
       createdAt: Timestamp;
       resolvedAt?: Timestamp;
+    }
+  }
+
+  namespace Settings {
+    interface ISettings {
+      dailySyncPaused?: boolean;
     }
   }
 
