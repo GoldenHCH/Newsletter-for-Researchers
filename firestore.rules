@@ -41,6 +41,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /onboarding/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
     match /items/{itemId} {
       allow read: if isSignedIn();
       allow write: if false;

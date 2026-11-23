@@ -5,6 +5,7 @@ export const collections = {
   ITEMS: 'items',
   BRIEFINGS: 'briefings',
   LIBRARY: 'library',
+  ONBOARDING: 'onboarding',
 } as const;
 
 export const demoUser = {

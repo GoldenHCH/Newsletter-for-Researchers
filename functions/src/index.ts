@@ -6,6 +6,7 @@ if (getApps().length === 0) {
 
 export { seedDemo } from './seed/functions/seed-demo.function';
 export { buildBriefingNow } from './find/functions/build-briefing-now.function';
+export { buildFirstBriefing } from './find/functions/build-first-briefing.function';
 export { weeklyBriefing } from './brief/functions/weekly-briefing.function';
 export { describeWork } from './notes/functions/describe-work.function';
 export { saveItem } from './library/functions/save-item.function';
