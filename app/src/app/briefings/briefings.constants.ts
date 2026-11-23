@@ -59,6 +59,7 @@ export const backendErrorCodes = {
   NOT_FOUND: 'functions/not-found',
   PERMISSION_DENIED: 'functions/permission-denied',
   INVALID_ARGUMENT: 'functions/invalid-argument',
+  UNAVAILABLE: 'functions/unavailable',
 } as const;
 
 export const deadlineExceededCode = 'functions/deadline-exceeded';
