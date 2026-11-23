@@ -50,5 +50,22 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow write: if false;
     }
+
+    // Server-only: the connector, the server pages and the weekly email
+    // (src/firestoreSchema.js). Unmatched paths are denied anyway; these say
+    // so on purpose, so a later rule can't open them by accident.
+    match /accounts/{id} { allow read, write: if false; }
+    match /follows/{id} { allow read, write: if false; }
+    match /sendLog/{id} { allow read, write: if false; }
+    match /pageRequests/{id} { allow read, write: if false; }
+    match /referrals/{id} { allow read, write: if false; }
+    match /mcpCalls/{id} { allow read, write: if false; }
+    match /oauthClients/{id} { allow read, write: if false; }
+    match /oauthFamilies/{id} { allow read, write: if false; }
+    match /oauthCodes/{id} { allow read, write: if false; }
+    match /oauthTokens/{id} { allow read, write: if false; }
+    match /scans/{id} { allow read, write: if false; }
+    match /clicks/{id} { allow read, write: if false; }
+    match /emailClicks/{id} { allow read, write: if false; }
   }
 }
