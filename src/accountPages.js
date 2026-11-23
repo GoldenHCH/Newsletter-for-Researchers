@@ -87,11 +87,11 @@ export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl)) 
   const url = escapeHtml(serverUrl);
   const own = escapeHtml(accountUrl);
   return `<ul class="guides">
-<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
-<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
-<li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-<li><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
-<li><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
+<li id="claude"><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
+<li id="claude-code"><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
+<li id="chatgpt"><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+<li id="cursor"><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
+<li id="grok"><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code></li>
 </ul>`;
