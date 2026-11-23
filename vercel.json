@@ -90,6 +90,10 @@
       "destination": "/"
     },
     {
+      "source": "/welcome",
+      "destination": "/"
+    },
+    {
       "source": "/briefings",
       "destination": "/"
     },

@@ -1,0 +1,214 @@
+@if (!hasLoadedNotes) {
+  <aw-skeleton-list [count]="2" [label]="copy.CONNECT_TITLE"></aw-skeleton-list>
+} @else if (view === 'connect') {
+  <!-- Screen 2: connect your AI -->
+  <aw-screen-toolbar [title]="copy.CONNECT_TITLE" [subtitle]="copy.CONNECT_SUBTITLE"></aw-screen-toolbar>
+
+  <aw-connection-pill class="status" [status]="(connectionStatus$ | async) ?? waitingStatus"></aw-connection-pill>
+
+  @if (notesError) {
+    <aw-alert-banner class="banner" [message]="notesError"></aw-alert-banner>
+  }
+
+  @if (isDescribeOfferShown) {
+    <section class="offer" role="status" aria-labelledby="offer-title">
+      <h2 class="offer-title" id="offer-title">{{ copy.OFFER_TITLE }}</h2>
+      <p class="offer-text">{{ copy.OFFER_TEXT }}</p>
+      <button mat-stroked-button type="button" class="offer-button" (click)="onShowDescribe()">
+        <div class="aw-btn-content">
+          <mat-icon>edit_note</mat-icon>
+          <span>{{ copy.OFFER_BUTTON }}</span>
+        </div>
+      </button>
+    </section>
+  }
+
+  <mat-card class="aw-card claude-card" appearance="outlined">
+    <mat-card-content>
+      <h2 class="card-title">{{ copy.CLAUDE_TITLE }}</h2>
+
+      <ol class="steps">
+        <li class="step">
+          <span class="step-number" aria-hidden="true">1</span>
+          <div class="step-body">
+            <h3 class="step-title">{{ copy.STEP_ADD_TITLE }}</h3>
+            <p class="step-text">{{ copy.STEP_ADD_TEXT }}</p>
+            <a mat-flat-button class="step-button" [href]="installUrl" target="_blank" rel="noopener">
+              <div class="aw-btn-content">
+                <mat-icon>add_link</mat-icon>
+                <span>{{ copy.STEP_ADD_BUTTON }}</span>
+              </div>
+            </a>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-number" aria-hidden="true">2</span>
+          <div class="step-body">
+            <h3 class="step-title">{{ copy.STEP_OPEN_TITLE }}</h3>
+            <p class="step-text">{{ copy.STEP_OPEN_TEXT }}</p>
+            <a mat-stroked-button class="step-button" [href]="desktopUrl">
+              <div class="aw-btn-content">
+                <mat-icon>open_in_new</mat-icon>
+                <span>{{ copy.STEP_OPEN_BUTTON }}</span>
+              </div>
+            </a>
+            <p class="step-alt">
+              <a [href]="webUrl" target="_blank" rel="noopener">{{ copy.STEP_OPEN_WEB }}</a>
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      <ul class="tips">
+        <li class="tip">{{ copy.ALLOW_TOOLS }}</li>
+        <li class="tip">{{ copy.PAID_PLAN }}</li>
+      </ul>
+
+      <div class="prompt">
+        <div class="prompt-head">
+          <h3 class="prompt-label">{{ copy.PROMPT_LABEL }}</h3>
+          <button mat-button type="button" class="prompt-copy" (click)="onCopyPrompt()">
+            <div class="aw-btn-content">
+              <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
+              <span>{{ isCopied ? copy.COPIED : copy.COPY_BUTTON }}</span>
+            </div>
+          </button>
+        </div>
+        <p class="prompt-text">{{ prompt }}</p>
+        <p class="prompt-hint">{{ copy.PROMPT_HINT }}</p>
+        <span class="cdk-visually-hidden" aria-live="polite">{{ isCopied ? copy.COPIED : '' }}</span>
+        @if (copyError) {
+          <aw-alert-banner class="banner" [message]="copyError" (dismissed)="copyError = ''"></aw-alert-banner>
+        }
+      </div>
+    </mat-card-content>
+  </mat-card>
+
+  <details class="other">
+    <summary class="other-summary">{{ copy.OTHER_SUMMARY }}</summary>
+    <ul class="other-list">
+      @for (client of clients; track client.name) {
+        <li class="other-item">
+          <h3 class="other-name">{{ client.name }}</h3>
+          <p class="other-text">{{ client.text }}</p>
+          <p class="other-links">
+            @if (client.offersDescribe) {
+              <button type="button" class="link-button" (click)="onShowDescribe()">{{ copy.DESCRIBE_INSTEAD_LINK }}</button>
+              <span class="other-sep" aria-hidden="true">·</span>
+            }
+            <a [href]="client.url" target="_blank" rel="noopener">{{ copy.OTHER_LINK }}</a>
+          </p>
+        </li>
+      }
+    </ul>
+  </details>
+
+  <p class="describe-instead">
+    {{ copy.DESCRIBE_INSTEAD_BEFORE }}
+    <button type="button" class="link-button" (click)="onShowDescribe()">{{ copy.DESCRIBE_INSTEAD_LINK }}</button>
+  </p>
+} @else if (view === 'describe') {
+  <!-- Screen 7: describe your work -->
+  <aw-screen-toolbar [title]="copy.DESCRIBE_TITLE" [subtitle]="copy.DESCRIBE_SUBTITLE"></aw-screen-toolbar>
+
+  <form class="describe-form" [formGroup]="describeForm" (ngSubmit)="onDescribe()">
+    <label class="describe-label" for="welcome-describe-text">{{ copy.DESCRIBE_LABEL }}</label>
+    <mat-form-field appearance="outline" class="describe-field">
+      <textarea id="welcome-describe-text" matInput formControlName="text" rows="7" required></textarea>
+      <mat-hint>{{ copy.DESCRIBE_HINT }}</mat-hint>
+      @if (describeForm.controls.text.hasError('required')) {
+        <mat-error>{{ copy.DESCRIBE_REQUIRED }}</mat-error>
+      } @else if (describeForm.controls.text.hasError('minlength')) {
+        <mat-error>{{ copy.DESCRIBE_TOO_SHORT }}</mat-error>
+      } @else if (describeForm.controls.text.hasError('maxlength')) {
+        <mat-error>{{ copy.DESCRIBE_TOO_LONG }}</mat-error>
+      }
+    </mat-form-field>
+
+    @if (saveError) {
+      <aw-alert-banner class="banner" [message]="saveError" (dismissed)="saveError = ''"></aw-alert-banner>
+    }
+
+    <div class="describe-actions">
+      <button
+        mat-flat-button
+        type="submit"
+        class="describe-submit"
+        [disabled]="describeForm.invalid || isSubmitting"
+        [attr.aria-label]="isSubmitting ? copy.DESCRIBE_SUBMITTING : null"
+      >
+        @if (isSubmitting) {
+          <mat-spinner diameter="20"></mat-spinner>
+        } @else {
+          {{ copy.DESCRIBE_BUTTON }}
+        }
+      </button>
+      <button mat-button type="button" [disabled]="isSubmitting" (click)="onBackToConnect()">{{ copy.DESCRIBE_BACK }}</button>
+    </div>
+  </form>
+} @else {
+  <!-- Screen 6: the first briefing is built -->
+  <aw-screen-toolbar [title]="copy.BUILD_TITLE" [subtitle]="copy.BUILD_SUBTITLE"></aw-screen-toolbar>
+
+  @if (shownNotes.length > 0) {
+    <p class="aw-kicker notes-kicker">{{ notesLabel }}</p>
+    <ul class="aw-card-grid notes">
+      @for (note of shownNotes; track note.id) {
+        <li>
+          <mat-card class="aw-card" appearance="outlined">
+            <mat-card-content>
+              <aw-kind-label [kind]="note.kind"></aw-kind-label>
+              <h2 class="note-summary">{{ note.summary }}</h2>
+              @if (note.angle) {
+                <p class="note-angle">{{ note.angle }}</p>
+              }
+            </mat-card-content>
+          </mat-card>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (failedError || isSkipped) {
+    <section class="aw-empty failed">
+      @if (isSkipped) {
+        <p class="aw-kicker">{{ copy.BUILD_SKIPPED_KICKER }}</p>
+        <p class="aw-empty-text">{{ copy.BUILD_SKIPPED_TEXT }}</p>
+      } @else {
+        <p class="aw-kicker">{{ copy.BUILD_FAILED_KICKER }}</p>
+        <aw-alert-banner class="failed-banner" [message]="failedError"></aw-alert-banner>
+      }
+      <div class="aw-empty-action">
+        <a mat-flat-button routerLink="/briefings">
+          <div class="aw-btn-content">
+            <mat-icon>mail</mat-icon>
+            <span>{{ copy.BUILD_FAILED_BUTTON }}</span>
+          </div>
+        </a>
+      </div>
+    </section>
+  } @else {
+    <div role="status">
+      <ol class="stages" [attr.aria-label]="copy.BUILD_STAGES_LABEL">
+        @for (stage of stages; track stage; let index = $index) {
+          <li
+            class="stage"
+            [class.stage--done]="index < stageIndex"
+            [class.stage--current]="index === stageIndex"
+            [attr.aria-current]="index === stageIndex ? 'step' : null"
+          >
+            @if (index < stageIndex) {
+              <mat-icon class="stage-icon" aria-hidden="true">check</mat-icon>
+            } @else if (index === stageIndex) {
+              <mat-spinner class="stage-icon" diameter="18" aria-hidden="true"></mat-spinner>
+            } @else {
+              <span class="stage-icon stage-dot" aria-hidden="true"></span>
+            }
+            <span>{{ stage }}</span>
+          </li>
+        }
+      </ol>
+    </div>
+    <p class="build-email">{{ copy.BUILD_EMAIL }}</p>
+  }
+}
