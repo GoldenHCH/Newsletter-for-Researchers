@@ -14,3 +14,5 @@ export type BuildOutcome = IBuildBuilding | IBuildReady | IBuildSkipped | IBuild
 export type WelcomeView = 'connect' | 'describe' | 'building';
 
 export type ConnectionPollStep = 'waiting' | 'unauthorized' | 'retry' | 'stop';
+
+export type AssistantId = 'claude' | 'chatgpt' | 'codex' | 'grok' | 'cursor' | 'copilot';

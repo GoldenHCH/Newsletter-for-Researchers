@@ -1,9 +1,9 @@
 import { describeLimits } from '../notes/notes.constants';
+import { AssistantId } from './welcome.types';
 
 export const afterwordUrls = {
-  ORIGIN: 'https://afterword.fyi',
   SERVER: 'https://afterword.fyi/mcp',
-  CONNECT: 'https://afterword.fyi/connect',
+  ACCOUNT_SERVER: 'https://afterword.fyi/account/mcp',
 } as const;
 
 export const claudeUrls = {
@@ -11,6 +11,41 @@ export const claudeUrls = {
   DESKTOP_NEW_CHAT: 'claude://claude.ai/new?q=',
   WEB_NEW_CHAT: 'https://claude.ai/new?q=',
 } as const;
+
+export const chatgptUrls = {
+  PLUGINS: 'https://chatgpt.com/plugins',
+  NEW_CHAT: 'https://chatgpt.com/?q=',
+} as const;
+
+export const codexUrls = {
+  NEW_THREAD: 'codex://new?prompt=',
+  ADD_COMMAND: 'codex mcp add afterword --url',
+  LOGIN_COMMAND: 'codex mcp login afterword',
+} as const;
+
+export const grokUrls = {
+  CONNECTORS: 'https://grok.com/connectors',
+  NEW_CHAT: 'https://grok.com/?q=',
+  BUILD_ADD_COMMAND: 'grok mcp add afterword',
+} as const;
+
+export const cursorUrls = {
+  INSTALL: 'cursor://anysphere.cursor-deeplink/mcp/install?name=afterword&config=',
+  NEW_CHAT: 'cursor://anysphere.cursor-deeplink/prompt?text=',
+  WEB_NEW_CHAT: 'https://cursor.com/link/prompt?text=',
+  MAX_ENCODED_PROMPT_CHARS: 10000,
+} as const;
+
+export const vscodeUrls = {
+  REDIRECT: 'https://vscode.dev/redirect?url=',
+  MCP_INSTALL: 'vscode:mcp/install?',
+  COPILOT_CHAT: 'vscode://GitHub.Copilot-Chat/chat?prompt=',
+  AGENT_MODE: '&mode=agent',
+  SERVER_NAME: 'afterword',
+  SERVER_TYPE: 'http',
+} as const;
+
+export const assistantOrder: readonly AssistantId[] = ['claude', 'chatgpt', 'codex', 'grok', 'cursor', 'copilot'];
 
 export const connectionApi = {
   PATH: '/api/connection',
@@ -40,28 +75,21 @@ export const welcomeConfig = {
 
 export const welcomeCopy = {
   CONNECT_TITLE: 'Connect your AI',
-  CONNECT_SUBTITLE: "Claude saves what you're stuck on to Afterword, and your first briefing is built from it.",
-  CLAUDE_TITLE: 'Claude',
-  STEP_ADD_TITLE: 'Add Afterword to Claude',
-  STEP_ADD_TEXT: "Opens Claude's connector form with Afterword filled in. Check it and choose Add.",
-  STEP_ADD_BUTTON: 'Add to Claude',
+  CONNECT_SUBTITLE: "Your AI assistant saves what you're stuck on to Afterword, and your first briefing is built from it.",
+  ASSISTANTS_LABEL: 'Your AI assistant',
   STEP_OPEN_TITLE: 'Start the first chat',
-  STEP_OPEN_TEXT: 'Opens a new chat in the Claude app with the message below typed in. Press send.',
-  STEP_OPEN_BUTTON: 'Open Claude',
   STEP_OPEN_WEB: 'Open in the browser instead',
-  ALLOW_TOOLS:
-    "When Claude asks, allow Afterword's tools. If they are set to “Always ask”, the daily sync can't save.",
-  PAID_PLAN: 'The daily sync is a scheduled task, which needs a paid Claude plan. Without a paid Claude plan, everything else still works.',
-  PROMPT_LABEL: 'The message Claude gets',
-  PROMPT_HINT: 'Claude shows you its notes before it saves anything.',
+  PROMPT_LABEL_BEFORE: 'The message',
+  PROMPT_LABEL_AFTER: 'gets',
+  PROMPT_HINT_AFTER: 'shows you its notes before it saves anything.',
+  PROMPT_TOO_LONG: 'This message is too long to open with a link. Copy it and paste it into a new chat.',
   COPY_BUTTON: 'Copy',
   COPIED: 'Copied',
+  COPY_PROMPT_LABEL: 'Copy the message',
   COPY_ERROR: "We couldn't copy it. Select the text and copy it yourself.",
-  OTHER_SUMMARY: 'Using something else?',
-  OTHER_LINK: 'See the steps',
   DESCRIBE_INSTEAD_BEFORE: "Don't use an AI assistant?",
   DESCRIBE_INSTEAD_LINK: 'Describe your work here instead',
-  OFFER_TITLE: 'Still waiting on Claude?',
+  OFFER_TITLE: 'Still waiting on your assistant?',
   OFFER_TEXT: "If the chat didn't start, describe your work here. Your first briefing is built from that.",
   OFFER_BUTTON: 'Describe it here instead',
   DESCRIBE_TITLE: 'Describe your work',
@@ -89,33 +117,86 @@ export const welcomeCopy = {
   BUILD_SKIPPED_KICKER: 'You already have notes',
   BUILD_SKIPPED_TEXT: 'Your briefings page builds a briefing from all your open notes.',
   NOTES_LOAD_ERROR: "We couldn't check for your notes. Refresh the page to try again.",
-  STATUS_WAITING: 'Waiting for Claude to connect…',
+  STATUS_WAITING: 'Waiting for your assistant to connect…',
   STATUS_CONNECTED: 'Connected as',
 } as const;
 
-export const otherClients = [
-  {
-    name: 'ChatGPT',
-    text: "Most ChatGPT plans can't add a custom connector yet, so describe your work here instead. On a Business, Enterprise or Edu workspace, an admin can add it.",
-    url: `${afterwordUrls.CONNECT}#chatgpt`,
-    offersDescribe: true,
-  },
-  {
-    name: 'Claude Code',
-    text: 'Add it with one command, then run /mcp to sign in.',
-    url: `${afterwordUrls.CONNECT}#claude-code`,
-    offersDescribe: false,
-  },
-  {
-    name: 'Cursor',
-    text: 'Add it with one link, then sign in from your browser.',
-    url: `${afterwordUrls.CONNECT}#cursor`,
-    offersDescribe: false,
-  },
-  {
-    name: 'Grok',
-    text: 'Add a custom connector at grok.com, then sign in.',
-    url: `${afterwordUrls.CONNECT}#grok`,
-    offersDescribe: false,
-  },
-] as const;
+export const claudeCopy = {
+  NAME: 'Claude',
+  ADD_TITLE: 'Add Afterword to Claude',
+  ADD_TEXT: "Opens Claude's connector form with Afterword filled in. Check it and choose Add.",
+  ADD_BUTTON: 'Add to Claude',
+  OPEN_TEXT: 'Opens a new chat in the Claude app with the message below typed in. Press send.',
+  OPEN_BUTTON: 'Open Claude',
+  ALLOW_TOOLS:
+    "When Claude asks, allow Afterword's tools. If they are set to “Always ask”, the daily sync can't save.",
+  PAID_PLAN: 'The daily sync is a scheduled task, which needs a paid Claude plan. Without a paid Claude plan, everything else still works.',
+} as const;
+
+export const chatgptCopy = {
+  NAME: 'ChatGPT',
+  ADD_TITLE: 'Add Afterword to ChatGPT',
+  ADD_TEXT: 'ChatGPT has no install link, so add it by hand:',
+  STEP_OPEN_PLUGINS: 'Open chatgpt.com/plugins.',
+  STEP_ADD_SERVER: 'Choose +, then Add custom MCP server.',
+  STEP_PASTE: 'Paste the address below, set authentication to OAuth, and choose Create. Sign in to Afterword when asked.',
+  STEP_PICK: 'In a new chat, type @ and pick Afterword.',
+  ADDRESS_LABEL: 'Copy the address for ChatGPT',
+  PLAN_LIMIT:
+    "Saving notes works only on ChatGPT Business, Enterprise and Edu. On other plans, ChatGPT can search papers but can't save notes.",
+  OPEN_TEXT: "Opens a new ChatGPT chat with the message below typed in. If Afterword isn't picked, type @ and pick it, then press send.",
+  OPEN_BUTTON: 'Open ChatGPT',
+} as const;
+
+export const codexCopy = {
+  NAME: 'Codex',
+  ADD_TITLE: 'Add Afterword to Codex',
+  ADD_TEXT: 'In a terminal, run these two commands. The second opens your browser to sign in to Afterword.',
+  COMMANDS_LABEL: 'Copy the commands for Codex',
+  APP_TITLE: 'Or, in the Codex app',
+  APP_STEP_ADD: 'Open Settings → MCP servers → Add server.',
+  APP_STEP_PASTE: `Name it afterword, choose Streamable HTTP and paste ${afterwordUrls.SERVER}.`,
+  APP_STEP_SIGN_IN: 'Choose Authenticate and sign in to Afterword.',
+  OPEN_TEXT: 'Opens a new thread in the Codex app with the message below typed in. Press send. In the Codex CLI, copy the message and paste it.',
+  OPEN_BUTTON: 'Open Codex',
+} as const;
+
+export const grokCopy = {
+  NAME: 'Grok',
+  ADD_TITLE: 'Add Afterword to Grok',
+  ADD_TEXT: 'Grok has no install link, so add it by hand at grok.com:',
+  STEP_OPEN_CONNECTORS: 'Open grok.com/connectors.',
+  STEP_NEW: 'Choose New Connector → Custom.',
+  STEP_PASTE: 'Paste the address below, then sign in to Afterword.',
+  ADDRESS_LABEL: 'Copy the address for Grok',
+  BOT_TITLE: 'Grok Bot (desktop app)',
+  BOT_TEXT: 'Choose Connect apps → Add a custom connector → Remote HTTPS. Paste the same address, then sign in.',
+  BUILD_TITLE: 'Grok Build (the grok command)',
+  BUILD_TEXT: 'Run this, then open /mcps in Grok Build and press i on afterword to sign in.',
+  BUILD_LABEL: 'Copy the command for Grok Build',
+  OPEN_TEXT:
+    "Opens grok.com with the message below typed in. Grok doesn't document this link, so if the box is empty, copy the message and paste it.",
+  OPEN_BUTTON: 'Open Grok',
+} as const;
+
+export const cursorCopy = {
+  NAME: 'Cursor',
+  ADD_TITLE: 'Add Afterword to Cursor',
+  ADD_TEXT: 'Opens Cursor with Afterword filled in. Choose Install, then sign in to Afterword in your browser.',
+  ADD_BUTTON: 'Add to Cursor',
+  OPEN_TEXT: 'Opens a new Cursor chat with the message below typed in. Press send.',
+  OPEN_BUTTON: 'Open Cursor',
+} as const;
+
+export const copilotCopy = {
+  NAME: 'Copilot in VS Code',
+  SHORT_NAME: 'Copilot',
+  ADD_TITLE: 'Add Afterword to VS Code',
+  ADD_TEXT:
+    'Opens VS Code with Afterword ready to review. Choose Install. The first time Copilot uses it, VS Code asks you to sign in to Afterword.',
+  ADD_BUTTON: 'Add to VS Code',
+  ORG_POLICY:
+    'On Copilot Business and Enterprise, an org admin must turn on the “MCP servers in Copilot” policy first. It is off by default.',
+  OPEN_TEXT: 'Opens Copilot Chat in VS Code, in agent mode, with the message below typed in. Press send.',
+  OPEN_BUTTON: 'Open VS Code',
+} as const;
