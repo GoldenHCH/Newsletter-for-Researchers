@@ -124,7 +124,9 @@ export const welcomeCopy = {
   BUILD_SKIPPED_KICKER: 'You already have notes',
   BUILD_SKIPPED_TEXT: 'Your briefings page builds a briefing from all your open notes.',
   NOTES_LOAD_ERROR: "We couldn't check for your notes. Refresh the page to try again.",
-  STATUS_WAITING: 'Waiting for your assistant to connect…',
+  STATUS_WAITING_BEFORE: 'Waiting for',
+  STATUS_WAITING_AFTER: 'to connect…',
+  STATUS_WAITING_FALLBACK_NAME: 'your assistant',
   STATUS_CONNECTED: 'Connected as',
 } as const;
 

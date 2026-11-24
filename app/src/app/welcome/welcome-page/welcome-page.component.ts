@@ -30,6 +30,7 @@ import { ConnectionStatusService } from '../services/connection-status.service';
 import { OnboardingService } from '../services/onboarding.service';
 import { copyKeys, welcomeConfig, welcomeCopy } from '../welcome.constants';
 import { assistantGuides, buildOutcome, buildStageIndex } from '../welcome.helper';
+import { IAssistantGuide } from '../welcome.interfaces';
 import { BuildOutcome, ConnectionStatus, WelcomeView } from '../welcome.types';
 
 type INote = Afterword.Firestore.Note.INote;
@@ -101,6 +102,10 @@ export class WelcomePageComponent {
       ],
     ],
   });
+
+  public get selectedGuide(): IAssistantGuide {
+    return this.guides[this.selectedTabIndex] ?? this.guides[0];
+  }
 
   public get shownNotes(): INote[] {
     return this.notes.slice(0, welcomeConfig.SHOWN_NOTES);

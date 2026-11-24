@@ -4,7 +4,11 @@
   <!-- Screen 2: connect your AI -->
   <aw-screen-toolbar [title]="copy.CONNECT_TITLE" [subtitle]="copy.CONNECT_SUBTITLE"></aw-screen-toolbar>
 
-  <aw-connection-pill class="status" [status]="(connectionStatus$ | async) ?? waitingStatus"></aw-connection-pill>
+  <aw-connection-pill
+    class="status"
+    [status]="(connectionStatus$ | async) ?? waitingStatus"
+    [assistantName]="selectedGuide.shortName"
+  ></aw-connection-pill>
 
   @if (notesError) {
     <aw-alert-banner class="banner" [message]="notesError"></aw-alert-banner>

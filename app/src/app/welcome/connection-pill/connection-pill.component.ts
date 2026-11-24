@@ -14,12 +14,13 @@ import { ConnectionStatus } from '../welcome.types';
 })
 export class ConnectionPillComponent {
   @Input({ required: true }) public status: ConnectionStatus = { state: 'waiting' };
+  @Input() public assistantName: string = welcomeCopy.STATUS_WAITING_FALLBACK_NAME;
 
   public get label(): string {
     if (this.status.state === 'connected') {
       return `${welcomeCopy.STATUS_CONNECTED} ${maskEmail(this.status.email)}`;
     }
 
-    return welcomeCopy.STATUS_WAITING;
+    return `${welcomeCopy.STATUS_WAITING_BEFORE} ${this.assistantName} ${welcomeCopy.STATUS_WAITING_AFTER}`;
   }
 }
