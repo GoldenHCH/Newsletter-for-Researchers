@@ -13,7 +13,7 @@ import {
   cursorUrls,
   grokCopy,
   grokUrls,
-  onboardingPromptParagraphs,
+  onboardingPrompts,
   vscodeUrls,
   welcomeConfig,
   welcomeCopy,
@@ -24,7 +24,24 @@ import { AssistantId, BuildOutcome } from './welcome.types';
 type IFirstBriefing = Afterword.Firestore.Onboarding.IFirstBriefing;
 
 export function onboardingPrompt(assistant: AssistantId): string {
-  return onboardingPromptParagraphs.join('\n\n');
+  return onboardingPromptParagraphs(assistant).join('\n\n');
+}
+
+function onboardingPromptParagraphs(assistant: AssistantId): readonly string[] {
+  switch (assistant) {
+    case 'claude':
+      return onboardingPrompts.CLAUDE;
+    case 'chatgpt':
+      return onboardingPrompts.CHATGPT;
+    case 'codex':
+      return onboardingPrompts.CODEX;
+    case 'grok':
+      return onboardingPrompts.GROK;
+    case 'cursor':
+      return onboardingPrompts.CURSOR;
+    case 'copilot':
+      return onboardingPrompts.COPILOT;
+  }
 }
 
 export function claudeInstallUrl(serverUrl: string = afterwordUrls.SERVER): string {
@@ -150,6 +167,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         offersDescribe: true,
         openText: chatgptCopy.OPEN_TEXT,
         openButton: { label: chatgptCopy.OPEN_BUTTON, url: chatgptPromptUrl(prompt) },
+        tips: [chatgptCopy.DAILY_SYNC],
       });
     case 'codex':
       return withPromptCopy({
@@ -169,6 +187,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         ],
         openText: codexCopy.OPEN_TEXT,
         openButton: { label: codexCopy.OPEN_BUTTON, url: codexPromptUrl(prompt) },
+        tips: [codexCopy.DAILY_SYNC],
       });
     case 'grok':
       return withPromptCopy({
@@ -195,6 +214,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         openText: grokCopy.OPEN_TEXT,
         openButton: { label: grokCopy.OPEN_BUTTON, url: grokPromptUrl(prompt) },
         isOpenLinkUndocumented: true,
+        tips: [grokCopy.DAILY_SYNC],
       });
     case 'cursor': {
       const appUrl = cursorPromptUrl(prompt);
@@ -211,6 +231,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         openText: appUrl ? cursorCopy.OPEN_TEXT : welcomeCopy.PROMPT_TOO_LONG,
         openButton: appUrl ? { label: cursorCopy.OPEN_BUTTON, url: appUrl } : null,
         openWeb: webUrl ? { label: cursorCopy.OPEN_WEB, url: webUrl } : null,
+        tips: [cursorCopy.NO_DAILY_SYNC],
       });
     }
     case 'copilot':
@@ -225,6 +246,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         addNotes: [copilotCopy.ORG_POLICY],
         openText: copilotCopy.OPEN_TEXT,
         openButton: { label: copilotCopy.OPEN_BUTTON, url: copilotPromptUrl(prompt) },
+        tips: [copilotCopy.NO_DAILY_SYNC],
       });
   }
 }
