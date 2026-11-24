@@ -28,8 +28,21 @@ import { defaultResolver, isNeonId } from "./identity.js";
 export const PRODUCTION_ORIGIN = "https://afterword.fyi";
 export const WORK_SCOPE = "work";
 export const SCOPES = [WORK_SCOPE, "offline_access"];
+// Every path on these hosts may be fetched. Codex (CLI and desktop) lives
+// here too: https://chatgpt.com/oauth/codex/client.json, a public client
+// whose loopback callback is http://127.0.0.1:<port>/callback (or a
+// per-server .../codex/<id>/client.json with /callback/<id>, used only when
+// a server doesn't advertise iss, which this one does).
 export const CIMD_HOSTS = ["claude.ai", "chatgpt.com"];
-const CIMD_CLIENT_IDS = new Set(["https://cursor.com/oauth/mcp-client.json", "https://grok.com/oauth/mcp-client.json"]);
+// Elsewhere, only these exact documents. VS Code's (Copilot's MCP sign-in)
+// lists http://127.0.0.1:33418/ and https://vscode.dev/redirect; it falls
+// back to a random loopback port when 33418 is taken, which the loopback
+// rule in redirectMatches covers.
+const CIMD_CLIENT_IDS = new Set([
+  "https://cursor.com/oauth/mcp-client.json",
+  "https://grok.com/oauth/mcp-client.json",
+  "https://vscode.dev/oauth/client-metadata.json",
+]);
 export const CODE_TTL_S = 60;
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 30 * 24 * 3600;
@@ -192,7 +205,7 @@ export const onlyLocalRedirects = (uris) => uris.length > 0 && uris.every((uri) 
 export const hostOf = (uri) => parseUri(uri)?.host ?? "";
 
 // A CIMD client_id we may fetch: an https URL on claude.ai or chatgpt.com,
-// or the exact Cursor or Grok metadata address above. No port or credentials,
+// or the exact Cursor, Grok or VS Code metadata address above. No port or credentials,
 // a real path, written exactly as the URL parser would write it (so
 // "https://claude.ai./x" or "HTTPS://Claude.ai/x" can't slip past).
 // The allowlists are the SSRF guard: we fetch only the known documents on
