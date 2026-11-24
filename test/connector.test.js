@@ -47,6 +47,11 @@ const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 const CHATGPT = "https://chatgpt.com/oauth/client.json";
 const CURSOR = "https://cursor.com/oauth/mcp-client.json";
 const GROK = "https://grok.com/oauth/mcp-client.json";
+const VSCODE = "https://vscode.dev/oauth/client-metadata.json";
+// Codex's shared document, used when the server advertises iss (this one
+// does); the per-server one carries a callback id derived from the server URL.
+const CODEX = "https://chatgpt.com/oauth/codex/client.json";
+const CODEX_PER_SERVER = "https://chatgpt.com/oauth/codex/abc123ABC_-x/client.json";
 const CURSOR_PRIVATE_REDIRECT = "cursor://anysphere.cursor-mcp/oauth/callback";
 const CURSOR_REDIRECTS = [CURSOR_PRIVATE_REDIRECT, "https://www.cursor.com/agents/mcp/oauth/callback", "http://localhost:8787/callback"];
 // Client documents supplied from live checks on 2026-11-12; no network needed.
@@ -63,7 +68,45 @@ const CLIENT_DOCS = {
     token_endpoint_auth_method: "none",
     redirect_uris: ["https://grok.com/connectors-oauth-exchange-code/", "https://console.x.ai/connectors-oauth-exchange-code/"],
   },
+  // VS Code and Codex, fetched live on 2026-11-24.
+  [VSCODE]: {
+    client_name: "Visual Studio Code",
+    logo_uri: "https://code.visualstudio.com/assets/branding/code-stable.png",
+    grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    application_type: "native",
+    client_id: VSCODE,
+    client_uri: "https://vscode.dev/product",
+    redirect_uris: ["http://127.0.0.1:33418/", "https://vscode.dev/redirect"],
+  },
+  [CODEX]: {
+    client_id: CODEX,
+    client_uri: "https://chatgpt.com/codex",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback", "http://localhost/callback"],
+    token_endpoint_auth_method: "none",
+    token_endpoint_auth_methods_supported: ["none"],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    client_name: "Codex",
+    logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+  },
+  [CODEX_PER_SERVER]: {
+    client_id: CODEX_PER_SERVER,
+    client_uri: "https://chatgpt.com/codex",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback/abc123ABC_-x", "http://localhost/callback/abc123ABC_-x"],
+    token_endpoint_auth_method: "none",
+    token_endpoint_auth_methods_supported: ["none"],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    client_name: "Codex",
+    logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+  },
 };
+// Serves the documents above the way fetch would.
+const serveDocs = () => vi.fn(async (url) => new Response(JSON.stringify(CLIENT_DOCS[url]), { headers: { "content-type": "application/json" } }));
 const VERIFIER = "a-verifier-that-is-long-enough-for-pkce-0123456789";
 const challengeOf = (v) => crypto.createHash("sha256").update(v).digest("base64url");
 const HOUR = 3600 * 1000;
@@ -535,7 +578,7 @@ describe("authorize", () => {
     expect(cimdUrl(CHATGPT)?.hostname).toBe("chatgpt.com");
   });
 
-  it.each([CURSOR, GROK])("allows only the exact metadata address for %s", async (clientId) => {
+  it.each([CURSOR, GROK, VSCODE])("allows only the exact metadata address for %s", async (clientId) => {
     const t = setup();
     expect(cimdUrl(clientId)?.href).toBe(clientId);
     for (const other of [new URL("/oauth/other-client.json", clientId).href, `${clientId}/`, `${clientId}?other=1`]) {
@@ -569,7 +612,7 @@ describe("authorize", () => {
     expect(fetchMetadata).toHaveBeenCalledTimes(2);
   });
 
-  it.each([CURSOR, GROK])("accepts %s metadata and each listed redirect, including other hosts", async (clientId) => {
+  it.each([CURSOR, GROK, VSCODE, CODEX, CODEX_PER_SERVER])("accepts %s metadata and each listed redirect, including other hosts", async (clientId) => {
     const doc = CLIENT_DOCS[clientId];
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify(doc), { headers: { "content-type": "application/json" } }));
     const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
@@ -582,6 +625,95 @@ describe("authorize", () => {
     }
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(t.store.clients.get(clientId).redirect_uris).toEqual(doc.redirect_uris);
+  });
+
+  it("VS Code: signs in on 127.0.0.1 at any port (33418 or the random one it falls back to) and at vscode.dev/redirect", async () => {
+    const fetchImpl = serveDocs();
+    const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
+    expect(cimdUrl(VSCODE)?.href).toBe(VSCODE);
+    expect(clientLabel(VSCODE)).toBe("cimd:vscode.dev");
+    // VS Code's loopback server writes http://127.0.0.1:<port>/ (src/vs/workbench/api/node/loopbackServer.ts).
+    for (const redirect_uri of ["http://127.0.0.1:33418/", "http://127.0.0.1:54321/", "http://127.0.0.1:54321", "https://vscode.dev/redirect"]) {
+      const consent = await t.call("authorize", { query: params({ client_id: VSCODE, redirect_uri }) });
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain("Visual Studio Code (vscode.dev) wants to connect");
+      const code = await allow(t, { client_id: VSCODE, redirect_uri });
+      const res = await exchange(t, { code, client_id: VSCODE, redirect_uri });
+      expect(res.statusCode).toBe(200);
+      expect(res.json.access_token).toBeTruthy();
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Nothing else on loopback or vscode.dev: another host, path, query or scheme.
+    for (const redirect_uri of [
+      "http://localhost:54321/",
+      "http://[::1]:54321/",
+      "http://127.0.0.1:54321/callback",
+      "http://127.0.0.1:54321/?x=1",
+      "https://127.0.0.1:54321/",
+      "https://vscode.dev/redirect/",
+      "https://vscode.dev/other",
+      "https://insiders.vscode.dev/redirect",
+    ]) {
+      const res = await t.call("authorize", { query: params({ client_id: VSCODE, redirect_uri }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.body).toContain(ERRORS.badRedirect);
+    }
+  });
+
+  it("refuses another vscode.dev document, or VS Code's path on another host, without fetching it", async () => {
+    const t = setup();
+    for (const client_id of [
+      "https://vscode.dev/oauth/other-metadata.json",
+      "https://vscode.dev/oauth/client-metadata.json/",
+      "https://vscode.dev/oauth/client-metadata.json?x=1",
+      "https://insiders.vscode.dev/oauth/client-metadata.json",
+      "https://code.visualstudio.com/oauth/client-metadata.json",
+      "http://vscode.dev/oauth/client-metadata.json",
+      "https://vscode.dev:8443/oauth/client-metadata.json",
+    ]) {
+      expect(cimdUrl(client_id)).toBeNull();
+      const res = await t.call("authorize", { query: params({ client_id }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain(ERRORS.offList);
+    }
+    expect(t.fetchMetadata).not.toHaveBeenCalled();
+  });
+
+  it("Codex: signs in with its shared document on a loopback /callback at any port, and nothing else", async () => {
+    const fetchImpl = serveDocs();
+    const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
+    expect(cimdUrl(CODEX)?.href).toBe(CODEX);
+    expect(clientLabel(CODEX)).toBe("cimd:chatgpt.com");
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback", "http://localhost:51515/callback"]) {
+      const consent = await t.call("authorize", { query: params({ client_id: CODEX, redirect_uri }) });
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain("Codex (chatgpt.com) wants to connect");
+      expect(consent.body).toContain("This app runs on your own computer");
+      const code = await allow(t, { client_id: CODEX, redirect_uri });
+      const res = await exchange(t, { code, client_id: CODEX, redirect_uri });
+      expect(res.statusCode).toBe(200);
+    }
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback/abc123ABC_-x", "http://127.0.0.1:43123/", "https://chatgpt.com/callback"]) {
+      expect((await t.call("authorize", { query: params({ client_id: CODEX, redirect_uri }) })).body).toContain(ERRORS.badRedirect);
+    }
+    // The per-server document takes only its own callback id.
+    expect((await t.call("authorize", { query: params({ client_id: CODEX_PER_SERVER, redirect_uri: "http://127.0.0.1:43123/callback/abc123ABC_-x" }) })).statusCode).toBe(200);
+    expect((await t.call("authorize", { query: params({ client_id: CODEX_PER_SERVER, redirect_uri: "http://127.0.0.1:43123/callback/other" }) })).body).toContain(ERRORS.badRedirect);
+  });
+
+  it("Codex without CIMD: a DCR registration of its loopback /callback signs in on that port and any other", async () => {
+    const t = setup();
+    // rmcp registers the exact redirect it will use, port included.
+    const registered = await t.call("register", { method: "POST", body: { client_name: "Codex", redirect_uris: ["http://127.0.0.1:43123/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] } });
+    expect(registered.statusCode).toBe(201);
+    const client_id = registered.json.client_id;
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback", "http://127.0.0.1:50000/callback"]) {
+      expect((await t.call("authorize", { query: params({ client_id, redirect_uri }) })).statusCode).toBe(200);
+      const code = await allow(t, { client_id, redirect_uri });
+      expect((await exchange(t, { code, client_id, redirect_uri })).statusCode).toBe(200);
+    }
+    expect((await t.call("authorize", { query: params({ client_id, redirect_uri: "http://127.0.0.1:43123/other" }) })).statusCode).toBe(400);
   });
 
   it("shows an error page when the CIMD document can't be fetched", async () => {
@@ -895,9 +1027,16 @@ describe("CIMD fetch", () => {
     expect((await fetchClientMetadata(CHATGPT, { fetchImpl: respond(chatgpt) })).client_name).toBe("ChatGPT");
   });
 
+  it("accepts the live VS Code and Codex documents as public clients with every redirect they list", async () => {
+    for (const clientId of [VSCODE, CODEX, CODEX_PER_SERVER]) {
+      const doc = CLIENT_DOCS[clientId];
+      expect(await fetchClientMetadata(clientId, { fetchImpl: respond(doc) })).toEqual({ client_id: clientId, client_name: doc.client_name, redirect_uris: doc.redirect_uris });
+    }
+  });
+
   it("never fetches a host off the allowlist", async () => {
     const fetchImpl = vi.fn();
-    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json"]) {
+    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json", "https://vscode.dev/oauth/other.json", "https://insiders.vscode.dev/oauth/client-metadata.json"]) {
       await expect(fetchClientMetadata(clientId, { fetchImpl })).rejects.toThrow("allowlist");
     }
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -1660,6 +1799,8 @@ describe("outcome logs", () => {
     expect(clientLabel(CHATGPT)).toBe("cimd:chatgpt.com");
     expect(clientLabel(CURSOR)).toBe("cimd:cursor.com");
     expect(clientLabel(GROK)).toBe("cimd:grok.com");
+    expect(clientLabel(VSCODE)).toBe("cimd:vscode.dev");
+    expect(clientLabel("https://vscode.dev/oauth/other.json")).toBe("cimd:other");
     expect(clientLabel(DCR)).toBe("dcr");
     expect(clientLabel("https://evil.example/client.json")).toBe("cimd:other");
     expect(clientLabel(null)).toBe("none");
