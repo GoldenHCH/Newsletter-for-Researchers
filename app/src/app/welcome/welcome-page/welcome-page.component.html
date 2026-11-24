@@ -4,7 +4,11 @@
   <!-- Screen 2: connect your AI -->
   <aw-screen-toolbar [title]="copy.CONNECT_TITLE" [subtitle]="copy.CONNECT_SUBTITLE"></aw-screen-toolbar>
 
-  <aw-connection-pill class="status" [status]="(connectionStatus$ | async) ?? waitingStatus"></aw-connection-pill>
+  <aw-connection-pill
+    class="status"
+    [status]="(connectionStatus$ | async) ?? waitingStatus"
+    [assistantName]="selectedGuide.shortName"
+  ></aw-connection-pill>
 
   @if (notesError) {
     <aw-alert-banner class="banner" [message]="notesError"></aw-alert-banner>
@@ -23,85 +27,180 @@
     </section>
   }
 
-  <mat-card class="aw-card claude-card" appearance="outlined">
-    <mat-card-content>
-      <h2 class="card-title">{{ copy.CLAUDE_TITLE }}</h2>
+  <mat-card class="aw-card assistants-card" appearance="outlined">
+    <mat-tab-group
+      class="assistants"
+      animationDuration="0ms"
+      mat-stretch-tabs="false"
+      mat-align-tabs="start"
+      [aria-label]="copy.ASSISTANTS_LABEL"
+      [selectedIndex]="selectedTabIndex"
+      (selectedIndexChange)="onTabChange($event)"
+    >
+      @for (guide of guides; track guide.id) {
+        <mat-tab [label]="guide.shortName">
+          <ng-template matTabContent>
+            <div class="guide">
+              <h2 class="guide-title">{{ guide.name }}</h2>
 
-      <ol class="steps">
-        <li class="step">
-          <span class="step-number" aria-hidden="true">1</span>
-          <div class="step-body">
-            <h3 class="step-title">{{ copy.STEP_ADD_TITLE }}</h3>
-            <p class="step-text">{{ copy.STEP_ADD_TEXT }}</p>
-            <a mat-flat-button class="step-button" [href]="installUrl" target="_blank" rel="noopener">
-              <div class="aw-btn-content">
-                <mat-icon>add_link</mat-icon>
-                <span>{{ copy.STEP_ADD_BUTTON }}</span>
+              <ol class="steps">
+                <li class="step">
+                  <span class="step-number" aria-hidden="true">1</span>
+                  <div class="step-body">
+                    <h3 class="step-title">{{ guide.addTitle }}</h3>
+                    <p class="step-text">{{ guide.addText }}</p>
+
+                    @if (guide.addSteps.length > 0) {
+                      <ol class="substeps">
+                        @for (step of guide.addSteps; track step.text) {
+                          <li class="substep">
+                            @if (step.url) {
+                              <a [href]="step.url" target="_blank" rel="noopener">{{ step.text }}</a>
+                            } @else {
+                              {{ step.text }}
+                            }
+                          </li>
+                        }
+                      </ol>
+                    }
+
+                    @if (guide.addCopyable; as copyable) {
+                      <div class="code-row">
+                        <code class="code">{{ copyable.text }}</code>
+                        <aw-copy-button
+                          class="code-copy"
+                          [text]="copyable.text"
+                          [label]="copyable.label"
+                          (copied)="onCopied(keys.ADD)"
+                          (copyFailed)="onCopyFailed(keys.ADD)"
+                        ></aw-copy-button>
+                      </div>
+                      @if (copyErrorKey === keys.ADD) {
+                        <aw-alert-banner class="banner" [message]="copy.COPY_ERROR" (dismissed)="copyErrorKey = null"></aw-alert-banner>
+                      }
+                    }
+
+                    @if (guide.addButton; as button) {
+                      <a
+                        mat-flat-button
+                        class="step-button"
+                        [href]="button.url"
+                        [attr.target]="button.url.startsWith('https:') ? '_blank' : null"
+                        rel="noopener"
+                      >
+                        <div class="aw-btn-content">
+                          <mat-icon>add_link</mat-icon>
+                          <span>{{ button.label }}</span>
+                        </div>
+                      </a>
+                    }
+
+                    @for (note of guide.addNotes; track note) {
+                      <p class="step-note">
+                        {{ note }}
+                        @if (guide.offersDescribe) {
+                          <button type="button" class="link-button" (click)="onShowDescribe()">{{ copy.DESCRIBE_INSTEAD_LINK }}</button>
+                        }
+                      </p>
+                    }
+
+                    @for (option of guide.options; track option.title) {
+                      <div class="option">
+                        <h4 class="option-title">{{ option.title }}</h4>
+                        <p class="step-text">{{ option.text }}</p>
+                        @if (option.copyable; as copyable) {
+                          <div class="code-row">
+                            <code class="code">{{ copyable.text }}</code>
+                            <aw-copy-button
+                              class="code-copy"
+                              [text]="copyable.text"
+                              [label]="copyable.label"
+                              (copied)="onCopied(keys.OPTION + option.title)"
+                              (copyFailed)="onCopyFailed(keys.OPTION + option.title)"
+                            ></aw-copy-button>
+                          </div>
+                          @if (copyErrorKey === keys.OPTION + option.title) {
+                            <aw-alert-banner class="banner" [message]="copy.COPY_ERROR" (dismissed)="copyErrorKey = null"></aw-alert-banner>
+                          }
+                        }
+                      </div>
+                    }
+                  </div>
+                </li>
+                <li class="step">
+                  <span class="step-number" aria-hidden="true">2</span>
+                  <div class="step-body">
+                    <h3 class="step-title">{{ copy.STEP_OPEN_TITLE }}</h3>
+                    <p class="step-text">{{ guide.openText }}</p>
+                    <div class="open-actions">
+                      @if (guide.openButton; as button) {
+                        <a
+                          mat-stroked-button
+                          class="step-button"
+                          [href]="button.url"
+                          [attr.target]="button.url.startsWith('https:') ? '_blank' : null"
+                          rel="noopener"
+                        >
+                          <div class="aw-btn-content">
+                            <mat-icon>open_in_new</mat-icon>
+                            <span>{{ button.label }}</span>
+                          </div>
+                        </a>
+                      }
+                      @if (guide.isOpenLinkUndocumented || !guide.openButton) {
+                        <aw-copy-button
+                          class="step-button"
+                          [text]="guide.prompt"
+                          [label]="copy.COPY_PROMPT_LABEL"
+                          [isProminent]="true"
+                          (copied)="onCopied(keys.OPEN)"
+                          (copyFailed)="onCopyFailed(keys.OPEN)"
+                        ></aw-copy-button>
+                      }
+                    </div>
+                    @if (copyErrorKey === keys.OPEN) {
+                      <aw-alert-banner class="banner" [message]="copy.COPY_ERROR" (dismissed)="copyErrorKey = null"></aw-alert-banner>
+                    }
+                    @if (guide.openWeb; as link) {
+                      <p class="step-alt">
+                        <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
+                      </p>
+                    }
+                  </div>
+                </li>
+              </ol>
+
+              @if (guide.tips.length > 0) {
+                <ul class="tips">
+                  @for (tip of guide.tips; track tip) {
+                    <li class="tip">{{ tip }}</li>
+                  }
+                </ul>
+              }
+
+              <div class="prompt">
+                <div class="prompt-head">
+                  <h3 class="prompt-label">{{ guide.promptLabel }}</h3>
+                  <aw-copy-button
+                    class="prompt-copy"
+                    [text]="guide.prompt"
+                    [label]="copy.COPY_PROMPT_LABEL"
+                    (copied)="onCopied(keys.PROMPT)"
+                    (copyFailed)="onCopyFailed(keys.PROMPT)"
+                  ></aw-copy-button>
+                </div>
+                @if (copyErrorKey === keys.PROMPT) {
+                  <aw-alert-banner class="banner" [message]="copy.COPY_ERROR" (dismissed)="copyErrorKey = null"></aw-alert-banner>
+                }
+                <p class="prompt-text">{{ guide.prompt }}</p>
+                <p class="prompt-hint">{{ guide.promptHint }}</p>
               </div>
-            </a>
-          </div>
-        </li>
-        <li class="step">
-          <span class="step-number" aria-hidden="true">2</span>
-          <div class="step-body">
-            <h3 class="step-title">{{ copy.STEP_OPEN_TITLE }}</h3>
-            <p class="step-text">{{ copy.STEP_OPEN_TEXT }}</p>
-            <a mat-stroked-button class="step-button" [href]="desktopUrl">
-              <div class="aw-btn-content">
-                <mat-icon>open_in_new</mat-icon>
-                <span>{{ copy.STEP_OPEN_BUTTON }}</span>
-              </div>
-            </a>
-            <p class="step-alt">
-              <a [href]="webUrl" target="_blank" rel="noopener">{{ copy.STEP_OPEN_WEB }}</a>
-            </p>
-          </div>
-        </li>
-      </ol>
-
-      <ul class="tips">
-        <li class="tip">{{ copy.ALLOW_TOOLS }}</li>
-        <li class="tip">{{ copy.PAID_PLAN }}</li>
-      </ul>
-
-      <div class="prompt">
-        <div class="prompt-head">
-          <h3 class="prompt-label">{{ copy.PROMPT_LABEL }}</h3>
-          <button mat-button type="button" class="prompt-copy" (click)="onCopyPrompt()">
-            <div class="aw-btn-content">
-              <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
-              <span>{{ isCopied ? copy.COPIED : copy.COPY_BUTTON }}</span>
             </div>
-          </button>
-        </div>
-        <p class="prompt-text">{{ prompt }}</p>
-        <p class="prompt-hint">{{ copy.PROMPT_HINT }}</p>
-        <span class="cdk-visually-hidden" aria-live="polite">{{ isCopied ? copy.COPIED : '' }}</span>
-        @if (copyError) {
-          <aw-alert-banner class="banner" [message]="copyError" (dismissed)="copyError = ''"></aw-alert-banner>
-        }
-      </div>
-    </mat-card-content>
-  </mat-card>
-
-  <details class="other">
-    <summary class="other-summary">{{ copy.OTHER_SUMMARY }}</summary>
-    <ul class="other-list">
-      @for (client of clients; track client.name) {
-        <li class="other-item">
-          <h3 class="other-name">{{ client.name }}</h3>
-          <p class="other-text">{{ client.text }}</p>
-          <p class="other-links">
-            @if (client.offersDescribe) {
-              <button type="button" class="link-button" (click)="onShowDescribe()">{{ copy.DESCRIBE_INSTEAD_LINK }}</button>
-              <span class="other-sep" aria-hidden="true">·</span>
-            }
-            <a [href]="client.url" target="_blank" rel="noopener">{{ copy.OTHER_LINK }}</a>
-          </p>
-        </li>
+          </ng-template>
+        </mat-tab>
       }
-    </ul>
-  </details>
+    </mat-tab-group>
+  </mat-card>
 
   <p class="describe-instead">
     {{ copy.DESCRIBE_INSTEAD_BEFORE }}

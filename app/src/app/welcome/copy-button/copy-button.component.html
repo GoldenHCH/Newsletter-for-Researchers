@@ -1,0 +1,16 @@
+@if (isProminent) {
+  <button mat-stroked-button type="button" class="copy-button" (click)="onCopy()">
+    <div class="aw-btn-content">
+      <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
+      <span>{{ isCopied ? copy.COPIED : label }}</span>
+    </div>
+  </button>
+} @else {
+  <button mat-button type="button" class="copy-button" [attr.aria-label]="isCopied ? copy.COPIED : label" (click)="onCopy()">
+    <div class="aw-btn-content">
+      <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
+      <span>{{ isCopied ? copy.COPIED : copy.COPY_BUTTON }}</span>
+    </div>
+  </button>
+}
+<span class="cdk-visually-hidden" aria-live="polite">{{ isCopied ? copy.COPIED : '' }}</span>

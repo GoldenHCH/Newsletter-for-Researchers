@@ -8,7 +8,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { MatTabsModule } from '@angular/material/tabs';
 import { Router, RouterLink } from '@angular/router';
 import { combineLatest, first, interval, timer } from 'rxjs';
 
@@ -25,17 +25,12 @@ import {
   SkeletonListComponent,
 } from '../../shared';
 import { ConnectionPillComponent } from '../connection-pill/connection-pill.component';
+import { CopyButtonComponent } from '../copy-button/copy-button.component';
 import { ConnectionStatusService } from '../services/connection-status.service';
 import { OnboardingService } from '../services/onboarding.service';
-import { otherClients, welcomeConfig, welcomeCopy } from '../welcome.constants';
-import {
-  buildOnboardingPrompt,
-  buildOutcome,
-  buildStageIndex,
-  claudeDesktopUrl,
-  claudeInstallUrl,
-  claudeWebUrl,
-} from '../welcome.helper';
+import { copyKeys, welcomeConfig, welcomeCopy } from '../welcome.constants';
+import { assistantGuides, buildOutcome, buildStageIndex } from '../welcome.helper';
+import { IAssistantGuide } from '../welcome.interfaces';
 import { BuildOutcome, ConnectionStatus, WelcomeView } from '../welcome.types';
 
 type INote = Afterword.Firestore.Note.INote;
@@ -48,6 +43,7 @@ type IFirstBriefing = Afterword.Firestore.Onboarding.IFirstBriefing;
     AlertBannerComponent,
     AsyncPipe,
     ConnectionPillComponent,
+    CopyButtonComponent,
     KindLabelComponent,
     MatButtonModule,
     MatCardModule,
@@ -55,6 +51,7 @@ type IFirstBriefing = Afterword.Firestore.Onboarding.IFirstBriefing;
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatTabsModule,
     ReactiveFormsModule,
     RouterLink,
     ScreenToolbarComponent,
@@ -68,7 +65,6 @@ export class WelcomePageComponent {
   private readonly _briefingsService = inject(BriefingsService);
   private readonly _loadingService = inject(LoadingService);
   private readonly _router = inject(Router);
-  private readonly _sanitizer = inject(DomSanitizer);
   private readonly _formBuilder = inject(FormBuilder);
   private readonly _host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly _injector = inject(Injector);
@@ -76,15 +72,11 @@ export class WelcomePageComponent {
   private _buildEnteredAtMs = 0;
   private _isLoadingShown = false;
   private _isNavigating = false;
-  private _copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
   public readonly copy = welcomeCopy;
-  public readonly clients = otherClients;
+  public readonly guides = assistantGuides();
+  public readonly keys = copyKeys;
   public readonly stages: readonly string[] = briefingsCopy.BUILD_STAGES;
-  public readonly prompt = buildOnboardingPrompt();
-  public readonly installUrl = claudeInstallUrl();
-  public readonly desktopUrl: SafeUrl = this._sanitizer.bypassSecurityTrustUrl(claudeDesktopUrl(this.prompt));
-  public readonly webUrl = claudeWebUrl(this.prompt);
   public readonly waitingStatus: ConnectionStatus = { state: 'waiting' };
   public readonly connectionStatus$ = inject(ConnectionStatusService).status$;
 
@@ -93,8 +85,8 @@ export class WelcomePageComponent {
   public hasLoadedNotes = false;
   public notesError = '';
   public isDescribeOfferShown = false;
-  public isCopied = false;
-  public copyError = '';
+  public copyErrorKey: string | null = null;
+  public selectedTabIndex = 0;
   public isSubmitting = false;
   public saveError = '';
   public outcome: BuildOutcome | null = null;
@@ -110,6 +102,10 @@ export class WelcomePageComponent {
       ],
     ],
   });
+
+  public get selectedGuide(): IAssistantGuide {
+    return this.guides[this.selectedTabIndex] ?? this.guides[0];
+  }
 
   public get shownNotes(): INote[] {
     return this.notes.slice(0, welcomeConfig.SHOWN_NOTES);
@@ -133,10 +129,7 @@ export class WelcomePageComponent {
 
   constructor() {
     this._showLoading();
-    inject(DestroyRef).onDestroy(() => {
-      this._hideLoading();
-      this._clearCopiedTimer();
-    });
+    inject(DestroyRef).onDestroy(() => this._hideLoading());
 
     inject(AuthService)
       .uid$.pipe(first(), takeUntilDestroyed())
@@ -183,19 +176,19 @@ export class WelcomePageComponent {
     this._switchView('connect');
   }
 
-  public async onCopyPrompt(): Promise<void> {
-    this.copyError = '';
-
-    try {
-      await navigator.clipboard.writeText(this.prompt);
-      this.isCopied = true;
-      this._clearCopiedTimer();
-      this._copiedTimer = setTimeout(() => (this.isCopied = false), welcomeConfig.COPIED_RESET_MS);
-    } catch (error) {
-      console.error('Failed to copy the onboarding prompt', error);
-      this.isCopied = false;
-      this.copyError = welcomeCopy.COPY_ERROR;
+  public onCopied(key: string): void {
+    if (this.copyErrorKey === key) {
+      this.copyErrorKey = null;
     }
+  }
+
+  public onCopyFailed(key: string): void {
+    this.copyErrorKey = key;
+  }
+
+  public onTabChange(index: number): void {
+    this.selectedTabIndex = index;
+    this.copyErrorKey = null;
   }
 
   public async onDescribe(): Promise<void> {
@@ -312,13 +305,6 @@ export class WelcomePageComponent {
     } catch (error) {
       console.error('Failed to leave Welcome', error);
       this._isNavigating = false;
-    }
-  }
-
-  private _clearCopiedTimer(): void {
-    if (this._copiedTimer) {
-      clearTimeout(this._copiedTimer);
-      this._copiedTimer = null;
     }
   }
 
