@@ -64,21 +64,26 @@ no notes goes to `/welcome`; anyone with a note goes to `/notes` as today.
 
 ### Screen 2: connect your AI (`/welcome`)
 
-- A Claude card with two buttons:
-  1. **Add to Claude** opens Claude's connector form with Afterword filled in
-     (`claudeInstallUrl` in `src/accountPages.js`, already built).
-  2. **Open Claude** opens a new chat with the onboarding prompt typed in
-     (below). The user only presses send.
-- Two buttons, because a chat message cannot add a connector in Claude.
-- The prompt is always shown with a Copy button, as the fallback.
-- A status pill turns from "Waiting for your assistant to connect…" to
-  "Connected as g•••@gmail.com" when any assistant finishes the connector's
-  sign-in (`/api/connection` reports any grant).
-- Claude is one of six tabs: Claude (selected first), ChatGPT, Codex, Grok,
-  Cursor and Copilot in VS Code. Each tab has the same three parts: add
-  Afterword, open a chat with the prompt, and the prompt with a Copy button.
-  The tabs replaced the "Using something else?" disclosure. See "Per-assistant
-  setup" below.
+- One tab per assistant: Claude (selected first), ChatGPT, Codex, Grok, Cursor
+  and Copilot (headed "Copilot in VS Code" inside the tab). They replaced the
+  single Claude card and the "Using something else?" disclosure. Each tab has
+  the same three parts:
+  1. **Add Afterword.** On the Claude tab, **Add to Claude** opens Claude's
+     connector form with Afterword filled in (`claudeInstallUrl`). The other
+     tabs have their own install link, command or steps.
+  2. **Open with the prompt.** On the Claude tab, **Open Claude** opens a new
+     chat with the onboarding prompt typed in (below). The user only presses
+     send.
+  3. **The prompt**, always shown with a Copy button, as the fallback.
+- Add and open are separate steps because a chat message can't add a
+  connector.
+- A status pill turns from "Waiting for Claude to connect…" (naming the
+  assistant on the selected tab) to "Connected as g•••@gmail.com" when any
+  assistant finishes the connector's sign-in (`/api/connection` reports any
+  grant).
+- See "Per-assistant setup" below for each tab. Tabs are a new UI pattern
+  here, not yet in `DESIGN.md` (built with Material tabs, scrolling inside
+  their own strip on phones). Add them to `DESIGN.md` if they stay.
 - "Don't use an AI assistant? Describe your work here instead" leads to
   Track B.
 
@@ -186,7 +191,9 @@ save only after the user says they're right. What follows differs:
   from chats. Then, only in the Codex desktop app, a daily scheduled task that
   reads the last day's commits and Codex threads. The CLI has no scheduler, so
   the prompt tells Codex to skip that step there.
-- **Cursor and Copilot:** draft the first notes only.
+- **Cursor and Copilot:** draft the first notes from the open project and
+  recent work in it (and anything they know about the user's research), and
+  ask a few questions if that isn't enough. No daily task.
 
 Every daily task's instructions end with "When you call get_work_context,
 record_work or resolve_work, set source to 'daily_sync'." Each prompt is
@@ -195,10 +202,10 @@ under 1,700 characters once URL-encoded, well under Cursor's 10,000.
 | Assistant | Add Afterword | Prompt link | Daily task | Plan limits |
 |-----------|---------------|-------------|------------|-------------|
 | Claude | `claudeInstallUrl`: the connector form with `/mcp` filled in | `claude://claude.ai/new?q=…`, with `https://claude.ai/new?q=…` as "Open in the browser instead" | Yes: a scheduled task that searches the day's chats | Scheduled tasks need a paid plan (Pro, Max, Team, Enterprise) |
-| ChatGPT | By hand: chatgpt.com/plugins → + → Add custom MCP server → `/mcp`, OAuth → Create; then @Afterword in a new chat | `https://chatgpt.com/?q=…` (fills the box, doesn't send) | Yes, asked for: a ChatGPT scheduled task. **Golden to test** | Saving notes works only on Business, Enterprise and Edu. Other plans can search papers but not save, so the tab offers Track B. Scheduled tasks may not be on every plan |
+| ChatGPT | By hand: chatgpt.com/plugins → + → Add custom MCP server → name it Afterword, `/mcp`, OAuth → Create; then @Afterword in a new chat | `https://chatgpt.com/?q=…`. It may send on load instead of only filling the box (**Golden to test**), so the tab says to type @Afterword and send again if it sent before Afterword was attached | Yes, asked for: a ChatGPT scheduled task. **Golden to test** | Saving notes works only on Business, Enterprise and Edu. Other plans can search papers but not save, so the tab offers Track B. Scheduled tasks may not be on every plan |
 | Codex | `codex mcp add afterword --url …/mcp`, then `codex mcp login afterword`; or in the app, Settings → MCP servers → Add server → Streamable HTTP → Authenticate | `codex://new?prompt=…` (fills, doesn't send) | Yes, in the Codex desktop app only: reads the day's commits and threads. Skipped in the CLI | None known |
-| Grok | By hand: grok.com/connectors → New Connector → Custom → `/account/mcp` → sign in. Grok Bot and Grok Build steps stay as secondary options | `https://grok.com/?q=…`, undocumented by xAI, so the tab shows a "Copy the message" button beside it | Yes, asked for: an Automation that @mentions Afterword. **Golden to test** | Automations may not be on every plan |
-| Cursor | `cursor://anysphere.cursor-deeplink/mcp/install?name=afterword&config=…` (base64 of `/account/mcp`, as `cursorInstallUrl` in `src/accountPages.js`) | `cursor://anysphere.cursor-deeplink/prompt?text=…`, with `https://cursor.com/link/prompt?text=…` as "Open in the browser instead". Never sends; the encoded prompt must be at most 10,000 characters, or the links are hidden and the tab says to copy | No | None known |
+| Grok | By hand: grok.com/connectors → New Connector → Custom → name it Afterword (the daily Automation's `@Afterword` depends on that name), `/account/mcp` → sign in. Grok Bot and Grok Build steps stay as secondary options | `https://grok.com/?q=…`, undocumented by xAI and may send on load, so the tab shows a "Copy the message" button beside it and says to send again with Afterword on | Yes, asked for: an Automation that @mentions Afterword. **Golden to test** | Automations may not be on every plan |
+| Cursor | `cursor://anysphere.cursor-deeplink/mcp/install?name=afterword&config=…` (base64 of `/account/mcp`, as `cursorInstallUrl` in `src/accountPages.js`) | `cursor://anysphere.cursor-deeplink/prompt?text=…`, with `https://cursor.com/link/prompt?text=…` as "Open through cursor.com" (a web page that launches the Cursor app). Never sends; the encoded prompt must be at most 10,000 characters, or the links are hidden and the tab says to copy | No | None known |
 | Copilot in VS Code | `https://vscode.dev/redirect?url=` + the encoded `vscode:mcp/install?{"name":"afterword","type":"http","url":".../account/mcp"}`. Opens a review page; OAuth starts on the first connection | `vscode://GitHub.Copilot-Chat/chat?prompt=…&mode=agent`, wrapped in the same vscode.dev redirect | No | On Copilot Business and Enterprise, an org admin must turn on the "MCP servers in Copilot" policy, off by default |
 
 Claude, ChatGPT and Codex use `https://afterword.fyi/mcp`; Grok, Cursor and
@@ -211,6 +218,14 @@ it is added.
    past chats? If either fails, the ChatGPT daily sync saves nothing, and the
    prompt's step 2 should be dropped.
 2. Can a Grok Automation use a custom connector (the `@Afterword` mention)?
+3. Do `chatgpt.com/?q=` and `grok.com/?q=` send the message on load, or only
+   fill the box? The tabs' wording covers both, but the order of steps would
+   be simpler if we knew.
+4. Do `codex://new?prompt=` and the vscode.dev-wrapped Copilot links (install
+   and chat) open the app and prefill as expected?
+5. Can Codex create its daily task from a chat, and what does Codex call that
+   feature? The prompt says "scheduled task"; if Codex names it differently,
+   the prompt and the Codex tip should use that name.
 
 **No daily task for Cursor and Copilot, for now.** Cursor's Automations run
 in the cloud and are billed. Copilot's Automations can't use OAuth MCP

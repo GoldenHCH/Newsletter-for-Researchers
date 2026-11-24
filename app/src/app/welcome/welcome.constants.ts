@@ -60,6 +60,8 @@ export const onboardingPromptParts = {
     "From what you know about my research, draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If you don't know enough about my research, ask me a few questions first.",
   DRAFT_FROM_REPO:
     "From this repo and my recent work in it (recent commits, open branches, notes and TODOs), draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If the repo doesn't tell you enough about my research, ask me a few questions first.",
+  DRAFT_FROM_PROJECT:
+    "From this project and my recent work in it (and anything you know about my research), draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If the project doesn't tell you enough about my research, ask me a few questions first.",
   TASK_NAME: '"Sync my research to Afterword"',
   SYNC_FROM_CHATS: 'Look through my chats from the last 24 hours for research I worked on.',
   SYNC_FROM_REPO: "Look through this repo's commits and my Codex threads from the last 24 hours for research I worked on.",
@@ -73,51 +75,51 @@ export const onboardingPromptParts = {
   CODEX_CLI_SKIP: "If you're running in the Codex CLI, skip this step: the CLI can't schedule tasks.",
 } as const;
 
-const promptParts = onboardingPromptParts;
-const chatSyncInstructions = `"${promptParts.SYNC_FROM_CHATS} ${promptParts.SYNC_RULES}"`;
-const repoSyncInstructions = `"${promptParts.SYNC_FROM_REPO} ${promptParts.SYNC_RULES}"`;
-const grokSyncInstructions = `"${promptParts.GROK_MENTION} ${promptParts.SYNC_FROM_CHATS} ${promptParts.SYNC_RULES}"`;
-const draftOnlyPrompt = [promptParts.INTRO, promptParts.DRAFT_FROM_MEMORY];
+export const dailySyncInstructions = {
+  CHATS: `"${onboardingPromptParts.SYNC_FROM_CHATS} ${onboardingPromptParts.SYNC_RULES}"`,
+  REPO: `"${onboardingPromptParts.SYNC_FROM_REPO} ${onboardingPromptParts.SYNC_RULES}"`,
+  GROK: `"${onboardingPromptParts.GROK_MENTION} ${onboardingPromptParts.SYNC_FROM_CHATS} ${onboardingPromptParts.SYNC_RULES}"`,
+} as const;
 
 export const onboardingPrompts = {
   CLAUDE: [
-    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
-    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    `${onboardingPromptParts.INTRO} ${onboardingPromptParts.TWO_THINGS}`,
+    `1. ${onboardingPromptParts.DRAFT_FROM_MEMORY}`,
     [
-      `2. Then set up a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
-      chatSyncInstructions,
-      promptParts.SHOW_TASK,
+      `2. Then set up a scheduled task that runs every day at 6 pm, called ${onboardingPromptParts.TASK_NAME}, with these instructions:`,
+      dailySyncInstructions.CHATS,
+      onboardingPromptParts.SHOW_TASK,
     ].join('\n'),
   ],
   CHATGPT: [
-    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
-    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    `${onboardingPromptParts.INTRO} ${onboardingPromptParts.TWO_THINGS}`,
+    `1. ${onboardingPromptParts.DRAFT_FROM_MEMORY}`,
     [
-      `2. Then create a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
-      chatSyncInstructions,
-      `${promptParts.SHOW_TASK} ${promptParts.NO_TASKS}`,
+      `2. Then create a scheduled task that runs every day at 6 pm, called ${onboardingPromptParts.TASK_NAME}, with these instructions:`,
+      dailySyncInstructions.CHATS,
+      `${onboardingPromptParts.SHOW_TASK} ${onboardingPromptParts.NO_TASKS}`,
     ].join('\n'),
   ],
   GROK: [
-    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
-    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    `${onboardingPromptParts.INTRO} ${onboardingPromptParts.TWO_THINGS}`,
+    `1. ${onboardingPromptParts.DRAFT_FROM_MEMORY}`,
     [
-      `2. Then create an Automation that runs every day at 6 pm, called ${promptParts.TASK_NAME}. Start its instructions with ${promptParts.GROK_MENTION} so it uses the Afterword connector, like this:`,
-      grokSyncInstructions,
-      `${promptParts.SHOW_AUTOMATION} ${promptParts.NO_AUTOMATIONS}`,
+      `2. Then create an Automation that runs every day at 6 pm, called ${onboardingPromptParts.TASK_NAME}. Start its instructions with ${onboardingPromptParts.GROK_MENTION} so it uses the Afterword connector, like this:`,
+      dailySyncInstructions.GROK,
+      `${onboardingPromptParts.SHOW_AUTOMATION} ${onboardingPromptParts.NO_AUTOMATIONS}`,
     ].join('\n'),
   ],
   CODEX: [
-    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
-    `1. ${promptParts.DRAFT_FROM_REPO}`,
+    `${onboardingPromptParts.INTRO} ${onboardingPromptParts.TWO_THINGS}`,
+    `1. ${onboardingPromptParts.DRAFT_FROM_REPO}`,
     [
-      `2. Then, only if you're running in the Codex desktop app, create a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
-      repoSyncInstructions,
-      `${promptParts.SHOW_TASK} ${promptParts.CODEX_CLI_SKIP}`,
+      `2. Then, only if you're running in the Codex desktop app, create a scheduled task that runs every day at 6 pm, called ${onboardingPromptParts.TASK_NAME}, with these instructions:`,
+      dailySyncInstructions.REPO,
+      `${onboardingPromptParts.SHOW_TASK} ${onboardingPromptParts.CODEX_CLI_SKIP}`,
     ].join('\n'),
   ],
-  CURSOR: draftOnlyPrompt,
-  COPILOT: draftOnlyPrompt,
+  CURSOR: [onboardingPromptParts.INTRO, onboardingPromptParts.DRAFT_FROM_PROJECT],
+  COPILOT: [onboardingPromptParts.INTRO, onboardingPromptParts.DRAFT_FROM_PROJECT],
 } as const;
 
 export const copyKeys = {
