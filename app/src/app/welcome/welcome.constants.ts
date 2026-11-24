@@ -53,15 +53,72 @@ export const connectionApi = {
   UNAUTHORIZED_STATUS: 401,
 } as const;
 
-export const onboardingPromptParagraphs = [
-  "I just connected Afterword, which finds research papers for what I'm stuck on. Please do two things.",
-  "1. From what you know about my research, draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If you don't know enough about my research, ask me a few questions first.",
-  [
-    '2. Then set up a scheduled task that runs every day at 6 pm, called "Sync my research to Afterword", with these instructions:',
-    '"Look through my chats from the last 24 hours for research I worked on. First read my open Afterword notes. Save anything new I\'m working on or stuck on, update notes that have changed, and mark notes I\'ve solved as solved. Only save research problems. Skip personal matters and anything I didn\'t work on. If nothing changed, save nothing. When you call get_work_context, record_work or resolve_work, set source to \'daily_sync\'."',
-    'Show me the task so I can schedule it.',
-  ].join('\n'),
-] as const;
+export const onboardingPromptParts = {
+  INTRO: "I just connected Afterword, which finds research papers for what I'm stuck on.",
+  TWO_THINGS: 'Please do two things.',
+  DRAFT_FROM_MEMORY:
+    "From what you know about my research, draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If you don't know enough about my research, ask me a few questions first.",
+  DRAFT_FROM_REPO:
+    "From this repo and my recent work in it (recent commits, open branches, notes and TODOs), draft 1 to 3 short notes on what I'm working on and where I'm stuck. Show them to me and ask what to change. Save them to Afterword only after I say they're right. If the repo doesn't tell you enough about my research, ask me a few questions first.",
+  TASK_NAME: '"Sync my research to Afterword"',
+  SYNC_FROM_CHATS: 'Look through my chats from the last 24 hours for research I worked on.',
+  SYNC_FROM_REPO: "Look through this repo's commits and my Codex threads from the last 24 hours for research I worked on.",
+  SYNC_RULES:
+    "First read my open Afterword notes. Save anything new I'm working on or stuck on, update notes that have changed, and mark notes I've solved as solved. Only save research problems. Skip personal matters and anything I didn't work on. If nothing changed, save nothing. When you call get_work_context, record_work or resolve_work, set source to 'daily_sync'.",
+  GROK_MENTION: '@Afterword',
+  SHOW_TASK: 'Show me the task so I can schedule it.',
+  SHOW_AUTOMATION: 'Show me the Automation so I can turn it on.',
+  NO_TASKS: "If you can't create scheduled tasks here, tell me and stop after step 1.",
+  NO_AUTOMATIONS: "If you can't create Automations here, tell me and stop after step 1.",
+  CODEX_CLI_SKIP: "If you're running in the Codex CLI, skip this step: the CLI can't schedule tasks.",
+} as const;
+
+const promptParts = onboardingPromptParts;
+const chatSyncInstructions = `"${promptParts.SYNC_FROM_CHATS} ${promptParts.SYNC_RULES}"`;
+const repoSyncInstructions = `"${promptParts.SYNC_FROM_REPO} ${promptParts.SYNC_RULES}"`;
+const grokSyncInstructions = `"${promptParts.GROK_MENTION} ${promptParts.SYNC_FROM_CHATS} ${promptParts.SYNC_RULES}"`;
+const draftOnlyPrompt = [promptParts.INTRO, promptParts.DRAFT_FROM_MEMORY];
+
+export const onboardingPrompts = {
+  CLAUDE: [
+    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
+    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    [
+      `2. Then set up a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
+      chatSyncInstructions,
+      promptParts.SHOW_TASK,
+    ].join('\n'),
+  ],
+  CHATGPT: [
+    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
+    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    [
+      `2. Then create a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
+      chatSyncInstructions,
+      `${promptParts.SHOW_TASK} ${promptParts.NO_TASKS}`,
+    ].join('\n'),
+  ],
+  GROK: [
+    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
+    `1. ${promptParts.DRAFT_FROM_MEMORY}`,
+    [
+      `2. Then create an Automation that runs every day at 6 pm, called ${promptParts.TASK_NAME}. Start its instructions with ${promptParts.GROK_MENTION} so it uses the Afterword connector, like this:`,
+      grokSyncInstructions,
+      `${promptParts.SHOW_AUTOMATION} ${promptParts.NO_AUTOMATIONS}`,
+    ].join('\n'),
+  ],
+  CODEX: [
+    `${promptParts.INTRO} ${promptParts.TWO_THINGS}`,
+    `1. ${promptParts.DRAFT_FROM_REPO}`,
+    [
+      `2. Then, only if you're running in the Codex desktop app, create a scheduled task that runs every day at 6 pm, called ${promptParts.TASK_NAME}, with these instructions:`,
+      repoSyncInstructions,
+      `${promptParts.SHOW_TASK} ${promptParts.CODEX_CLI_SKIP}`,
+    ].join('\n'),
+  ],
+  CURSOR: draftOnlyPrompt,
+  COPILOT: draftOnlyPrompt,
+} as const;
 
 export const copyKeys = {
   ADD: 'add',
@@ -157,6 +214,8 @@ export const chatgptCopy = {
   OPEN_TEXT:
     "Opens a new ChatGPT chat with the message below. If Afterword isn't attached, type @Afterword before you send. If the message sent before Afterword was attached, type @Afterword and send the message again.",
   OPEN_BUTTON: 'Open ChatGPT',
+  DAILY_SYNC:
+    'The daily sync is a ChatGPT scheduled task, which may not be available on every plan. Without it, everything else still works.',
 } as const;
 
 export const codexCopy = {
@@ -170,6 +229,7 @@ export const codexCopy = {
   APP_STEP_SIGN_IN: 'Choose Authenticate and sign in to Afterword.',
   OPEN_TEXT: 'Opens a new thread in the Codex app with the message below typed in. Press send. In the Codex CLI, copy the message and paste it.',
   OPEN_BUTTON: 'Open Codex',
+  DAILY_SYNC: 'The daily sync is a scheduled task in the Codex app. The Codex CLI has no scheduler, so it skips that step.',
 } as const;
 
 export const grokCopy = {
@@ -189,6 +249,8 @@ export const grokCopy = {
   OPEN_TEXT:
     "Opens grok.com with the message below. Grok doesn't document this link, so if the box is empty, copy the message and paste it. If the message sent before Afterword was on, turn Afterword on and send the message again.",
   OPEN_BUTTON: 'Open Grok',
+  DAILY_SYNC:
+    'The daily sync is a Grok Automation, which may not be available on every plan. Without it, everything else still works.',
 } as const;
 
 export const cursorCopy = {
@@ -199,6 +261,7 @@ export const cursorCopy = {
   OPEN_TEXT: 'Opens a new Cursor chat with the message below typed in. Press send.',
   OPEN_BUTTON: 'Open Cursor',
   OPEN_WEB: 'Open through cursor.com',
+  NO_DAILY_SYNC: "Cursor saves your first notes but doesn't set up a daily sync. Ask it to save to Afterword when you get stuck.",
 } as const;
 
 export const copilotCopy = {
@@ -212,4 +275,5 @@ export const copilotCopy = {
     'On Copilot Business and Enterprise, an org admin must turn on the “MCP servers in Copilot” policy first. It is off by default.',
   OPEN_TEXT: 'Opens Copilot Chat in VS Code, in agent mode, with the message below typed in. Press send.',
   OPEN_BUTTON: 'Open VS Code',
+  NO_DAILY_SYNC: "Copilot saves your first notes but doesn't set up a daily sync. Ask it to save to Afterword when you get stuck.",
 } as const;
