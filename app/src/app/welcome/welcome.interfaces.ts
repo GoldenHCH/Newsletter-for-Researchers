@@ -1,4 +1,4 @@
-import { AssistantId } from './welcome.types';
+import type { AssistantId } from './welcome.types';
 
 export interface IConnectionWaiting {
   state: 'waiting';

@@ -210,7 +210,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         addButton: { label: cursorCopy.ADD_BUTTON, url: cursorInstallUrl() },
         openText: appUrl ? cursorCopy.OPEN_TEXT : welcomeCopy.PROMPT_TOO_LONG,
         openButton: appUrl ? { label: cursorCopy.OPEN_BUTTON, url: appUrl } : null,
-        openWeb: webUrl ? { label: welcomeCopy.STEP_OPEN_WEB, url: webUrl } : null,
+        openWeb: webUrl ? { label: cursorCopy.OPEN_WEB, url: webUrl } : null,
       });
     }
     case 'copilot':

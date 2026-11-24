@@ -6,7 +6,7 @@
     </div>
   </button>
 } @else {
-  <button mat-button type="button" class="copy-button" [attr.aria-label]="label" (click)="onCopy()">
+  <button mat-button type="button" class="copy-button" [attr.aria-label]="isCopied ? copy.COPIED : label" (click)="onCopy()">
     <div class="aw-btn-content">
       <mat-icon>{{ isCopied ? 'check' : 'content_copy' }}</mat-icon>
       <span>{{ isCopied ? copy.COPIED : copy.COPY_BUTTON }}</span>

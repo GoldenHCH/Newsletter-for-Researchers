@@ -28,7 +28,7 @@ import { ConnectionPillComponent } from '../connection-pill/connection-pill.comp
 import { CopyButtonComponent } from '../copy-button/copy-button.component';
 import { ConnectionStatusService } from '../services/connection-status.service';
 import { OnboardingService } from '../services/onboarding.service';
-import { welcomeConfig, welcomeCopy } from '../welcome.constants';
+import { copyKeys, welcomeConfig, welcomeCopy } from '../welcome.constants';
 import { assistantGuides, buildOutcome, buildStageIndex } from '../welcome.helper';
 import { BuildOutcome, ConnectionStatus, WelcomeView } from '../welcome.types';
 
@@ -74,6 +74,7 @@ export class WelcomePageComponent {
 
   public readonly copy = welcomeCopy;
   public readonly guides = assistantGuides();
+  public readonly keys = copyKeys;
   public readonly stages: readonly string[] = briefingsCopy.BUILD_STAGES;
   public readonly waitingStatus: ConnectionStatus = { state: 'waiting' };
   public readonly connectionStatus$ = inject(ConnectionStatusService).status$;
@@ -83,7 +84,7 @@ export class WelcomePageComponent {
   public hasLoadedNotes = false;
   public notesError = '';
   public isDescribeOfferShown = false;
-  public copyError = '';
+  public copyErrorKey: string | null = null;
   public selectedTabIndex = 0;
   public isSubmitting = false;
   public saveError = '';
@@ -170,13 +171,19 @@ export class WelcomePageComponent {
     this._switchView('connect');
   }
 
-  public onCopyFailed(): void {
-    this.copyError = welcomeCopy.COPY_ERROR;
+  public onCopied(key: string): void {
+    if (this.copyErrorKey === key) {
+      this.copyErrorKey = null;
+    }
+  }
+
+  public onCopyFailed(key: string): void {
+    this.copyErrorKey = key;
   }
 
   public onTabChange(index: number): void {
     this.selectedTabIndex = index;
-    this.copyError = '';
+    this.copyErrorKey = null;
   }
 
   public async onDescribe(): Promise<void> {

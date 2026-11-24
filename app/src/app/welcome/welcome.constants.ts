@@ -63,6 +63,13 @@ export const onboardingPromptParagraphs = [
   ].join('\n'),
 ] as const;
 
+export const copyKeys = {
+  ADD: 'add',
+  OPEN: 'open',
+  PROMPT: 'prompt',
+  OPTION: 'option-',
+} as const;
+
 export const welcomeConfig = {
   DESCRIBE_OFFER_AFTER_MS: 5 * 60 * 1000,
   BUILD_TIMEOUT_MS: 10 * 60 * 1000,
@@ -86,7 +93,7 @@ export const welcomeCopy = {
   COPY_BUTTON: 'Copy',
   COPIED: 'Copied',
   COPY_PROMPT_LABEL: 'Copy the message',
-  COPY_ERROR: "We couldn't copy it. Select the text and copy it yourself.",
+  COPY_ERROR: "We couldn't copy that. Select the text and copy it yourself.",
   DESCRIBE_INSTEAD_BEFORE: "Don't use an AI assistant?",
   DESCRIBE_INSTEAD_LINK: 'Describe your work here instead',
   OFFER_TITLE: 'Still waiting on your assistant?',
@@ -139,12 +146,14 @@ export const chatgptCopy = {
   ADD_TEXT: 'ChatGPT has no install link, so add it by hand:',
   STEP_OPEN_PLUGINS: 'Open chatgpt.com/plugins.',
   STEP_ADD_SERVER: 'Choose +, then Add custom MCP server.',
-  STEP_PASTE: 'Paste the address below, set authentication to OAuth, and choose Create. Sign in to Afterword when asked.',
+  STEP_PASTE:
+    'Name it Afterword, paste the address below, set authentication to OAuth, and choose Create. Sign in to Afterword when asked.',
   STEP_PICK: 'In a new chat, type @ and pick Afterword.',
   ADDRESS_LABEL: 'Copy the address for ChatGPT',
   PLAN_LIMIT:
     "Saving notes works only on ChatGPT Business, Enterprise and Edu. On other plans, ChatGPT can search papers but can't save notes.",
-  OPEN_TEXT: "Opens a new ChatGPT chat with the message below typed in. If Afterword isn't picked, type @ and pick it, then press send.",
+  OPEN_TEXT:
+    "Opens a new ChatGPT chat with the message below. If Afterword isn't attached, type @Afterword before you send. If the message sent before Afterword was attached, type @Afterword and send the message again.",
   OPEN_BUTTON: 'Open ChatGPT',
 } as const;
 
@@ -167,15 +176,16 @@ export const grokCopy = {
   ADD_TEXT: 'Grok has no install link, so add it by hand at grok.com:',
   STEP_OPEN_CONNECTORS: 'Open grok.com/connectors.',
   STEP_NEW: 'Choose New Connector → Custom.',
-  STEP_PASTE: 'Paste the address below, then sign in to Afterword.',
+  STEP_PASTE: 'Name it Afterword, paste the address below, then sign in to Afterword.',
   ADDRESS_LABEL: 'Copy the address for Grok',
   BOT_TITLE: 'Grok Bot (desktop app)',
-  BOT_TEXT: 'Choose Connect apps → Add a custom connector → Remote HTTPS. Paste the same address, then sign in.',
+  BOT_TEXT:
+    'Choose Connect apps → Add a custom connector → Remote HTTPS. Name it Afterword, paste the same address, then sign in.',
   BUILD_TITLE: 'Grok Build (the grok command)',
   BUILD_TEXT: 'Run this, then open /mcps in Grok Build and press i on afterword to sign in.',
   BUILD_LABEL: 'Copy the command for Grok Build',
   OPEN_TEXT:
-    "Opens grok.com with the message below typed in. Grok doesn't document this link, so if the box is empty, copy the message and paste it.",
+    "Opens grok.com with the message below. Grok doesn't document this link, so if the box is empty, copy the message and paste it. If the message sent before Afterword was on, turn Afterword on and send the message again.",
   OPEN_BUTTON: 'Open Grok',
 } as const;
 
@@ -186,6 +196,7 @@ export const cursorCopy = {
   ADD_BUTTON: 'Add to Cursor',
   OPEN_TEXT: 'Opens a new Cursor chat with the message below typed in. Press send.',
   OPEN_BUTTON: 'Open Cursor',
+  OPEN_WEB: 'Open through cursor.com',
 } as const;
 
 export const copilotCopy = {

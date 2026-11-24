@@ -16,6 +16,7 @@ export class CopyButtonComponent {
   @Input({ required: true }) public text = '';
   @Input({ required: true }) public label = '';
   @Input() public isProminent = false;
+  @Output() public readonly copied = new EventEmitter<void>();
   @Output() public readonly copyFailed = new EventEmitter<void>();
 
   private _copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -31,6 +32,7 @@ export class CopyButtonComponent {
     try {
       await navigator.clipboard.writeText(this.text);
       this.isCopied = true;
+      this.copied.emit();
       this._clearCopiedTimer();
       this._copiedTimer = setTimeout(() => (this.isCopied = false), welcomeConfig.COPIED_RESET_MS);
     } catch (error) {

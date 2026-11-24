@@ -61,6 +61,14 @@
   padding: var(--aw-space-5) var(--aw-space-4) var(--aw-space-4);
 }
 
+.guide-title {
+  margin: 0 0 var(--aw-space-4);
+  font-family: var(--aw-font-heading);
+  font-size: var(--aw-text-xl);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 .steps {
   display: flex;
   flex-direction: column;
@@ -332,6 +340,11 @@
     flex-direction: column;
     align-items: stretch;
     gap: var(--aw-space-1);
+  }
+
+  :host ::ng-deep .assistants .mdc-tab {
+    min-width: 0;
+    padding: 0 var(--aw-space-3);
   }
 
   .code-copy {
