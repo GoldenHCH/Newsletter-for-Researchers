@@ -31,7 +31,9 @@ Public pages send anonymous browser events through the posthog-js snippet in
 `src/webAnalytics.js` (landing with the SEO work on
 `claude-intern/seo-baseline`). It runs in production builds only, with
 `cookieless_mode: "always"` and `person_profiles: "never"`. Autocapture,
-replay, surveys and flags are off. These events have no user ID, IP or
+replay, surveys, flags, rage clicks, dead clicks, heatmaps and exception
+capture are off, and `capture_performance` is `{ web_vitals: true,
+network_timing: false }`. These events have no user ID, IP or
 cookie, so the "Who" rule above doesn't apply to them. Adding a page here
 means adding it to this table.
 
@@ -39,6 +41,9 @@ means adding it to this table.
 |-------|-------|------------|
 | `$pageview`, `$pageleave` | `/about`, `/connect` | PostHog defaults (URL, referrer) |
 | `$web_vitals` | `/about`, `/connect` | PostHog defaults |
+
+PostHog drops these events until "Enable cookieless tracking" is on in the
+project (Settings > Project > Web analytics). It was off on 2026-11-26.
 
 ## Not tracked yet
 
