@@ -1,8 +1,10 @@
 # Afterword
 
-Afterword turns what a researcher is stuck on into a weekly briefing of the
-papers and posts that move it forward, in reading order, and a saved library
-their AI can reach over MCP. Live at https://afterword.fyi.
+Afterword is a research coworker that reads the literature, so you don't miss
+the paper your work needs. Tell Afterword what you're working on. It finds and
+screens the papers, and each week sends you the ones worth reading, in the
+order to read them. What you save goes into a library your AI can search over
+MCP. Live at https://afterword.fyi.
 
 This repo holds all of it:
 

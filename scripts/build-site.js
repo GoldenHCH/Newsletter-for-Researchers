@@ -10,7 +10,7 @@ import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
 import { renderIndexPage } from "../src/indexPage.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/about.html (the
-// landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html and public/robots.txt, and public/r/<id>.html for each
+// landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html, public/robots.txt and public/sitemap.xml, and public/r/<id>.html for each
 // page made on request (requests.json, docs/designs/open-signup.md).
 // It also writes the connector's OAuth discovery documents under
 // public/.well-known/. public/a/, public/r/ and public/.well-known/ are
@@ -22,10 +22,24 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // /o/ links log a row in `clicks` before redirecting (api/open.js), so
 // crawlers stay out of them. Author pages stay crawlable: their noindex
 // meta only works if bots can fetch them.
-export const ROBOTS_TXT = "User-agent: *\nDisallow: /o/\nDisallow: /e/\n";
+export const ROBOTS_TXT = `User-agent: *\nDisallow: /o/\nDisallow: /e/\n\nSitemap: ${PRODUCTION_ORIGIN}/sitemap.xml\n`;
 
 export async function writeRobotsTxt(outDir = path.join(ROOT, "public")) {
   await writeFile(path.join(outDir, "robots.txt"), ROBOTS_TXT, "utf8");
+}
+
+// public/sitemap.xml lists the pages search engines should index, which today
+// is only the landing page: / is the signed-in app, and every other page
+// (author, request, connect, privacy, account) carries noindex. Add a path
+// here when a page is rendered with layout's `indexable: true`. It always
+// names https://afterword.fyi, even on a preview.
+export const SITEMAP_PATHS = ["/about"];
+
+export const sitemapXml = (paths = SITEMAP_PATHS) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `<url><loc>${PRODUCTION_ORIGIN}${p}</loc></url>`).join("\n")}\n</urlset>\n`;
+
+export async function writeSitemap(outDir = path.join(ROOT, "public")) {
+  await writeFile(path.join(outDir, "sitemap.xml"), sitemapXml(), "utf8");
 }
 
 // The origin the discovery documents name, chosen as src/oauth.js
@@ -108,6 +122,7 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
     .then(() => writeRobotsTxt())
+    .then(() => writeSitemap())
     .then(() => writeConnectPage())
     .then(() => writeDiscovery())
     .then((origin) => console.log(`[site] OAuth discovery for ${origin} → public/.well-known/`))

@@ -3,16 +3,37 @@ import { claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // The landing page at /about (public/about.html, written by scripts/build-site.js).
-// Positioning: find the paper that already figured out your current
-// bottleneck. The first way in is the connector (/connect); /start (study
+// Positioning (2026-11-26): a research coworker that reads the literature,
+// so you don't miss the paper your work needs. The bottleneck example cards
+// stay as proof. The first way in is the connector (/connect); /start (study
 // ideas from your own paper) follows when OPEN_SIGNUP is on. It lists no
 // authors: the SIGDOC 2026 pages stay at /a/<slug>, reached from the printed
 // cards. Same tokens and faces as DESIGN.md (The Index Card); the landing
 // layout and its example card are styled here, so no other page changes.
 
-export const HEADLINE = "Someone already figured out what you’re stuck on.";
+export const HEADLINE = "A research coworker that reads the literature, so you don’t miss the paper your work needs.";
 export const DESCRIPTION =
-  "Tell Afterword what’s blocking your research, in your own words. It finds the recent papers that already worked it out, and says which to read first and why.";
+  "Tell Afterword what you’re working on. It finds and screens the papers, and each week sends you the ones worth reading, in the order to read them.";
+// The <title>: what a search result and a browser tab show. Under 60
+// characters so a results page doesn't cut it.
+export const TITLE = "Afterword · a research coworker that reads the literature";
+
+// Open Graph and Twitter tags, so a pasted /about link shows the headline and
+// description instead of a bare URL. There is no og:image yet, so the card is
+// the small "summary" kind.
+const socialTags = (url) =>
+  [
+    ["property", "og:type", "website"],
+    ["property", "og:site_name", "Afterword"],
+    ["property", "og:url", url],
+    ["property", "og:title", HEADLINE],
+    ["property", "og:description", DESCRIPTION],
+    ["name", "twitter:card", "summary"],
+    ["name", "twitter:title", HEADLINE],
+    ["name", "twitter:description", DESCRIPTION],
+  ]
+    .map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`)
+    .join("\n");
 
 // The example cards in the hero: an illustrative bottleneck each, and a real
 // paper that got past it (checked against arXiv on 2026-10-29; every one is
@@ -242,12 +263,12 @@ ${published}
   const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · <a href="/connect">Connect</a> · <a href="/account">Your account</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p><p>Got a card at SIGDOC 2026? Scan it to open your page.</p></div></footer>`;
   const nav = `<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/sign-in">Sign in</a></nav>`;
   return layout({
-    title: "Afterword",
+    title: TITLE,
     body,
     footer,
     nav,
     bare: true,
-    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

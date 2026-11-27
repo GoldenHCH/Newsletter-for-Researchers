@@ -50,7 +50,7 @@ These sync from the server. What reviewers will see:
 **Description (≤2,000), about 1,230 characters:**
 > Afterword finds research papers for the problem you're working on, from inside Claude.
 >
-> Describe what you're stuck on, a method question or a topic, and Claude searches OpenAlex, the open index of scholarly work, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
+> Describe what you're working on, a problem you're stuck on, a method question or a topic, and Claude searches OpenAlex, the open index of scholarly work, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
 >
 > Paper search works without an account. Connect a free Afterword account to go further:
 > • When you say so, Claude saves short notes about what you're working on, where you're stuck and your open questions, so it can search on them later.

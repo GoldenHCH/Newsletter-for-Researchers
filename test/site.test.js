@@ -14,7 +14,7 @@ import {
   renderAuthorPage,
 } from "../src/site.js";
 import { labels, mark } from "../scripts/review.js";
-import { ROBOTS_TXT, writeAuthorPages, writeRobotsTxt } from "../scripts/build-site.js";
+import { ROBOTS_TXT, SITEMAP_PATHS, sitemapXml, writeAuthorPages, writeRobotsTxt, writeSitemap } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
 
@@ -347,11 +347,25 @@ describe("deploy config", () => {
       await writeRobotsTxt(out);
       const robots = readFileSync(path.join(out, "robots.txt"), "utf8");
       expect(robots).toBe(ROBOTS_TXT);
-      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/"]);
+      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/", "Sitemap: https://afterword.fyi/sitemap.xml"]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
     expect(vercel.rewrites.some((r) => r.source.startsWith("/o/") && r.destination.startsWith("/api/open"))).toBe(true);
+  });
+
+  it("emits a sitemap.xml that lists only the landing page, on the production origin", async () => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
+    try {
+      await writeSitemap(out);
+      const xml = readFileSync(path.join(out, "sitemap.xml"), "utf8");
+      expect(xml).toBe(sitemapXml());
+      expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
+      expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual(["<loc>https://afterword.fyi/about</loc>"]);
+      expect(SITEMAP_PATHS).toEqual(["/about"]);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
   });
 
   it("ships the unmodified font with its license", () => {
