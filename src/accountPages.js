@@ -289,12 +289,17 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
+<h2 id="visits">Page visits</h2>
+<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. They set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records.</p>
+<p>When you create an account, we also send PostHog one sign-up record, keyed by your account’s ID: how you signed up, how many papers you follow, whether you came through an invite and whether you asked for a page about your own paper. It never includes your email address.</p>
+
 <h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
 <li><strong>Resend</strong> sends the weekly emails.</li>
+<li><strong>PostHog</strong> receives the anonymous page-visit records and the sign-up record described above.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
 

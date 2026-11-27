@@ -8,6 +8,7 @@ import { buildRequestPages } from "../src/requestPages.js";
 import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
 import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
 import { renderIndexPage } from "../src/indexPage.js";
+import { webAnalyticsTag } from "../src/webAnalytics.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/about.html (the
 // landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html, public/robots.txt and public/sitemap.xml, and public/r/<id>.html for each
@@ -79,16 +80,18 @@ export async function writeDiscovery(outDir = path.join(ROOT, "public", ".well-k
 
 // public/connect.html, and public/connect-qr.svg on its own for printing or
 // showing on a screen. Both name https://afterword.fyi, even on a preview.
-export async function writeConnectPage(outDir = path.join(ROOT, "public")) {
+// Both pages carry the PostHog snippet on a production build only
+// (src/webAnalytics.js).
+export async function writeConnectPage(outDir = path.join(ROOT, "public"), { analytics = webAnalyticsTag() } = {}) {
   const qrSvg = await connectQrSvg();
-  await writeFile(path.join(outDir, "connect.html"), renderConnectPage({ qrSvg }), "utf8");
+  await writeFile(path.join(outDir, "connect.html"), renderConnectPage({ qrSvg, analytics }), "utf8");
   await writeFile(path.join(outDir, "connect-qr.svg"), qrSvg, "utf8");
 }
 
 // public/about.html: the landing page (src/indexPage.js), served at /about by
 // cleanUrls. public/index.html is the web app's, put there by build-app.js.
-export async function writeIndexPage(outDir = path.join(ROOT, "public"), { openSignup = openSignupEnabled() } = {}) {
-  await writeFile(path.join(outDir, "about.html"), renderIndexPage({ openSignup }), "utf8");
+export async function writeIndexPage(outDir = path.join(ROOT, "public"), { openSignup = openSignupEnabled(), analytics = webAnalyticsTag() } = {}) {
+  await writeFile(path.join(outDir, "about.html"), renderIndexPage({ openSignup, analytics }), "utf8");
 }
 
 export async function writeAuthorPages(outDir = path.join(ROOT, "public", "a"), data) {

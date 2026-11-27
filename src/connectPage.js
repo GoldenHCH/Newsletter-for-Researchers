@@ -82,7 +82,9 @@ ${copyable("command-grok-build", grokBuildCommand(accountUrl), "Copy the command
 </section>`;
 }
 
-export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl() }) {
+// analytics: the PostHog <script> from src/webAnalytics.js, which only a
+// production build passes. Empty by default, so tests and previews send nothing.
+export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "" }) {
   const body = `<h1 class="title">${CONNECT_TITLE}</h1>
 <p class="meta">Tell your AI assistant what you’re working on or stuck on. Afterword finds recent research papers that bear on it, and your assistant explains how each one helps.</p>
 <section class="subscribe connect" aria-labelledby="add-heading">
@@ -108,6 +110,6 @@ ${promptsSection(serverUrl, accountUrl)}
 </section>`;
   // The canonical URL and og:url name the production page even when pageUrl
   // is something else, so a preview never competes with afterword.fyi.
-  const head = `<link rel="canonical" href="${connectUrl()}">\n<meta name="description" content="${escapeHtml(CONNECT_DESCRIPTION)}">\n${socialTags(connectUrl(), CONNECT_TITLE, CONNECT_DESCRIPTION)}`;
+  const head = `<link rel="canonical" href="${connectUrl()}">\n<meta name="description" content="${escapeHtml(CONNECT_DESCRIPTION)}">\n${socialTags(connectUrl(), CONNECT_TITLE, CONNECT_DESCRIPTION)}${analytics ? `\n${analytics}` : ""}`;
   return layout({ title: CONNECT_TITLE, body, footer, script: "/copy.js", head, indexable: true });
 }

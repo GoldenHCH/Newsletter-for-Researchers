@@ -208,7 +208,9 @@ ${EXAMPLES.map(exampleCard).join("\n")}
 
 // openSignup: /start is live (OPEN_SIGNUP at build time), so the page also
 // offers study ideas from your own paper.
-export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN) } = {}) {
+// analytics: the PostHog <script> from src/webAnalytics.js, which only a
+// production build passes. Empty by default, so tests and previews send nothing.
+export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN), analytics = "" } = {}) {
   const primary = `<a class="button" href="/connect">Use it in Claude or ChatGPT</a>`;
   const secondary = openSignup ? `<a href="#published">Already published? Start from your paper</a>` : `<a href="#how">How it works</a>`;
   const published = openSignup
@@ -295,7 +297,7 @@ ${published}
     footer,
     nav,
     bare: true,
-    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n${jsonLdScript(indexStructuredData())}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n${jsonLdScript(indexStructuredData())}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>${analytics ? `\n${analytics}` : ""}`,
     indexable: true,
   });
 }
