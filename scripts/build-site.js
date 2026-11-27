@@ -29,11 +29,11 @@ export async function writeRobotsTxt(outDir = path.join(ROOT, "public")) {
 }
 
 // public/sitemap.xml lists the pages search engines should index, which today
-// is only the landing page: / is the signed-in app, and every other page
-// (author, request, connect, privacy, account) carries noindex. Add a path
-// here when a page is rendered with layout's `indexable: true`. It always
-// names https://afterword.fyi, even on a preview.
-export const SITEMAP_PATHS = ["/about"];
+// are the landing page and /connect: / is the signed-in app, and every other
+// page (author, request, privacy, account) carries noindex. Add a path here
+// when a page is rendered with layout's `indexable: true`. It always names
+// https://afterword.fyi, even on a preview.
+export const SITEMAP_PATHS = ["/about", "/connect"];
 
 export const sitemapXml = (paths = SITEMAP_PATHS) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `<url><loc>${PRODUCTION_ORIGIN}${p}</loc></url>`).join("\n")}\n</urlset>\n`;

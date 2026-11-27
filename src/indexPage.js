@@ -18,22 +18,49 @@ export const DESCRIPTION =
 // characters so a results page doesn't cut it.
 export const TITLE = "Afterword · a research coworker that reads the literature";
 
-// Open Graph and Twitter tags, so a pasted /about link shows the headline and
-// description instead of a bare URL. There is no og:image yet, so the card is
+export const SITE_NAME = "Afterword";
+
+// Open Graph and Twitter tags, so a pasted link shows a title and description
+// instead of a bare URL. /about uses the headline and description; /connect
+// (src/connectPage.js) passes its own. There is no og:image yet, so the card is
 // the small "summary" kind.
-const socialTags = (url) =>
+export const socialTags = (url, title = HEADLINE, description = DESCRIPTION) =>
   [
     ["property", "og:type", "website"],
-    ["property", "og:site_name", "Afterword"],
+    ["property", "og:site_name", SITE_NAME],
     ["property", "og:url", url],
-    ["property", "og:title", HEADLINE],
-    ["property", "og:description", DESCRIPTION],
+    ["property", "og:title", title],
+    ["property", "og:description", description],
     ["name", "twitter:card", "summary"],
-    ["name", "twitter:title", HEADLINE],
-    ["name", "twitter:description", DESCRIPTION],
+    ["name", "twitter:title", title],
+    ["name", "twitter:description", description],
   ]
     .map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`)
     .join("\n");
+
+// A <script type="application/ld+json"> tag. JSON.stringify leaves "<" alone,
+// so a "</script>" inside a value would close the tag early; "<" becomes <
+// (still the same string once the JSON is parsed), and so do ">" and "&", and
+// the two line separators that older parsers read as a newline.
+export const jsonLdScript = (data) =>
+  `<script type="application/ld+json">${JSON.stringify(data).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}</script>`;
+
+// Structured data for the landing page: the organization, the site and this
+// page, tied together by @id so a crawler reads one graph. It states only what
+// the page already says: no price, offer, rating or review, because none
+// exists and Google penalises invented ones.
+export function indexStructuredData(origin = PRODUCTION_ORIGIN) {
+  const organization = `${origin}/#organization`;
+  const website = `${origin}/#website`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": organization, name: SITE_NAME, url: `${origin}/` },
+      { "@type": "WebSite", "@id": website, name: SITE_NAME, url: `${origin}/`, publisher: { "@id": organization } },
+      { "@type": "WebPage", "@id": `${origin}/about#webpage`, url: `${origin}/about`, name: TITLE, description: DESCRIPTION, isPartOf: { "@id": website } },
+    ],
+  };
+}
 
 // The example cards in the hero: an illustrative bottleneck each, and a real
 // paper that got past it (checked against arXiv on 2026-10-29; every one is
@@ -268,7 +295,7 @@ ${published}
     footer,
     nav,
     bare: true,
-    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n${jsonLdScript(indexStructuredData())}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
     indexable: true,
   });
 }

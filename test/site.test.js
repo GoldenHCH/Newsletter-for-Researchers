@@ -17,6 +17,9 @@ import { labels, mark } from "../scripts/review.js";
 import { ROBOTS_TXT, SITEMAP_PATHS, sitemapXml, writeAuthorPages, writeRobotsTxt, writeSitemap } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
+import { renderAccountPage, renderPrivacyPage } from "../src/accountPages.js";
+import { renderConnectPage } from "../src/connectPage.js";
+import { renderIndexPage } from "../src/indexPage.js";
 
 function fakeRes() {
   const headers = {};
@@ -354,18 +357,33 @@ describe("deploy config", () => {
     expect(vercel.rewrites.some((r) => r.source.startsWith("/o/") && r.destination.startsWith("/api/open"))).toBe(true);
   });
 
-  it("emits a sitemap.xml that lists only the landing page, on the production origin", async () => {
+  it("emits a sitemap.xml that lists the landing page and /connect, on the production origin", async () => {
     const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
     try {
       await writeSitemap(out);
       const xml = readFileSync(path.join(out, "sitemap.xml"), "utf8");
       expect(xml).toBe(sitemapXml());
       expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
-      expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual(["<loc>https://afterword.fyi/about</loc>"]);
-      expect(SITEMAP_PATHS).toEqual(["/about"]);
+      expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual(["<loc>https://afterword.fyi/about</loc>", "<loc>https://afterword.fyi/connect</loc>"]);
+      expect(SITEMAP_PATHS).toEqual(["/about", "/connect"]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
+  });
+
+  it("lists exactly the pages that are indexable, and every other page stays noindex", async () => {
+    const qrSvg = "<svg></svg>";
+    const robots = (html) => html.includes('<meta name="robots" content="noindex">');
+    const listed = { "/about": renderIndexPage(), "/connect": renderConnectPage({ qrSvg }) };
+    expect(Object.keys(listed)).toEqual(SITEMAP_PATHS);
+    for (const [route, html] of Object.entries(listed)) {
+      expect(robots(html), route).toBe(false);
+      expect(html, route).toContain(`<link rel="canonical" href="https://afterword.fyi${route}">`);
+    }
+    // Pages left out of the sitemap keep the noindex meta.
+    expect(robots(renderPrivacyPage())).toBe(true);
+    expect(robots(renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" } }))).toBe(true);
+    for (const { html } of buildAuthorPages().pages) expect(robots(html)).toBe(true);
   });
 
   it("ships the unmodified font with its license", () => {
