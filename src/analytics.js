@@ -1,9 +1,11 @@
 import { PostHog } from "posthog-node";
 
-// Product analytics: PostHog, project "Afterword". Only sign-ups are tracked,
-// from the server (api/verify.js), keyed by the Neon Auth user ID. No email,
-// IP or paper DOIs go to PostHog. Without POSTHOG_PROJECT_TOKEN (tests, local
-// runs) nothing is sent.
+// Product analytics: PostHog, project "Afterword". Every event the product
+// sends is listed in docs/analytics/events.md, and every product change adds
+// or updates its events there and here (see CLAUDE.md, "Product analytics").
+// Events are keyed by the Neon Auth user ID. No email, IP, note text or paper
+// DOIs go to PostHog. Without POSTHOG_PROJECT_TOKEN (tests, local runs)
+// nothing is sent.
 //
 // Vercel Functions can freeze once the response is sent, so the client is
 // shared across invocations and each capture is flushed before returning,
@@ -34,11 +36,13 @@ export function signupEvent({ userId, flow, paperCount, invited, pageRequest }) 
   };
 }
 
-export async function trackSignup(details, { client = posthogClient(), timeoutMs = FLUSH_TIMEOUT_MS } = {}) {
-  if (!client || !details?.userId) return;
+// Send one event and flush it. Use this for any new server-side event:
+// track({ distinctId: userId, event: "thing_done", properties: { ... } }).
+export async function track(event, { client = posthogClient(), timeoutMs = FLUSH_TIMEOUT_MS } = {}) {
+  if (!client || !event?.distinctId || !event?.event) return;
   let timer;
   try {
-    client.capture(signupEvent(details));
+    client.capture(event);
     await Promise.race([
       client.flush(),
       new Promise((_, reject) => {
@@ -50,4 +54,9 @@ export async function trackSignup(details, { client = posthogClient(), timeoutMs
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function trackSignup(details, options) {
+  if (!details?.userId) return;
+  return track(signupEvent(details), options);
 }
