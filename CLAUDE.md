@@ -21,8 +21,10 @@ Key routing rules:
 Every product change must be trackable in PostHog. When a change adds or
 changes something a user can do (a page, a connector tool, an app action, an
 email, a function the product calls), in the same change:
-- send an event for it (root: `track()` in `src/analytics.js`), keyed by the
-  Neon Auth user ID, with no email, IP, note text, queries or DOIs;
+- send an event for it (root: `trackLater()` or `track()` in
+  `src/analytics.js`), keyed by the reader's user id as the server holds it
+  (the Firebase uid every Neon id resolves to, `src/identity.js`), with no
+  email, IP, note text, queries or DOIs;
 - add or update its row in `docs/analytics/events.md`, and remove it from
   "Not tracked yet" there;
 - test that the event fires with the expected name and properties.
