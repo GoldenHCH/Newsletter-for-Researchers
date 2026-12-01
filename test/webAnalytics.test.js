@@ -86,11 +86,19 @@ describe("web analytics (src/webAnalytics.js)", () => {
     }
   });
 
-  it("the privacy page names PostHog and says what the page visits send", () => {
-    const html = renderPrivacyPage();
-    expect(html).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records and the sign-up record described above.</li>");
-    expect(html).toContain("Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit");
-    expect(html).toContain("They set no cookie and store nothing on your device.");
-    expect(html).toContain("It never includes your email address.");
+  it("the privacy page describes page visits only when this build sends them", () => {
+    const plain = renderPrivacyPage();
+    expect(plain).not.toContain("Page visits");
+    expect(plain).not.toContain("PostHog");
+
+    const visits = renderPrivacyPage({ webAnalytics: true });
+    expect(visits).toContain('<h2 id="visits">Page visits</h2>');
+    expect(visits).toContain("Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit");
+    expect(visits).toContain("They set no cookie and store nothing on your device.");
+    expect(visits).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above.</li>");
+
+    const both = renderPrivacyPage({ webAnalytics: true, signupAnalytics: true });
+    expect(both).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above, and one event when an account is created:");
+    expect(both.match(/<strong>PostHog<\/strong>/g)).toHaveLength(1);
   });
 });

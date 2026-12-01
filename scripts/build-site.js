@@ -8,7 +8,7 @@ import { buildRequestPages } from "../src/requestPages.js";
 import { PRODUCTION_ORIGIN, authorizationServerMetadata, protectedResourceMetadata } from "../src/oauth.js";
 import { connectQrSvg, renderConnectPage } from "../src/connectPage.js";
 import { renderIndexPage } from "../src/indexPage.js";
-import { webAnalyticsTag } from "../src/webAnalytics.js";
+import { webAnalyticsSettings, webAnalyticsTag } from "../src/webAnalytics.js";
 
 // Vercel build step (vercel.json buildCommand): writes public/about.html (the
 // landing page at /about; / is the web app, scripts/build-app.js), public/a/<slug>.html, public/privacy.html, public/robots.txt and public/sitemap.xml, and public/r/<id>.html for each
@@ -123,7 +123,15 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
+  // The privacy page describes this deployment: which services its settings turn on.
+  const privacy = renderPrivacyPage({
+    openSignup: openSignupEnabled(),
+    connectorRerank: Boolean(process.env.OPENAI_API_KEY),
+    appSearch: Boolean(process.env.AFTERWORD_API_ORIGIN),
+    signupAnalytics: Boolean(process.env.POSTHOG_PROJECT_TOKEN),
+    webAnalytics: Boolean(webAnalyticsSettings()),
+  });
+  writeFile(path.join(ROOT, "public", "privacy.html"), privacy, "utf8")
     .then(() => writeRobotsTxt())
     .then(() => writeSitemap())
     .then(() => writeConnectPage())

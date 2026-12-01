@@ -11,11 +11,11 @@ After you submit, an automated policy scan runs. If it passes, Afterword is list
 
 Already fine: Streamable HTTP at `https://afterword.fyi/mcp`, OAuth 2.0 with PKCE S256, dynamic registration plus client ID metadata documents, `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` both published, all six tools with a `title` and a read/write hint, tool names under 64 characters, specific error messages (rate limit, unavailable, sign-in needed), and a privacy page at /privacy that covers collection, retention, sharing and contact.
 
-1. **Reviewers can't sign in.** Sign-in sends a code to an email address, so a reviewer can't get into a test account unless they can read its inbox. The portal requires "credentials for a fully populated account". One fix: a reviewer-only address with a fixed code set by environment variables, seeded with 3 to 4 notes and a few saved Library items, so `get_work_context`, `search_library` and `find_papers` with `item_id` all return something real.
+1. **Reviewers can't sign in: built, not yet switched on.** Sign-in sends a code to an email address, so a reviewer couldn't get into a test account without reading its inbox, and the portal requires "credentials for a fully populated account". The fix is a reviewer account (Firebase uid `directory-reviewer`) that signs in on the connector's email-code form with a fixed code. While `REVIEWER_EMAIL`, `REVIEWER_CODE` and `FIREBASE_WEB_API_KEY` are set on Vercel, that one address gets no email and takes the fixed code instead (`src/reviewer.js`). The account is seeded with 4 open notes (stuck, working on, two questions) and 4 saved Library papers, so `get_work_context`, `search_library` and `find_papers` with `item_id` all return real data. To switch it on, follow "Directory reviewer account" in `docs/build/go-live.md`. Unset the variables after the review and the shortcut is gone, along with every connection the account made.
 2. **`record_work` saves notes without asking: fixed on branch `claude-intern/record-work-ask-first` (2026-11-05), not yet deployed.** The old wording ("without waiting to be asked", "even if they didn't ask you to save anything") ran into policy 1E ("must not collect extraneous conversation data") and 1G ("must not persistently store or use conversation content to build user profiles"). The new wording has Claude offer once and call `record_work` only if the user agrees or asks. Deploy it before submitting, because the portal syncs tool descriptions from the live server.
-3. **The privacy page doesn't list two processors.** Production saves connector notes in Firebase/Firestore (`FIREBASE_SERVICE_ACCOUNT` path in `api/mcp.js`) and tracks sign-ups in PostHog (`src/analytics.js`, `api/verify.js`). The "Processors" list names only Neon, OpenAI, OpenAlex, Resend and Vercel. Policy 3A requires an accurate privacy policy, and the submission page says incomplete ones mean "immediate rejection". This is a text edit to `public/privacy.html`.
+3. **The privacy page's processors: fixed in the build, 2026-12-01.** The page is built from the deployment's own settings (`scripts/build-site.js`, `renderPrivacyPage` in `src/accountPages.js`). With production's settings it now names Google (Firebase and Google Cloud), Paperclip and PostHog next to Neon, OpenAI, OpenAlex, Resend and Vercel, and says an assistant's search phrase goes to Paperclip first and to OpenAlex only if Paperclip fails. Before submitting, open https://afterword.fyi/privacy and check that all three are listed: they appear only once this change is deployed.
 4. **There's no icon.** `public/` has only `connect-qr.svg`. The portal needs an icon. A square SVG or PNG of the Afterword wordmark or monogram works (see DESIGN.md).
-5. **Nice to have:** add `openWorldHint: true` to `find_papers` (`api/mcp.js:134`), because its words go to OpenAlex, an outside service. It isn't required, but it's accurate.
+5. **Nice to have:** add `openWorldHint: true` to `find_papers` (`api/mcp.js:134`), because its search phrase goes to Paperclip or OpenAlex, outside services. It isn't required, but it's accurate.
 
 Your validation gate says no new building before Nov 16. Items 1, 2 and 5 are code changes, so whether they count is your call. Items 3 and 4 aren't features.
 
@@ -47,21 +47,22 @@ These sync from the server. What reviewers will see:
 **One-liner (≤200), 104 characters:**
 > Tell Claude what you're researching and it finds recent papers that bear on it, with why each one helps.
 
-**Description (≤2,000), about 1,230 characters:**
+**Description (≤2,000), about 1,310 characters:**
 > Afterword finds research papers for the problem you're working on, from inside Claude.
 >
-> Describe what you're working on, a problem you're stuck on, a method question or a topic, and Claude searches OpenAlex, the open index of scholarly work, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
+> Describe what you're working on, a problem you're stuck on, a method question or a topic, and Claude searches Afterword's paper search, which uses the Paperclip index of research papers with OpenAlex as its backup, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
 >
-> Paper search works without an account. Connect a free Afterword account to go further:
+> Paper search works without an account. Connect an Afterword account to go further:
 > • When you say so, Claude saves short notes about what you're working on, where you're stuck and your open questions, so it can search on them later.
 > • See your open notes, mark one resolved when you've solved it, or delete them.
 > • Search your Afterword Library: the papers you saved from your weekly briefings.
 >
-> Claude writes each note itself; no chat text is sent to Afterword. Notes are private to you, kept 90 days from when they were last read, and deletable one by one on your account page. Only up to ten words of a search go to OpenAlex, never your email address.
+> Claude writes each note itself; no chat text is sent to Afterword. Notes are private to you and kept until you delete them, one by one, on your account page or in the Afterword app. Only the short search phrase Claude writes goes to those indexes, never your email address.
 >
 > Afterword covers every field OpenAlex indexes, from machine learning to the humanities.
 
-The description says "a free Afterword account" because "Connect an account" with no cost stated reads as a paywall. Your rule keeps "free" out of startup marketing unless you ask, so delete it if you'd rather.
+Check before pasting: the last line was written when every search went to OpenAlex. Searches now go to Paperclip first, and its coverage by field hasn't been checked. Keep the line only if Paperclip covers the humanities too; otherwise cut it.
+
 **Categories (1 to 5):** Research; Education; Productivity. Use the portal's closest names.
 **Documentation URL:** `https://afterword.fyi/connect`. This covers setup for Claude web, Desktop, mobile and Claude Code, and ChatGPT. A short "How it works and troubleshooting" section would cover policy 3C's "how users can troubleshoot issues".
 **Privacy policy URL:** `https://afterword.fyi/privacy`
@@ -82,7 +83,7 @@ The description says "a free Afterword account" because "Connect an account" wit
 **Example prompts** (at least 3 required, covering different tools):
 1. "I'm stuck on measuring intercoder reliability for qualitative interview coding. Find recent papers that could help." (`find_papers`)
 2. "What am I working on in Afterword? Find papers for the item I'm stuck on." (`get_work_context`, then `find_papers` with `item_id`)
-3. "What did I save about retrieval-augmented generation?" (`search_library`)
+3. "What did I save about intercoder reliability?" (`search_library`)
 4. "Save a note: I'm working on a grant aim about low-resource speech recognition." (`record_work`)
 5. "I solved the sampling-bias question; mark it resolved." (`resolve_work`)
 
@@ -97,20 +98,20 @@ The description says "a free Afterword account" because "Connect an account" wit
 - Redirects: the server accepts any client's registered redirect, including `https://claude.ai/api/mcp/auth_callback` and Claude Code's loopback ports.
 
 ### 7. Data handling
-- API: **your own** (afterword.fyi), plus OpenAlex, a third-party public API you don't control, for paper metadata.
+- API: **your own** (afterword.fyi), plus Paperclip and OpenAlex, third-party paper indexes you don't control, for paper search and metadata.
 - Personal health data: **No**
 - Sponsored content: **No**
 
 ### 8. Test and launch
 
-**Reviewer access instructions** (fill in after fix 1):
+**Reviewer access instructions** (paste with the real address and code in place of the placeholders; they are the `REVIEWER_EMAIL` and `REVIEWER_CODE` values on Vercel and appear nowhere in the repo):
 > 1. In Claude, add the connector `https://afterword.fyi/mcp` (Customize → Connectors → Add custom connector).
 > 2. Try prompt 1 above before signing in: find_papers works without an account.
-> 3. Use a tool that needs an account (e.g. prompt 2). Claude opens Afterword's sign-in. Enter `<reviewer email>`, then the code `<fixed code>`, and approve the connection.
-> 4. The account has four open notes and a saved Library, so prompts 2 to 5 return real data.
-> 5. Rate limits: 10 paper searches an hour per account. If you hit them, the tool says so and when to retry.
+> 3. Use a tool that needs an account (e.g. prompt 2), and choose Connect when Claude asks. Afterword's sign-in page opens. Choose **Use an email code instead** (not Google). Enter `<reviewer email>` and choose **Email me a code**. No email is sent to this address. In the 6-digit code box, enter `<code>` and choose **Sign in**. On the next page choose **Continue as r•••@…** to approve the connection.
+> 4. The account has 4 open notes (one stuck, one working on, two questions) and 4 papers saved to its Library. Try "What am I working on in Afterword? Find papers for the item I'm stuck on." (`get_work_context`, then `find_papers` with `item_id`), "What did I save about intercoder reliability?" or "…about Mamba?" (`search_library`), then prompts 4 and 5 (`record_work`, `resolve_work`) and "Delete the note about Mamba" (`forget_work`).
+> 5. Rate limits: 10 paper searches an hour per account. If you hit them, the tool says so and when to retry. Ten wrong codes in a day lock the sign-in for that day.
 
-Confirm you've run every tool as a custom connector in Claude. Run all six from one chat with the reviewer account before submitting.
+Confirm you've run every tool as a custom connector in Claude. Run all six from one chat with the reviewer account before submitting, then re-run the seed (`yarn reviewer:seed`, see the runbook) so the reviewer starts from the same 4 notes and 4 Library papers.
 
 ### 9. Compliance
 All seven acknowledgments: directory guidelines, first-party API use, financial transactions (none), AI media generation (none), prompt injection, conversation data collection (notes are saved only when the user asks or agrees; see fix 2), public documentation.

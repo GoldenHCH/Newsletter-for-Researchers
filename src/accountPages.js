@@ -244,7 +244,26 @@ export function renderUnsubscribePage({ state, token = "" }) {
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export function renderPrivacyPage({ openSignup = false, connectorRerank = false } = {}) {
+// appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
+// through the app's searchPapers function (Paperclip, then OpenAlex if it
+// fails) and nothing is re-ranked by OpenAI. signupAnalytics:
+// POSTHOG_PROJECT_TOKEN is set, so each new account sends one event
+// (src/analytics.js). webAnalytics: this production build puts PostHog's
+// cookieless snippet on /about and /connect (src/webAnalytics.js).
+export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false, signupAnalytics = false, webAnalytics = false } = {}) {
+  // PostHog's row under Processors names whichever of the two it receives.
+  const posthogGets = [
+    webAnalytics ? "the anonymous page-visit records described above" : "",
+    signupAnalytics
+      ? "one event when an account is created: a random account ID, whether you signed up by following papers or by signing in, how many papers you followed, whether you came through an invite and whether you asked for a page. Never your email address, your IP address or which papers"
+      : "",
+  ].filter(Boolean);
+  const assistantSearch = appSearch
+    ? "your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead"
+    : `up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}`;
+  const noteSearch = appSearch
+    ? "that note’s search phrase takes the same route"
+    : `up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}`;
   const body = `<h1 class="title">Privacy</h1>
 <section class="prose">
 <h2>Who runs Afterword</h2>
@@ -254,8 +273,8 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false 
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
-<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
-<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
+<p>If you use Afterword in Claude or ChatGPT, ${assistantSearch}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
+<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, ${noteSearch}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -289,17 +308,20 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
-<h2 id="visits">Page visits</h2>
+${
+  webAnalytics
+    ? `<h2 id="visits">Page visits</h2>
 <p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. They set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records.</p>
-<p>When you create an account, we also send PostHog one sign-up record, keyed by your account’s ID: how you signed up, how many papers you follow, whether you came through an invite and whether you asked for a page about your own paper. It never includes your email address.</p>
 
-<h2>Processors</h2>
+`
+    : ""
+}<h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
-<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
+<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank && !appSearch ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
-<li><strong>Resend</strong> sends the weekly emails.</li>
-<li><strong>PostHog</strong> receives the anonymous page-visit records and the sign-up record described above.</li>
+${appSearch ? "<li><strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>\n" : ""}<li><strong>Google</strong> (Firebase and Google Cloud) hosts the Afterword app, its sign-in and its database of notes and saved papers${appSearch ? ", and runs the search service those phrases pass through" : ""}.</li>
+${posthogGets.length ? `<li><strong>PostHog</strong> receives ${posthogGets.join(", and ")}.</li>\n` : ""}<li><strong>Resend</strong> sends the weekly emails.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
 
