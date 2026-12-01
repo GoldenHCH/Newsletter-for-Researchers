@@ -222,6 +222,7 @@ export function createStore(sql, { resolveUid = async (id) => id } = {}) {
     // Creates the account row if needed and follows the papers. Following
     // again after an unsubscribe is a new request, so it turns emails back on.
     // created: this call made the account row (api/verify.js credits an invite then).
+    // userId: the uid the account is keyed by, for PostHog.
     // email: the address the code went to, kept for the weekly send (a uid
     // has no neon_auth."user" row to read it from).
     async follow(id, dois, isAuthor, email = null) {
@@ -231,13 +232,13 @@ export function createStore(sql, { resolveUid = async (id) => id } = {}) {
         on conflict (user_id) do nothing returning user_id`;
       const created = made.length > 0;
       if (!created && email) await sql`update accounts set email = ${email} where user_id = ${userId} and email is null`;
-      if (!dois.length) return { created };
+      if (!dois.length) return { created, userId };
       await sql`update accounts set unsubscribed_at = null where user_id = ${userId}`;
       await sql`
         insert into follows (user_id, doi, is_author)
         select ${userId}::text, doi, ${isAuthor} from unnest(${dois}::text[]) as doi
         on conflict (user_id, doi) do update set is_author = follows.is_author or excluded.is_author`;
-      return { created };
+      return { created, userId };
     },
 
     // The Neon session's reader, as { user_id: their Firebase uid, email }.
@@ -296,11 +297,12 @@ export function createStore(sql, { resolveUid = async (id) => id } = {}) {
       return Boolean(row);
     },
 
+    // The account's uid once its weekly emails are off, or null for an unknown token.
     async unsubscribe(token) {
       const [row] = await sql`
         update accounts set unsubscribed_at = coalesce(unsubscribed_at, now())
         where unsubscribe_token = ${token} or legacy_unsubscribe_token = ${token} returning user_id`;
-      return Boolean(row);
+      return row?.user_id ?? null;
     },
 
     // --- Pages made on request (db/migrations/004_page_requests.sql) ---

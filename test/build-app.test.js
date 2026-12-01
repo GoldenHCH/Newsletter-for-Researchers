@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildApp, childEnv, unexpectedOutput, yarnSteps, YARN } from "../scripts/build-app.js";
+import { analyticsDefine, buildApp, childEnv, unexpectedOutput, yarnSteps, YARN } from "../scripts/build-app.js";
 
 describe("build-app", () => {
   it("passes no project secrets to the app build", () => {
@@ -15,9 +15,15 @@ describe("build-app", () => {
   });
 
   it("runs yarn on the in-repo app with a pinned version", () => {
-    const steps = yarnSteps("/repo/app");
+    const steps = yarnSteps("/repo/app", {});
     expect(steps[0]).toEqual(["-y", YARN, "--cwd", "/repo/app", "install", "--frozen-lockfile", "--ignore-scripts"]);
     expect(steps[1]).toEqual(["-y", YARN, "--cwd", "/repo/app", "build"]);
+  });
+
+  it("passes PostHog's project token to ng build as a constant, and only a phc_ token", () => {
+    expect(yarnSteps("/repo/app", { POSTHOG_PROJECT_TOKEN: " phc_Ab12_-x " })[1]).toEqual(["-y", YARN, "--cwd", "/repo/app", "build", "--define", 'POSTHOG_PROJECT_TOKEN="phc_Ab12_-x"']);
+    for (const token of [undefined, "", "sk_live_x", 'phc_x";alert(1);"', "phc_"]) expect(analyticsDefine({ POSTHOG_PROJECT_TOKEN: token })).toEqual([]);
+    expect(childEnv({ POSTHOG_PROJECT_TOKEN: "phc_x" })).not.toHaveProperty("POSTHOG_PROJECT_TOKEN");
   });
 
   it("copies the local build into public/ without cloning anything", async () => {

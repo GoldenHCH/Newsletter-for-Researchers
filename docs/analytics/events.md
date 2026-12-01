@@ -12,16 +12,35 @@ Firestore `notes/`.
 
 - **Names:** `object_verb`, past tense, snake_case: `signed_up`, `paper_saved`,
   `briefing_sent`. Properties are snake_case too.
-- **Who:** `distinctId` is the account's Neon Auth user ID. Never an email.
+- **Who:** `distinctId` is the reader's user id as the server holds it: their
+  Firebase uid. Every Neon Auth id is resolved to it before use
+  (`src/identity.js`: sessions, OAuth tokens and account rows all carry the
+  uid), so the app (`identify(uid)`) and the server land on one PostHog
+  person. Never an email.
+- **No reader:** an action with nobody signed in (a signed-out connector call,
+  a `/start` step, an invite link) uses `anonymousEvent()`: a random id each
+  time and `$process_person_profile: false`, so it counts without making a
+  person. It is not a funnel across steps.
+- **Weekly email links:** the click route knows only the email's link token.
+  `scripts/send.js` aliases `email:<token>` to the reader's uid when it writes
+  the email, and the click is sent under `email:<token>`, so PostHog puts it
+  on the reader. No reader data goes into `email-links.json`.
 - **Never sent:** email addresses, IPs, note text, search queries, paper DOIs
-  or titles. Send counts, flags and enum values instead (`paper_count: 3`,
-  `source: "mcp"`).
+  or titles, tokens other than the email link token above. Send counts, flags
+  and enum values instead (`paper_count: 3`, `source: "mcp"`). posthog-node
+  leaves GeoIP off by default.
 - **Where:** send from the server when the server knows the action happened
-  (it can't be blocked and isn't double-counted). Root code uses `track()` in
-  `src/analytics.js`. No PostHog client exists yet in `app/` or `functions/`;
-  the first change there that needs one adds it and notes it below.
+  (it can't be blocked and isn't double-counted). Root code uses `track()` or
+  `trackLater()` in `src/analytics.js`; `functions/` uses
+  `AnalyticsService` in `functions/src/shared/analytics.service.ts`
+  (`POSTHOG_PROJECT_TOKEN` Firebase secret); `app/` uses `AnalyticsService` in
+  `app/src/app/core/services/analytics.service.ts` (posthog-js) only for what
+  only the browser sees. Design: `docs/designs/posthog-app-and-functions.md`.
 - **Failure:** analytics never fails or slows the user's action. `track()`
-  swallows errors and gives up after 2 s.
+  swallows errors and gives up after 2 s. Request handlers use `trackLater()`,
+  which hands the flush to Vercel's `waitUntil` and returns at once, and wrap
+  the call so even a throw can't reach the response.
+- **Privacy page:** `/privacy` tells readers what is sent, in its “Product analytics” section (`renderPrivacyPage` in `src/accountPages.js`). A new kind of event, or a new property that says more about a reader, updates that section in the same commit.
 - **Test accounts:** events keyed by user must skip, or count apart, the
   directory reviewer (`directory-reviewer`) and the demo account
   (`demo-researcher`). See the reviewer section below.
@@ -30,7 +49,63 @@ Firestore `notes/`.
 
 | Event | Sent from | When | Properties |
 |-------|-----------|------|------------|
-| `signed_up` | `api/verify.js` via `trackSignup` | A good code creates a new account (the directory reviewer never sends it) | `flow` (`follow` \| `signin`), `paper_count`, `invited`, `page_request` |
+| `signed_up` | `api/verify.js` via `trackSignup` | A good code creates a new account | `flow` (`follow` \| `signin`), `paper_count`, `invited`, `page_request` |
+| `referral_recorded` | `api/verify.js` | A new account made with an invite cookie is recorded as the inviter's referral | `flow` |
+| `referral_counted` | `api/mcp.js` (`referrals.use` callback) | The invited reader's first signed-in `find_papers` or `record_work` counts the referral | none |
+| `connector_tool_called` | `api/mcp.js` | Every tool call. Signed out: anonymous | `tool` (`find_papers` \| `record_work` \| `get_work_context` \| `resolve_work` \| `forget_work` \| `search_library`), `outcome` (`ok` \| `tool_error` \| `limited` \| `paused` \| `signin_required` \| `unavailable`), `signed_in`, `client` (`clientLabel`: `dcr`, `cimd:claude.ai`, …; null signed out), `assistant` (`anthropic` \| `openai` \| `cursor` \| null, signed-out `find_papers` only), plus per tool: `find_papers` `from_note`, `paper_count`; `record_work` `daily_sync`, `kind`, `has_angle`, `keyword_count`, `has_project`, `limit` (`day` \| `open`, when limited); `get_work_context` `daily_sync`, `open_note_count`; `resolve_work` `daily_sync`; `forget_work` `all`, `deleted_count`; `search_library` `has_query`, `has_note_id`, `result_count` |
+| `connector_connected` | `src/oauthServer.js` token | A code is exchanged for the first tokens (refreshes don't count) | `client` |
+| `connector_consent_denied` | `src/oauthServer.js` authorize | The reader presses Cancel on the consent page | `client` |
+| `connector_disconnected` | `api/account.js` | Disconnect on `/account` | `client`, `from` (`account`) |
+| `note_deleted` | `api/account.js` | A note deleted on `/account` (the assistant's deletes are `forget_work`) | `from` (`account`) |
+| `note_saving_changed` | `api/account.js` | Pause or Resume saving on `/account` | `paused`, `from` (`account`) |
+| `account_viewed` | `api/account.js` | A signed-in `/account` view | `follow_count`, `subscribed`, `note_count`, `connected_app_count`, `saving_paused`, `invites_counted` (each null when its block couldn't load) |
+| `invite_link_opened` | `api/account.js` (`/invite/<code>`) | Anyone opens an invite link. Anonymous | `valid` |
+| `working_on_answered` | `api/profile.js` | The "What are you working on now?" step is saved or skipped | `saved` |
+| `start_step_viewed` | `api/start.js` | Each GET of `/start` (not HEAD). Anonymous | `step` (`search` \| `results` \| `author_pick` \| `email` \| `later` \| `error`), `result_count` (results), `author_count` (author_pick), `input` (`doi` \| `id`, a pasted link), `error` (`not_found` \| `no_doi` \| `empty` \| `no_author` \| `unavailable`) |
+| `briefing_email_written` | `scripts/send.js` | The weekly study-ideas email is written for a reader (not `--redo`, not a trial). Golden sends these by hand, so this is the nearest the code gets to "sent" | `idea_count`, `kinds` (`now` \| `history` \| `followed`, one per idea), `fallback_count`, `author` |
+| `briefing_link_clicked` | `api/email-open.js` (`/e/<token>/<n>`) | A paper link in the weekly email is opened (GET only). Sent under `email:<token>` | `kind`, `fallback`, `position` |
+| `briefing_unsubscribed` | `api/unsubscribe.js` | A POST that turns weekly emails off | `via` (`one_click` \| `page`) |
+
+### Functions (`functions/`)
+
+Keyed by `request.auth.uid` or the note's `userId`, sent with the
+`POSTHOG_PROJECT_TOKEN` secret, each capture flushed (2 s cap) before the
+function returns.
+
+| Event | Sent from | When | Properties |
+|-------|-----------|------|------------|
+| `library_item_saved` | `saveItem` | An item from a briefing is saved to the Library | none |
+| `library_item_unsaved` | `unsaveItem` | A Library item is removed | none |
+| `work_described` | `describeWork` | The app turns the reader's words into a note draft (welcome or Notes) | `saved` (the welcome flow saves it at once), `kind` |
+| `briefing_built` | `buildFirstBriefing`, `buildBriefingNow`, `weeklyBriefing` | A briefing build finishes for a reader | `trigger` (`first` \| `now` \| `weekly`), `status` (`ready` \| `failed` \| …), `emailed` (Resend accepted the briefing email), `note_source` (`first` only: `app` \| `mcp`) |
+
+### App (`app/`, posthog-js)
+
+Production builds only, and only when the Vercel build had
+`POSTHOG_PROJECT_TOKEN` (`scripts/build-app.js` passes it to `ng build
+--define`; it is PostHog's public write-only key). posthog-js loads in its own
+lazy chunk with `person_profiles: "identified_only"`; autocapture, replay,
+surveys, flags, heatmaps, dead and rage clicks and exception capture are off.
+`identify(uid)` runs when Firebase reports a signed-in reader and `reset()` on
+sign-out, so app events land on the same person as the server's. No email or
+name is sent as a person property.
+
+| Event | Sent from | When | Properties |
+|-------|-----------|------|------------|
+| `$pageview`, `$pageleave` | posthog-js (`capture_pageview: "history_change"`) | Each route the app shows (`/notes`, `/briefings/<id>`, `/library`, `/welcome`, …) | PostHog defaults (URL, referrer) |
+| `signed_in` | `AuthService.signInWithGoogle` | Google sign-in completes | `method` (`google`) |
+| `note_added` | `NotesService.create` | A note saved from the Notes page | `kind`, `from` (`notes`) |
+| `note_resolved` | `NotesService.resolve` | A note marked resolved in the app | `from` (`app`) |
+| `welcome_assistant_selected` | `WelcomePageComponent.onTabChange` | The reader picks an assistant tab on `/welcome` | `assistant` |
+| `welcome_text_copied` | `WelcomePageComponent.onCopied` | A welcome step's text (server URL, prompt, …) is copied | `key`, `assistant` |
+
+`scripts/send.js` also sends a PostHog alias per new email: `email:<token>` →
+the reader's uid (see "Weekly email links" above). It is not an event.
+
+`signed_up` events sent before the switch to the uid are keyed by the Neon
+Auth id. `scripts/posthog-alias-neon-ids.js` (one-off, dry run by default)
+aliases each Neon id to its uid so those readers are one person. Until it is
+run with `--apply`, older `signed_up` history doesn't join up.
 
 ## Web analytics (anonymous)
 
@@ -56,17 +131,16 @@ project (Settings > Project > Web analytics). It was off on 2026-11-26.
 
 What users can already do that sends no event. Close these as you touch them.
 
-- Connector: `record_work`, `find_papers`, `search_library` and the other tools in `api/mcp.js`; OAuth connect.
-- Weekly email: sent, opened (`api/email-open.js`), link clicked, unsubscribed (`api/unsubscribe.js`).
-- App (`app/`): sign-in, notes added or edited, library saves, briefing viewed, welcome steps.
-- Functions (`functions/`): `searchPapers`, `searchLibrary`, briefing generation.
-- Pages: `/start`, `/account`, `/profile`, referrals.
+- App: the demo account's email/password sign-in (only Google sends `signed_in`), and the app as served from Firebase Hosting (`afterword-fyi.web.app`), which is built without the token. Briefing views are `$pageview`s, not their own event.
+- Functions: `seedDemo` (demo data only). `searchPapers` and `searchLibrary` send nothing on purpose: only the connector calls them, and `connector_tool_called` already counts each call.
+- Weekly email opened: the study-ideas email has no open pixel and Golden sends it by hand, so only link clicks are seen. Real sent, delivered and opened counts would come from Resend's webhooks if the send moves to Resend.
+- Pages: `/account` sign-out (`action=signout` doesn't look the reader up, and a lookup only for analytics isn't worth a query), and the app's `/api/session` and `/api/connection` (polled every few seconds; the app's own events should cover sign-in).
 
 ## The directory reviewer account is not a user
 
 The Claude Connectors Directory reviewer signs in with a fixed code (`src/reviewer.js`, runbook in `docs/build/go-live.md` step 12). Its Firebase uid is always `directory-reviewer`. Keep it out of every count of real users:
 
-- **PostHog:** its sign-in sends nothing. The reviewer branch of `api/verify.js` returns before the account row, the referral and `signed_up`. Any event added later that is keyed by uid must skip `directory-reviewer`, or count it apart, as it already must for `demo-researcher`.
+- **PostHog:** its sign-in sends nothing: the reviewer branch of `api/verify.js` returns before the account row, the referral, `signed_up` and `referral_recorded`. Its connector use does send events, under distinct id `directory-reviewer`: `connector_connected`, `connector_consent_denied` and one `connector_tool_called` per tool call. Nothing in the code skips them, so filter out distinct id `directory-reviewer` in every PostHog insight and funnel, as you already must for `demo-researcher`.
 - **Firebase Auth sign-ups:** leave out uid `directory-reviewer`, as you already leave out `demo-researcher`.
 - **Repeat callers (`mcp_calls`):** its `find_papers` calls still go into the log, so the rate limit applies, under caller `user:directory-reviewer`. Its `record_work` day-cap rows use the same caller. Leave out that caller's hash:
 
