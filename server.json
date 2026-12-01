@@ -1,0 +1,13 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "fyi.afterword/afterword",
+  "title": "Afterword",
+  "description": "A research coworker that reads the literature, so you don't miss the paper your work needs.",
+  "version": "0.2.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://afterword.fyi/mcp"
+    }
+  ]
+}
