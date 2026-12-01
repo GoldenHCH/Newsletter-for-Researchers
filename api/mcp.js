@@ -9,6 +9,7 @@ import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNot
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
+import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
@@ -80,7 +81,7 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // Sign-in outcomes are logged one line each, with no token and no tool
 // arguments, so a connection that fails can be traced in Vercel's logs:
 //   [mcp] 401 token=missing method=tools/call tool=<work tool>
-//   [mcp] 401 token=invalid reason=<not_bearer|unknown_or_expired|resource|scope> method=<method>
+//   [mcp] 401 token=invalid reason=<not_bearer|unknown_or_expired|resource|scope|reviewer_off> method=<method>
 //   [mcp] tool=<work tool> client=<label> ok | tool_error | unavailable | signin_required
 // A failed Library search logs its HTTP status only, never the query:
 //   [mcp] search_library: failed (<status>)
@@ -618,8 +619,11 @@ export function createHandler({
         console.error(`[mcp] token check: ${err.message}`);
         return send(res, 503, rpcError(-32603, "Afterword couldn't check the sign-in just now. Try again in a minute.", body?.id));
       }
-      if (!row || !sameResource(row.resource, origin) || !String(row.scope).split(" ").includes(WORK_SCOPE)) {
-        const reason = !token ? "not_bearer" : !row ? "unknown_or_expired" : !sameResource(row.resource, origin) ? "resource" : "scope";
+      // The directory reviewer's account (src/reviewer.js) works only while
+      // the reviewer variables are set, so unsetting them ends its connections too.
+      const reviewerOff = row?.user_id === REVIEWER_UID && !reviewerConfig(env);
+      if (!row || !sameResource(row.resource, origin) || !String(row.scope).split(" ").includes(WORK_SCOPE) || reviewerOff) {
+        const reason = !token ? "not_bearer" : !row ? "unknown_or_expired" : !sameResource(row.resource, origin) ? "resource" : reviewerOff ? "reviewer_off" : "scope";
         console.log(`[mcp] 401 token=invalid reason=${reason} ${asked(body)}`);
         const headers = challenge({ error: "invalid_token", description: "The access token is expired, revoked or not for this server" });
         return send(res, 401, { ...rpcError(-32001, "The Afterword sign-in has expired. Connect again.", body?.id), headers });

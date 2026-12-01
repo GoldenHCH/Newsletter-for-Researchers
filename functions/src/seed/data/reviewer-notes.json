@@ -1,0 +1,11 @@
+[
+  {
+    "key": "rag-citations",
+    "kind": "question",
+    "summary": "How do people check that a retrieval-augmented answer to a literature question cites the papers it actually used?",
+    "detail": "I'm building a small assistant that answers questions over my group's reading list. Answers read well, but some citations point at papers that don't say what the answer claims. I want a metric I can run on every answer before I trust it.",
+    "angle": "How are citation accuracy and faithfulness evaluated for retrieval-augmented generation over scholarly literature?",
+    "keywords": ["retrieval-augmented generation", "citation accuracy", "faithfulness", "attribution", "scholarly question answering"],
+    "project": null
+  }
+]
