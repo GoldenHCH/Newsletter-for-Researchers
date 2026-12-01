@@ -14,9 +14,12 @@ import {
   renderAuthorPage,
 } from "../src/site.js";
 import { labels, mark } from "../scripts/review.js";
-import { ROBOTS_TXT, writeAuthorPages, writeRobotsTxt } from "../scripts/build-site.js";
+import { ROBOTS_TXT, SITEMAP_PATHS, sitemapXml, writeAuthorPages, writeRobotsTxt, writeSitemap } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
+import { renderAccountPage, renderPrivacyPage } from "../src/accountPages.js";
+import { renderConnectPage } from "../src/connectPage.js";
+import { renderIndexPage } from "../src/indexPage.js";
 
 function fakeRes() {
   const headers = {};
@@ -341,7 +344,7 @@ describe("deploy config", () => {
     expect(vercel.buildCommand).toBe("npm run build");
   });
 
-  it("emits robots.txt that keeps crawlers off the /o/ click-logging redirects and points to the sitemap", async () => {
+  it("emits robots.txt that keeps crawlers off the /o/ click-logging redirects and nothing else", async () => {
     const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
     try {
       await writeRobotsTxt(out);
@@ -354,9 +357,49 @@ describe("deploy config", () => {
     expect(vercel.rewrites.some((r) => r.source.startsWith("/o/") && r.destination.startsWith("/api/open"))).toBe(true);
   });
 
+  it("emits a sitemap.xml that lists the landing page, /connect and /privacy, on the production origin", async () => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
+    try {
+      await writeSitemap(out);
+      const xml = readFileSync(path.join(out, "sitemap.xml"), "utf8");
+      expect(xml).toBe(sitemapXml());
+      expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
+      expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual(["<loc>https://afterword.fyi/about</loc>", "<loc>https://afterword.fyi/connect</loc>", "<loc>https://afterword.fyi/privacy</loc>"]);
+      expect(SITEMAP_PATHS).toEqual(["/about", "/connect", "/privacy"]);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("lists exactly the pages that are indexable, and every other page stays noindex", async () => {
+    const qrSvg = "<svg></svg>";
+    const robots = (html) => html.includes('<meta name="robots" content="noindex">');
+    const listed = { "/about": renderIndexPage(), "/connect": renderConnectPage({ qrSvg }), "/privacy": renderPrivacyPage() };
+    expect(Object.keys(listed)).toEqual(SITEMAP_PATHS);
+    for (const [route, html] of Object.entries(listed)) {
+      expect(robots(html), route).toBe(false);
+      expect(html, route).toContain(`<link rel="canonical" href="https://afterword.fyi${route}">`);
+    }
+    // Pages left out of the sitemap keep the noindex meta.
+    expect(robots(renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" } }))).toBe(true);
+    for (const { html } of buildAuthorPages().pages) expect(robots(html)).toBe(true);
+  });
+
   it("ships the unmodified font with its license", () => {
     const font = readFileSync(new URL("../public/fonts/SourceSerif4-Semibold-latin.woff2", import.meta.url));
     expect(font.subarray(0, 4).toString("latin1")).toBe("wOF2");
     expect(existsSync(new URL("../public/fonts/OFL.txt", import.meta.url))).toBe(true);
+  });
+});
+
+describe("the link-preview image", () => {
+  it("is a committed 1200×630 PNG that every indexable page and the app shell name", () => {
+    const png = readFileSync(new URL("../public/og.png", import.meta.url));
+    expect(png.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(1200);
+    expect(png.readUInt32BE(20)).toBe(630);
+    const tag = '<meta property="og:image" content="https://afterword.fyi/og.png">';
+    for (const html of [renderIndexPage(), renderConnectPage({ qrSvg: "<svg></svg>" }), renderPrivacyPage()]) expect(html).toContain(tag);
+    expect(readFileSync(new URL("../app/src/index.html", import.meta.url), "utf8")).toContain(tag);
   });
 });

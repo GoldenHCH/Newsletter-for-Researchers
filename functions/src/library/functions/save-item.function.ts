@@ -1,13 +1,16 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
+import { POSTHOG_PROJECT_TOKEN } from '../../secrets.constants';
+import { analyticsEvents } from '../../shared/analytics.constants';
+import { AnalyticsService } from '../../shared/analytics.service';
 import { LibraryError } from '../library.error';
 import { libraryErrors } from '../library.constants';
 import { isDocumentId } from '../library.helper';
 import { LibraryWriterService } from '../library-writer.service';
 
 export const saveItem = onCall<Afterword.Types.ISaveItemRequest, Promise<Afterword.Types.ISaveItemResponse>>(
-  { timeoutSeconds: 30 },
+  { secrets: [POSTHOG_PROJECT_TOKEN], timeoutSeconds: 30 },
   async (request) => {
     const userId = request.auth?.uid;
 
@@ -28,6 +31,7 @@ export const saveItem = onCall<Afterword.Types.ISaveItemRequest, Promise<Afterwo
 
     try {
       const libraryItemId = await new LibraryWriterService().save(userId, briefingId, itemId);
+      await new AnalyticsService().capture({ userId, event: analyticsEvents.LIBRARY_ITEM_SAVED, properties: {} });
 
       return { libraryItemId };
     } catch (error) {

@@ -173,6 +173,18 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .notes p+p{margin-top:4px}
 .consent{margin-top:24px}
 .connect .guides{color:var(--text)}
+.connect-buttons{margin-top:24px;max-width:340px}
+.connect-buttons .button,.connect-buttons .button:visited{display:flex;width:100%;margin-top:12px}
+.connect-buttons .button.ghost,.connect-buttons .button.ghost:visited{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
+.connect-buttons .button.ghost:hover{background:var(--surface)}
+.connect-buttons .button[hidden]{display:none}
+.note{margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
+.more{margin-top:32px;font-size:15px;line-height:22px}
+.more summary{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.more summary:hover{text-decoration-thickness:2px}
+.more .server{margin-top:8px;padding:8px 12px;border:1px solid var(--ruling);border-radius:3px}
+.phone-only{display:none}
+@media (hover:none) and (pointer:coarse){.desktop-only{display:none}.phone-only{display:block}}
 .qr{margin-top:32px;text-align:center}
 .qr h2{font:600 21px/27px var(--serif)}
 .qr-code{display:inline-block;margin-top:12px;padding:8px;background:#FFFFFF;border:1px solid var(--ruling);border-radius:3px}
@@ -199,8 +211,7 @@ footer p+p{margin-top:8px}
 // script: an optional same-origin path (the follow form uses /follow.js).
 // head: optional extra <head> markup (the /start pages and the private pages
 // made on request use it; every other page leaves it empty).
-// indexable: leave out the noindex meta (only /about, /connect and /privacy are
-// indexable; they pass src/seo.js seoHead() as head).
+// indexable: leave out the noindex meta (only the landing page at /about is indexable).
 // nav: optional links after the wordmark. bare: body goes straight into
 // <main>, without the reading column, for the landing page's own sections.
 export function layout({ title, body, footer = "", script = "", head = "", indexable = false, nav = "", bare = false }) {

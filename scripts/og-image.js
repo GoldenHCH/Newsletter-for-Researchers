@@ -5,7 +5,7 @@ import path from "node:path";
 import { HEADLINE } from "../src/indexPage.js";
 
 // Renders public/og.png, the 1200×630 card link previews show for afterword.fyi
-// (src/seo.js OG_IMAGE). Run it by hand when the headline changes and commit
+// (OG_IMAGE in src/indexPage.js). Run it by hand when the headline changes and commit
 // the PNG: the Vercel build has no browser. Needs Playwright with Chromium
 // (`require("playwright")`); it is not a dependency of this project.
 // Same tokens as DESIGN.md (The Index Card): white stock, blue rulings, one red
@@ -26,9 +26,9 @@ body{padding:56px 64px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,san
   display:flex;flex-direction:column;justify-content:space-between}
 .card::before{content:"";position:absolute;top:0;bottom:0;left:84px;width:2px;background:#C4343F}
 .mark{font:600 30px/36px "Source Serif 4",serif;color:#1C3A8E;letter-spacing:-0.005em}
-h1{font:600 68px/78px "Source Serif 4",serif;letter-spacing:-0.01em;max-width:900px}
+h1{font:600 56px/66px "Source Serif 4",serif;letter-spacing:-0.01em;max-width:940px}
 p{font-size:28px;line-height:36px;color:#556070}
-</style></head><body><div class="card"><div class="mark">Afterword</div><h1>${HEADLINE}</h1><p>Papers for what’s blocking your research · afterword.fyi</p></div></body></html>`;
+</style></head><body><div class="card"><div class="mark">Afterword</div><h1>${HEADLINE}</h1><p>Papers for what you’re working on, each week · afterword.fyi</p></div></body></html>`;
 }
 
 export async function renderOgImage(out = OUT) {
