@@ -194,18 +194,29 @@ export function createStore(sql, { resolveUid = async (id) => id } = {}) {
       await sql`update send_log set sent = true where id = ${id}`;
     },
 
-    // Wrong codes typed for the directory reviewer's address (src/reviewer.js),
-    // in send_log under a hash of their own, so they never count as emails
-    // sent. Rows older than a day are purged by logCodeRequest.
-    async codeFailures(key) {
-      const [row] = await sql`
+    // Codes typed for the directory reviewer's address (src/reviewer.js), in
+    // send_log under a hash of their own, so they never count as emails sent.
+    // Rows older than a day are purged by logCodeRequest.
+    //
+    // An attempt adds its own row first and counts second, as two statements
+    // on purpose. Counting first and logging afterwards let a parallel burst
+    // all read the same low count and all get a guess. This way the k-th
+    // attempt to be written sees at least k rows, so no more than the cap
+    // ever see a count within it. One statement doing both would count from
+    // a snapshot taken before its own insert and bring the gap back.
+    // count: this key's rows in the last day, this attempt's own included.
+    async reserveCodeAttempt({ key, ip }) {
+      const [row] = await sql`insert into send_log (email_hash, ip_hash) values (${hash(key)}, ${hash(ip)}) returning id`;
+      const [seen] = await sql`
         select count(*)::int as n from send_log
         where email_hash = ${hash(key)} and ts > now() - interval '1 day'`;
-      return row.n;
+      return { id: row.id, count: seen.n };
     },
 
-    async logCodeFailure({ key, ip }) {
-      await sql`insert into send_log (email_hash, ip_hash) values (${hash(key)}, ${hash(ip)})`;
+    // Takes an attempt's row back: one that was refused over the cap, or one
+    // that carried the right code. A wrong code's row stays as the record.
+    async releaseCodeAttempt(id) {
+      await sql`delete from send_log where id = ${id}`;
     },
 
     // Creates the account row if needed and follows the papers. Following

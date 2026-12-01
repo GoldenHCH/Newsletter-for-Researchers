@@ -2156,7 +2156,7 @@ describe("directory reviewer connect flow", () => {
     const returnTo = /name="return_to" value="([^"]+)"/.exec(form.body)[1].replace(/&amp;/g, "&");
 
     const neon = { sendCode: vi.fn(), signIn: vi.fn() };
-    const codes = { logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }), markSent: vi.fn(), codeFailures: vi.fn().mockResolvedValue(0), logCodeFailure: vi.fn(), follow: vi.fn() };
+    const codes = { logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }), markSent: vi.fn(), reserveCodeAttempt: vi.fn().mockResolvedValue({ id: 1, count: 1 }), releaseCodeAttempt: vi.fn(), follow: vi.fn() };
     const asked = fakeRes();
     await signupHandler({ store: () => codes, auth: () => neon, env: REVIEWER_ENV })(req({ method: "POST", cookie: "", body: { email: EMAIL, mode: "signin", return_to: returnTo } }), asked);
     expect(asked.statusCode).toBe(200);

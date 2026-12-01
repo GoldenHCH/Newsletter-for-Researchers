@@ -52,8 +52,8 @@ function fakeStore(overrides = {}) {
     logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }),
     markSent: vi.fn().mockResolvedValue(),
     follow: vi.fn().mockResolvedValue({ created: true }),
-    codeFailures: vi.fn().mockResolvedValue(0),
-    logCodeFailure: vi.fn().mockResolvedValue(),
+    reserveCodeAttempt: vi.fn().mockResolvedValue({ id: 41, count: 1 }),
+    releaseCodeAttempt: vi.fn().mockResolvedValue(),
     ...overrides,
   };
 }
@@ -173,7 +173,8 @@ describe("POST /api/verify for the reviewer", () => {
     expect(reviewerSignIn).toHaveBeenCalledWith(reviewerConfig(ENV), "https://afterword.fyi");
     expect(auth.signIn).not.toHaveBeenCalled();
     expect(store.follow).not.toHaveBeenCalled();
-    expect(store.logCodeFailure).not.toHaveBeenCalled();
+    expect(store.reserveCodeAttempt).toHaveBeenCalledWith({ key: `${FAILED_CODE_PREFIX}${EMAIL}`, ip: "198.51.100.7" });
+    expect(store.releaseCodeAttempt).toHaveBeenCalledWith(41);
     expect(track).not.toHaveBeenCalled();
     const logged = [...said.mock.calls, ...quiet.mock.calls].flat().join("\n");
     expect(logged).toContain("[verify] reviewer: signed in");
@@ -197,19 +198,20 @@ describe("POST /api/verify for the reviewer", () => {
     expect(res.statusCode).toBe(400);
     expect(res.json.error).toBe("invalid_code");
     expect(res.headers["set-cookie"]).toBeUndefined();
-    expect(store.logCodeFailure).toHaveBeenCalledWith({ key: `${FAILED_CODE_PREFIX}${EMAIL}`, ip: "198.51.100.7" });
+    expect(store.reserveCodeAttempt).toHaveBeenCalledWith({ key: `${FAILED_CODE_PREFIX}${EMAIL}`, ip: "198.51.100.7" });
+    expect(store.releaseCodeAttempt).not.toHaveBeenCalled();
     expect(reviewerSignIn).not.toHaveBeenCalled();
     expect(auth.signIn).not.toHaveBeenCalled();
   });
 
   it("after too many wrong codes in a day even the right one is refused", async () => {
-    const store = fakeStore({ codeFailures: vi.fn().mockResolvedValue(REVIEWER_FAILURES_PER_DAY) });
+    const store = fakeStore({ reserveCodeAttempt: vi.fn().mockResolvedValue({ id: 42, count: REVIEWER_FAILURES_PER_DAY + 1 }) });
     const reviewerSignIn = signedIn();
     const res = fakeRes();
     await verifyHandler({ store: () => store, auth: () => fakeNeon(), env: ENV, reviewerSignIn })(req({ email: EMAIL, code: CODE }), res);
     expect(res.statusCode).toBe(429);
     expect(res.json.error).toBe("rate_limited");
-    expect(store.codeFailures).toHaveBeenCalledWith(`${FAILED_CODE_PREFIX}${EMAIL}`);
+    expect(store.releaseCodeAttempt).toHaveBeenCalledWith(42);
     expect(reviewerSignIn).not.toHaveBeenCalled();
     expect(res.headers["set-cookie"]).toBeUndefined();
   });
@@ -231,7 +233,7 @@ describe("POST /api/verify for the reviewer", () => {
       expect(auth.signIn).toHaveBeenCalledWith(body.email, CODE);
       expect(res.json.error).toBe("invalid_code");
       expect(reviewerSignIn).not.toHaveBeenCalled();
-      expect(store.codeFailures).not.toHaveBeenCalled();
+      expect(store.reserveCodeAttempt).not.toHaveBeenCalled();
     }
   });
 
@@ -303,19 +305,101 @@ describe("createReviewerSignIn", () => {
   });
 });
 
+// send_log in memory. Every call gives way to the other requests first, the
+// way a database round trip does, so parallel requests really interleave.
+function memoryCodeLog() {
+  const rows = [];
+  let nextId = 1;
+  const roundTrip = () => new Promise((resolve) => setImmediate(resolve));
+  return {
+    rows,
+    logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }),
+    markSent: vi.fn().mockResolvedValue(),
+    follow: vi.fn().mockResolvedValue({ created: true }),
+    async reserveCodeAttempt({ key }) {
+      await roundTrip();
+      const id = nextId++;
+      rows.push({ id, key });
+      await roundTrip();
+      return { id, count: rows.filter((row) => row.key === key).length };
+    },
+    async releaseCodeAttempt(id) {
+      await roundTrip();
+      const at = rows.findIndex((row) => row.id === id);
+      if (at !== -1) rows.splice(at, 1);
+    },
+  };
+}
+
+describe("the wrong-code cap under a parallel burst", () => {
+  const verifyWith = (store, reviewerSignIn, code) => {
+    const res = fakeRes();
+    return verifyHandler({ store: () => store, auth: () => fakeNeon(), env: ENV, reviewerSignIn })(req({ email: EMAIL, code }), res).then(() => res);
+  };
+  const tally = (results) => ({
+    guessed: results.filter((res) => res.json.error === "invalid_code").length,
+    refused: results.filter((res) => res.json.error === "rate_limited").length,
+  });
+
+  it("lets through no more guesses than the cap, however many arrive at once", async () => {
+    const store = memoryCodeLog();
+    const reviewerSignIn = signedIn();
+    const burst = 40;
+    const results = await Promise.all(Array.from({ length: burst }, (_, i) => verifyWith(store, reviewerSignIn, String(100000 + i))));
+    const { guessed, refused } = tally(results);
+    expect(guessed).toBeLessThanOrEqual(REVIEWER_FAILURES_PER_DAY);
+    expect(guessed + refused).toBe(burst);
+    expect(store.rows).toHaveLength(guessed);
+    expect(reviewerSignIn).not.toHaveBeenCalled();
+  });
+
+  it("holds across waves of parallel guesses, and then refuses the right code too", async () => {
+    const store = memoryCodeLog();
+    const reviewerSignIn = signedIn();
+    let guessed = 0;
+    for (let wave = 0; wave < 8; wave += 1) {
+      const results = await Promise.all(Array.from({ length: 3 }, (_, i) => verifyWith(store, reviewerSignIn, String(200000 + wave * 3 + i))));
+      guessed += tally(results).guessed;
+    }
+    for (let i = 0; i < REVIEWER_FAILURES_PER_DAY; i += 1) guessed += tally([await verifyWith(store, reviewerSignIn, String(300000 + i))]).guessed;
+    expect(guessed).toBe(REVIEWER_FAILURES_PER_DAY);
+    expect(store.rows).toHaveLength(REVIEWER_FAILURES_PER_DAY);
+
+    const late = await verifyWith(store, reviewerSignIn, CODE);
+    expect(late.statusCode).toBe(429);
+    expect(reviewerSignIn).not.toHaveBeenCalled();
+    expect(store.rows).toHaveLength(REVIEWER_FAILURES_PER_DAY);
+  });
+
+  it("a right code leaves nothing behind, so signing in often never locks the address", async () => {
+    const store = memoryCodeLog();
+    const reviewerSignIn = signedIn();
+    for (let i = 0; i < REVIEWER_FAILURES_PER_DAY * 2; i += 1) {
+      const res = await verifyWith(store, reviewerSignIn, CODE);
+      expect(res.json.ok).toBe(true);
+    }
+    expect(store.rows).toHaveLength(0);
+  });
+});
+
 describe("wrong-code counting SQL", () => {
-  it("counts and logs under the key's hash, never as an email sent", async () => {
+  it("writes the attempt before counting it, under the key's hash and never as an email sent", async () => {
     const queries = [];
     const sql = (strings, ...values) => {
       queries.push({ text: strings.join("?"), values });
-      return Promise.resolve([{ n: 3 }]);
+      return Promise.resolve([{ id: 7, n: 3 }]);
     };
     const store = createStore(sql);
-    expect(await store.codeFailures("reviewer-failed:a@b.co")).toBe(3);
-    await store.logCodeFailure({ key: "reviewer-failed:a@b.co", ip: "198.51.100.7" });
-    expect(queries[0].text).toContain("interval '1 day'");
-    expect(queries[1].text).toContain("insert into send_log (email_hash, ip_hash)");
-    expect(queries[1].text).not.toContain("sent");
+    expect(await store.reserveCodeAttempt({ key: "reviewer-failed:a@b.co", ip: "198.51.100.7" })).toEqual({ id: 7, count: 3 });
+    expect(queries).toHaveLength(2);
+    expect(queries[0].text).toContain("insert into send_log (email_hash, ip_hash)");
+    expect(queries[0].text).not.toContain("sent");
+    expect(queries[1].text).toContain("count(*)");
+    expect(queries[1].text).toContain("interval '1 day'");
+    expect(queries[1].values[0]).toBe(queries[0].values[0]);
+    await store.releaseCodeAttempt(7);
+    expect(queries[2].text).toContain("delete from send_log where id = ?");
+    expect(queries[2].values).toEqual([7]);
     for (const q of queries) expect(q.values.join(" ")).not.toContain("a@b.co");
   });
 });
