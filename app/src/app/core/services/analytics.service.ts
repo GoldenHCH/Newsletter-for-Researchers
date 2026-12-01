@@ -4,14 +4,15 @@ import type { PostHog } from 'posthog-js';
 
 import { environment } from '../../../environments/environment';
 import { auth } from '../firebase';
-import { analyticsOptions } from './analytics.constants';
-import { projectToken } from './analytics.helper';
+import { analyticsConsent, analyticsEvents, analyticsOptions } from './analytics.constants';
+import { hasAnalyticsConsent, isConsentAllowedEvent, projectToken } from './analytics.helper';
 import { AnalyticsEventName, AnalyticsProperties } from './analytics.types';
 
 @Injectable({ providedIn: 'root' })
 export class AnalyticsService {
   private _client: Promise<PostHog | null> = Promise.resolve(null);
   private _isStarted = false;
+  private _isLoaded = false;
 
   public start(): void {
     if (this._isStarted) {
@@ -25,6 +26,36 @@ export class AnalyticsService {
       return;
     }
 
+    if (hasAnalyticsConsent()) {
+      this._load(token);
+
+      return;
+    }
+
+    window.addEventListener(analyticsConsent.CHANGE_EVENT, (event: Event) => {
+      if (!isConsentAllowedEvent(event) || this._isLoaded) {
+        return;
+      }
+
+      this._load(token);
+      this.capture(analyticsEvents.CONSENT_ALLOWED, { surface: 'app' });
+    });
+  }
+
+  public capture(event: AnalyticsEventName, properties: AnalyticsProperties = {}): void {
+    this._run((client) => client.capture(event, properties));
+  }
+
+  public reset(): void {
+    this._run((client) => client.reset());
+  }
+
+  private _load(token: string): void {
+    if (this._isLoaded) {
+      return;
+    }
+
+    this._isLoaded = true;
     this._client = import('posthog-js')
       .then(({ default: posthog }) => {
         posthog.init(token, {
@@ -33,9 +64,10 @@ export class AnalyticsService {
           autocapture: false,
           capture_pageview: 'history_change',
           capture_pageleave: true,
-          disable_session_recording: true,
+          capture_performance: false,
+          disable_session_recording: false,
           disable_surveys: true,
-          advanced_disable_flags: true,
+          advanced_disable_feature_flags: true,
           capture_exceptions: false,
           capture_dead_clicks: false,
           rageclick: false,
@@ -55,14 +87,6 @@ export class AnalyticsService {
         this._run((client) => client.identify(user.uid));
       }
     });
-  }
-
-  public capture(event: AnalyticsEventName, properties: AnalyticsProperties = {}): void {
-    this._run((client) => client.capture(event, properties));
-  }
-
-  public reset(): void {
-    this._run((client) => client.reset());
   }
 
   private _run(action: (client: PostHog) => void): void {

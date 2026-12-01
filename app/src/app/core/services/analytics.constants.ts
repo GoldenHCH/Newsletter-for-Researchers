@@ -3,7 +3,14 @@ export const analyticsOptions = {
   TOKEN_PATTERN: /^phc_[A-Za-z0-9_-]+$/,
 } as const;
 
+export const analyticsConsent = {
+  STORAGE_KEY: 'aw_consent',
+  ALLOWED: 'yes',
+  CHANGE_EVENT: 'aw-consent',
+} as const;
+
 export const analyticsEvents = {
+  CONSENT_ALLOWED: 'consent_allowed',
   SIGNED_IN: 'signed_in',
   NOTE_ADDED: 'note_added',
   NOTE_RESOLVED: 'note_resolved',
