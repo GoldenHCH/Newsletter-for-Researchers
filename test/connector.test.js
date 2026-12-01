@@ -2013,9 +2013,11 @@ describe("/account connector card", () => {
     await accountHandler({ store: accountStore, notes: () => notes, oauth: oauthStore, env: ENV })(req({ method: "GET" }), res);
     const html = res.body;
     expect(html).toContain('<section class="subscribe connect" id="assistant"');
-    expect(html).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    // Every app adds the sign-in address, so people sign in when they add it.
+    expect(html).toContain('<p class="server"><code>https://afterword.fyi/account/mcp</code></p>');
+    expect(html).not.toContain("afterword.fyi/mcp<");
     expect(html).toContain("Customize → Connectors → Add custom connector");
-    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/mcp</code>');
+    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/account/mcp</code>');
     expect(html).toContain("<strong>ChatGPT</strong> (Business, Enterprise or Edu)");
     expect(html).toContain("What your assistant has saved");
     expect(html).toContain("<strong>Stuck on:</strong> Kappa drops &lt;after&gt; round two");
@@ -2034,7 +2036,7 @@ describe("/account connector card", () => {
     expect(html).toContain(">Resume saving</button>");
     expect(html).toContain("Nothing saved yet.");
     expect(html).toContain("No assistant is connected.");
-    expect(html).toContain("<code>https://p.vercel.app/mcp</code>");
+    expect(html).toContain("<code>https://p.vercel.app/account/mcp</code>");
   });
 
   it("labels a registered Cursor app without treating its private-use redirect as a host", () => {

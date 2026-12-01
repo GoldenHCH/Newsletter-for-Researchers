@@ -121,11 +121,11 @@ describe("the landing page at /about", () => {
   it("keeps the connector section, with the address to copy and its script", () => {
     const html = renderIndexPage();
     expect(html).toContain('id="assistant"');
-    expect(html).toContain('<code id="address">https://afterword.fyi/mcp</code>');
+    expect(html).toContain('<code id="address">https://afterword.fyi/account/mcp</code>');
     expect(html).toContain('data-copy="address"');
     expect(html).toContain('<script src="/copy.js" defer></script>');
     expect(html).toContain('<a href="/connect">All the ways to add it</a>');
-    expect(html).toContain("claude.ai/customize/connectors?modal=add-custom-connector");
+    expect(html).toContain("claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Afterword&amp;connectorUrl=https%3A%2F%2Fafterword.fyi%2Faccount%2Fmcp");
   });
 
   it("sends the header's Sign in to the app's Google sign-in, not the email account page", () => {

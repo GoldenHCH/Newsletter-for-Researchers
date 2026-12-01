@@ -10,7 +10,7 @@
 // Web analytics), or PostHog discards these events. person_profiles "never"
 // keeps visitors from becoming people, and autocapture, session replay,
 // heatmaps, surveys and feature flags are off. What is sent: $pageview,
-// $pageleave and $web_vitals, each with the page URL, the referrer and the
+// $pageleave, $web_vitals and, on /connect, connect_clicked (public/copy.js), each with the page URL, the referrer and the
 // browser and device type. The privacy page (src/accountPages.js) says so.
 //
 // Only a production build gets the snippet (VERCEL_ENV=production with

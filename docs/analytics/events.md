@@ -1,10 +1,11 @@
 # Analytics events
 
-What Afterword counts and where. Today the only PostHog event is `signed_up`, sent from the server when the code sign-in makes a new account (`api/verify.js`, `src/analytics.js`). The launch gate's repeat callers are counted from Neon `mcp_calls` (`find_papers` calls per caller) and from Firestore `notes/`.
+What Afterword counts and where. The server sends `signed_up` when the code sign-in makes a new account (`api/verify.js`, `src/analytics.js`). The browser sends `connect_clicked` from /connect, which shows which setup button people use; whether the connection then worked shows in the connector's OAuth clients and `mcp_calls`. The launch gate's repeat callers are counted from Neon `mcp_calls` (`find_papers` calls per caller) and from Firestore `notes/`.
 
 | Event | Where it fires | Distinct id | Properties |
 |---|---|---|---|
 | `signed_up` | `api/verify.js`, the first time a code sign-in makes an `accounts` row | the Neon Auth user id | `flow`, `paper_count`, `invited`, `page_request` |
+| `connect_clicked` | `public/copy.js`, when someone presses an app's button on /connect (production build only, through the cookieless web-analytics snippet in `src/webAnalytics.js`) | none: anonymous, `person_profiles: "never"` | `app`: `claude`, `grok`, `cursor` or `claude_code` |
 
 ## The directory reviewer account is not a user
 
