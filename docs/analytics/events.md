@@ -40,6 +40,7 @@ Firestore `notes/`.
   swallows errors and gives up after 2 s. Request handlers use `trackLater()`,
   which hands the flush to Vercel's `waitUntil` and returns at once, and wrap
   the call so even a throw can't reach the response.
+- **Privacy page:** `/privacy` tells readers what is sent, in its “Product analytics” section (`renderPrivacyPage` in `src/accountPages.js`). A new kind of event, or a new property that says more about a reader, updates that section in the same commit.
 - **Test accounts:** events keyed by user must skip, or count apart, the
   directory reviewer (`directory-reviewer`) and the demo account
   (`demo-researcher`). See the reviewer section below.
