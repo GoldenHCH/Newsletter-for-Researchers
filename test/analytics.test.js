@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { posthogClient, signupEvent, trackSignup } from "../src/analytics.js";
+import { posthogClient, signupEvent, track, trackSignup } from "../src/analytics.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
 
 const USER = "8f4e2c1a-0000-4000-8000-000000000002";
@@ -57,6 +57,20 @@ describe("src/analytics.js", () => {
     expect(quiet).toHaveBeenCalledWith("[analytics] down");
     expect(quiet).toHaveBeenCalledWith("[analytics] flush timed out");
     quiet.mockRestore();
+  });
+});
+
+describe("track()", () => {
+  it("captures any named event for a user, and skips one with no user or name", async () => {
+    const client = { capture: vi.fn(), flush: vi.fn().mockResolvedValue() };
+    const event = { distinctId: USER, event: "paper_saved", properties: { source: "email" } };
+    await track(event, { client });
+    expect(client.capture).toHaveBeenCalledWith(event);
+
+    const skipped = { capture: vi.fn(), flush: vi.fn() };
+    await track({ event: "paper_saved" }, { client: skipped });
+    await track({ distinctId: USER }, { client: skipped });
+    expect(skipped.capture).not.toHaveBeenCalled();
   });
 });
 
