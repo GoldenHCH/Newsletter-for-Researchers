@@ -1187,4 +1187,30 @@ describe("routing, storage and copy", () => {
       expect(html).not.toMatch(/\bfree\b/i);
     }
   });
+
+  it("the privacy page follows the search path this deployment uses, and names every service it sends to", () => {
+    const plain = renderPrivacyPage({ connectorRerank: true });
+    expect(plain).not.toContain("Paperclip");
+    expect(plain).not.toContain("PostHog");
+    expect(plain).toContain("<strong>Google</strong> (Firebase and Google Cloud) hosts the Afterword app, its sign-in and its database of notes and saved papers.</li>");
+
+    // Through the app's searchPapers: Paperclip first, OpenAlex if it fails, and no OpenAI re-rank.
+    const app = renderPrivacyPage({ connectorRerank: true, appSearch: true, signupAnalytics: true });
+    expect(app).toContain(
+      "If you use Afterword in Claude or ChatGPT, your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead. We don’t keep the request.",
+    );
+    expect(app).toContain("When your assistant searches on one of your notes, that note’s search phrase takes the same route. Before a note is saved");
+    expect(app).not.toContain("up to ten words of each request");
+    expect(app).not.toContain("goes to OpenAI to sort the results");
+    expect(app).not.toContain("it also receives that note’s text");
+    expect(app).toContain("<strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>");
+    expect(app).toContain("its database of notes and saved papers, and runs the search service those phrases pass through.</li>");
+    expect(app).toContain("<strong>PostHog</strong> receives one event when an account is created:");
+    expect(app).toContain("Never your email address, your IP address or which papers.</li>");
+    expect(app).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
+    // Each flag stands alone.
+    expect(renderPrivacyPage({ signupAnalytics: true })).not.toContain("Paperclip");
+    expect(renderPrivacyPage({ appSearch: true })).not.toContain("PostHog");
+    expect(app).not.toMatch(/\bfree\b/i);
+  });
 });
