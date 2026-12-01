@@ -14,6 +14,8 @@ import { combineLatest, first, interval, timer } from 'rxjs';
 
 import { briefingsCopy } from '../../briefings/briefings.constants';
 import { BriefingsService } from '../../briefings/services/briefings.service';
+import { analyticsEvents } from '../../core/services/analytics.constants';
+import { AnalyticsService } from '../../core/services/analytics.service';
 import { AuthService } from '../../core/services/auth.service';
 import { describeLimits } from '../../notes/notes.constants';
 import { callableErrorMessage, trimmedMinLength, trimmedRequired } from '../../notes/notes.helper';
@@ -68,6 +70,7 @@ export class WelcomePageComponent {
   private readonly _formBuilder = inject(FormBuilder);
   private readonly _host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly _injector = inject(Injector);
+  private readonly _analyticsService = inject(AnalyticsService);
   private _firstBriefing: IFirstBriefing | null = null;
   private _buildEnteredAtMs = 0;
   private _isLoadingShown = false;
@@ -177,6 +180,8 @@ export class WelcomePageComponent {
   }
 
   public onCopied(key: string): void {
+    this._analyticsService.capture(analyticsEvents.WELCOME_TEXT_COPIED, { key, assistant: this.selectedGuide.id });
+
     if (this.copyErrorKey === key) {
       this.copyErrorKey = null;
     }
@@ -189,6 +194,7 @@ export class WelcomePageComponent {
   public onTabChange(index: number): void {
     this.selectedTabIndex = index;
     this.copyErrorKey = null;
+    this._analyticsService.capture(analyticsEvents.WELCOME_ASSISTANT_SELECTED, { assistant: this.selectedGuide.id });
   }
 
   public async onDescribe(): Promise<void> {

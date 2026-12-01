@@ -26,6 +26,7 @@ import {
   sameResource,
 } from "./oauth.js";
 import { renderUnverifiedPage } from "./accountPages.js";
+import { trackLater } from "./analytics.js";
 import { FIREBASE_SESSION_COOKIE, defaultFirebaseSession, firebaseSessionCookie } from "./firebaseSession.js";
 import { isUnverified } from "./identity.js";
 import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } from "./oauthPages.js";
@@ -77,6 +78,11 @@ export const PURGE_EVERY = 20;
 // The client is named by clientLabel (src/oauth.js): its kind, plus the host
 // for allowlisted CIMD hosts. Codes, tokens, verifiers, state, IP
 // addresses and emails are never logged.
+//
+// PostHog (docs/analytics/events.md) gets connector_connected when a code is
+// exchanged for the first tokens (the connection is complete), and
+// connector_consent_denied when the reader presses Cancel. Both are keyed by
+// the reader's uid and name the app by clientLabel; neither waits.
 
 const GRANT_TYPES = ["authorization_code", "refresh_token"];
 const AUTHORIZE_PARAMS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
@@ -116,7 +122,15 @@ export function createOAuthHandler({
   env = process.env,
   now = Date.now,
   random = Math.random,
+  analytics = trackLater,
 } = {}) {
+  const report = (event, userId, clientId) => {
+    try {
+      analytics({ distinctId: userId, event, properties: { client: clientLabel(clientId) } });
+    } catch (err) {
+      console.error(`[oauth] analytics: ${err.message}`);
+    }
+  };
   // The app behind a client_id: a fresh-enough CIMD document (fetched again
   // after 24 hours) or a DCR registration. { error } is the ERRORS key.
   async function resolveClient(db, clientId) {
@@ -225,7 +239,10 @@ export function createOAuthHandler({
       return consent();
     }
 
-    if (one(readBody(req).decision) !== "allow") return fail("access_denied", "The reader chose Cancel");
+    if (one(readBody(req).decision) !== "allow") {
+      report("connector_consent_denied", user.user_id, client.client_id);
+      return fail("access_denied", "The reader chose Cancel");
+    }
     if (one(source[ACCOUNT]) !== account) {
       log("consent shown reason=account_changed");
       return consent();
@@ -313,6 +330,7 @@ export function createOAuthHandler({
     const { issued } = await db.issueTokens({ ...grant, accessHash: hash(access), refreshHash: hash(refresh) });
     if (!issued) return fail(400, "invalid_grant", "This connection was revoked. Connect the app again", "revoked");
     log("ok");
+    if (p.grant_type === "authorization_code") report("connector_connected", grant.userId, grant.clientId);
     return send(res, 200, {
       json: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: grant.scope },
       headers: { ...CORS, Pragma: "no-cache" },

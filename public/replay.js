@@ -1,10 +1,20 @@
 // PostHog in the browser: session replay, page views and autocaptured clicks,
 // on every page of afterword.fyi, but only for people who say yes. The server
 // pages load this file from layout() (src/site.js) and the web app from
-// app/src/index.html. Same project as the server-side signed_up event
+// app/src/index.html. Same project as the server-side events
 // (src/analytics.js); the project token is public by design. Replay is
 // switched on in the PostHog project settings, and PostHog masks what people
 // type into form fields by default.
+//
+// One answer covers every browser copy of PostHog that sets a cookie:
+// - Server pages: this file loads PostHog after a yes.
+// - The web app loads this file with data-posthog="app". Here it only asks;
+//   the app's AnalyticsService (app/src/app/core/services) starts its own
+//   PostHog once aw_consent is "yes", and hears a new answer through the
+//   aw-consent event on window.
+// - /about and /connect also carry the cookieless page-visit snippet
+//   (src/webAnalytics.js), which needs no consent. It steps aside when
+//   aw_consent is already "yes", so a page never runs two copies.
 //
 // Consent comes first. Until someone clicks Allow on the banner below,
 // PostHog's script isn't even fetched and no ph_ cookie is set. The choice is
@@ -24,6 +34,13 @@
   var KEY = "aw_consent";
   var memory = null; // the choice, when localStorage is blocked
   var loaded = false;
+  var script = document.currentScript;
+  var appMode = !!script && script.getAttribute("data-posthog") === "app";
+
+  // Tell the page the answer (the web app listens for it).
+  function announce(choice) {
+    try { window.dispatchEvent(new CustomEvent("aw-consent", { detail: { choice: choice } })); } catch (e) {}
+  }
 
   function readChoice() {
     try { return localStorage.getItem(KEY) || memory; } catch (e) { return memory; }
@@ -37,7 +54,11 @@
   }
 
   function loadPostHog() {
-    if (loaded) return;
+    // The web app starts PostHog itself. And where the cookieless snippet is
+    // already running (someone said yes on /about or /connect mid-visit), a
+    // second copy would count the page twice, so the full one starts on the
+    // next page, where that snippet steps aside.
+    if (loaded || appMode || window.posthog) return;
     loaded = true;
     // PostHog's loader snippet (https://posthog.com/docs/libraries/js): a stub
     // that queues calls until array.js from PostHog's CDN has loaded.
@@ -125,7 +146,14 @@
       var yes = button.getAttribute("data-consent") === "yes";
       saveChoice(yes ? "yes" : "no");
       hideBanner();
-      if (yes) loadPostHog();
+      announce(yes ? "yes" : "no");
+      if (!yes) return;
+      loadPostHog();
+      // The yes itself is an event (docs/analytics/events.md); the web app
+      // sends its own. A no sends nothing.
+      if (!appMode && window.posthog && typeof window.posthog.capture === "function") {
+        window.posthog.capture("consent_allowed", { surface: "page" });
+      }
     });
     document.body.appendChild(banner);
   }

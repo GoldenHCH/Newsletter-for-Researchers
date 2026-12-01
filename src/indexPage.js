@@ -1,18 +1,66 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
-import { claudeInstallUrl } from "./accountPages.js";
+import { accountMcpUrl, claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // The landing page at /about (public/about.html, written by scripts/build-site.js).
-// Positioning: find the paper that already figured out your current
-// bottleneck. The first way in is the connector (/connect); /start (study
+// Positioning (2026-11-26): a research coworker that reads the literature,
+// so you don't miss the paper your work needs. The bottleneck example cards
+// stay as proof. The first way in is the connector (/connect); /start (study
 // ideas from your own paper) follows when OPEN_SIGNUP is on. It lists no
 // authors: the SIGDOC 2026 pages stay at /a/<slug>, reached from the printed
 // cards. Same tokens and faces as DESIGN.md (The Index Card); the landing
 // layout and its example card are styled here, so no other page changes.
 
-export const HEADLINE = "Someone already figured out what you’re stuck on.";
+export const HEADLINE = "A research coworker that reads the literature, so you don’t miss the paper your work needs.";
 export const DESCRIPTION =
-  "Tell Afterword what’s blocking your research, in your own words. It finds the recent papers that already worked it out, and says which to read first and why.";
+  "Tell Afterword what you’re working on. It finds and screens the papers, and each week sends you the ones worth reading, in the order to read them.";
+// The <title>: what a search result and a browser tab show. Under 60
+// characters so a results page doesn't cut it.
+export const TITLE = "Afterword · a research coworker that reads the literature";
+
+export const SITE_NAME = "Afterword";
+
+// Open Graph and Twitter tags, so a pasted link shows a title and description
+// instead of a bare URL. /about uses the headline and description; /connect
+// (src/connectPage.js) passes its own. There is no og:image yet, so the card is
+// the small "summary" kind.
+export const socialTags = (url, title = HEADLINE, description = DESCRIPTION) =>
+  [
+    ["property", "og:type", "website"],
+    ["property", "og:site_name", SITE_NAME],
+    ["property", "og:url", url],
+    ["property", "og:title", title],
+    ["property", "og:description", description],
+    ["name", "twitter:card", "summary"],
+    ["name", "twitter:title", title],
+    ["name", "twitter:description", description],
+  ]
+    .map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`)
+    .join("\n");
+
+// A <script type="application/ld+json"> tag. JSON.stringify leaves "<" alone,
+// so a "</script>" inside a value would close the tag early; "<" becomes <
+// (still the same string once the JSON is parsed), and so do ">" and "&", and
+// the two line separators that older parsers read as a newline.
+export const jsonLdScript = (data) =>
+  `<script type="application/ld+json">${JSON.stringify(data).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}</script>`;
+
+// Structured data for the landing page: the organization, the site and this
+// page, tied together by @id so a crawler reads one graph. It states only what
+// the page already says: no price, offer, rating or review, because none
+// exists and Google penalises invented ones.
+export function indexStructuredData(origin = PRODUCTION_ORIGIN) {
+  const organization = `${origin}/#organization`;
+  const website = `${origin}/#website`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": organization, name: SITE_NAME, url: `${origin}/` },
+      { "@type": "WebSite", "@id": website, name: SITE_NAME, url: `${origin}/`, publisher: { "@id": organization } },
+      { "@type": "WebPage", "@id": `${origin}/about#webpage`, url: `${origin}/about`, name: TITLE, description: DESCRIPTION, isPartOf: { "@id": website } },
+    ],
+  };
+}
 
 // The example cards in the hero: an illustrative bottleneck each, and a real
 // paper that got past it (checked against arXiv on 2026-10-29; every one is
@@ -160,7 +208,9 @@ ${EXAMPLES.map(exampleCard).join("\n")}
 
 // openSignup: /start is live (OPEN_SIGNUP at build time), so the page also
 // offers study ideas from your own paper.
-export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN) } = {}) {
+// analytics: the PostHog <script> from src/webAnalytics.js, which only a
+// production build passes. Empty by default, so tests and previews send nothing.
+export function renderIndexPage({ openSignup = false, serverUrl = resourceUrl(PRODUCTION_ORIGIN), analytics = "" } = {}) {
   const primary = `<a class="button" href="/connect">Use it in Claude or ChatGPT</a>`;
   const secondary = openSignup ? `<a href="#published">Already published? Start from your paper</a>` : `<a href="#how">How it works</a>`;
   const published = openSignup
@@ -209,8 +259,8 @@ ${exampleDeck()}
 <h2 id="assistant-heading">Ask from inside Claude or ChatGPT.</h2>
 <p>Add Afterword as a connector once. Then, whenever you hit a wall, ask, and it brings back the papers that got past it.</p>
 </div>
-<div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
-<div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
+<div class="copyable"><p class="server"><code id="address">${escapeHtml(accountMcpUrl(serverUrl))}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
+<div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(accountMcpUrl(serverUrl)))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
 <p class="msg you">My Mamba model falls behind a Transformer on tasks that need copying from the context. Has anyone figured this out?</p>
@@ -242,12 +292,12 @@ ${published}
   const footer = `<footer class="wrap"><div class="col"><p><a href="/privacy">Privacy</a> · <a href="/connect">Connect</a> · <a href="/account">Your account</a> · Questions? <a href="mailto:${CONTACT}">${CONTACT}</a></p><p>Got a card at SIGDOC 2026? Scan it to open your page.</p></div></footer>`;
   const nav = `<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/sign-in">Sign in</a></nav>`;
   return layout({
-    title: "Afterword",
+    title: TITLE,
     body,
     footer,
     nav,
     bare: true,
-    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>`,
+    head: `<link rel="canonical" href="${PRODUCTION_ORIGIN}/about">\n<meta name="description" content="${escapeHtml(DESCRIPTION)}">\n${socialTags(`${PRODUCTION_ORIGIN}/about`)}\n${jsonLdScript(indexStructuredData())}\n<style>${CSS}</style>\n<script src="/copy.js" defer></script>\n<script src="${DECK_SCRIPT}" defer></script>${analytics ? `\n${analytics}` : ""}`,
     indexable: true,
   });
 }

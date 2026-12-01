@@ -1,7 +1,9 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, POSTHOG_PROJECT_TOKEN, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { analyticsEvents, briefingTriggers } from '../../shared/analytics.constants';
+import { AnalyticsService } from '../../shared/analytics.service';
 import { errorMessage } from '../../shared/error.helper';
 import { IBriefingRunResult } from '../services/briefing-runner.interfaces';
 import { BriefingRunnerService } from '../services/briefing-runner.service';
@@ -11,7 +13,7 @@ import { FirstBriefingService } from '../services/first-briefing.service';
 export const buildBriefingNow = onCall<
   Afterword.Types.IBuildBriefingNowRequest,
   Promise<Afterword.Types.IBuildBriefingNowResponse>
->({ secrets: [ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, ...optionalSourceSecrets], timeoutSeconds: 300 }, async (request) => {
+>({ secrets: [ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, POSTHOG_PROJECT_TOKEN, ...optionalSourceSecrets], timeoutSeconds: 300 }, async (request) => {
   const userId = request.auth?.uid;
 
   if (!userId) {
@@ -46,6 +48,12 @@ export const buildBriefingNow = onCall<
     logger.error('buildBriefingNow failed', { userId, error: errorMessage(error) });
     throw new HttpsError('internal', 'We could not build your briefing. Please try again in a minute.');
   }
+
+  await new AnalyticsService().capture({
+    userId,
+    event: analyticsEvents.BRIEFING_BUILT,
+    properties: { trigger: briefingTriggers.NOW, status: result.status, emailed: result.sent },
+  });
 
   return result.warning ? { briefingId: result.briefingId, warning: result.warning } : { briefingId: result.briefingId };
 });

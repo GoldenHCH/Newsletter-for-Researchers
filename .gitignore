@@ -24,6 +24,7 @@ public/privacy.html
 public/connect.html
 public/connect-qr.svg
 public/robots.txt
+public/sitemap.xml
 pool.json
 .cache/
 .env
@@ -57,3 +58,10 @@ yarn-error.log*
 /app/.angular/
 .claude/settings.local.json
 .claude/worktrees/
+
+# Service-account keys (Firebase Admin SDK, Google Cloud). Keep them outside
+# the repo, e.g. in ~/.afterword/. The first pattern has no extension on
+# purpose: a downloaded key can lose its .json.
+*-firebase-adminsdk-*
+*service-account*.json
+*serviceAccount*.json

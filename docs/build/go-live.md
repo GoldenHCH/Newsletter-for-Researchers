@@ -154,8 +154,9 @@ Environment variables only apply to new deployments, so redeploy (`vercel --prod
 
 The assistant must connect with `demo@afterword.fyi`: that email maps to uid `demo-researcher`, so the notes it records show up in the demo account.
 
-- Claude Code: `claude mcp add --transport http afterword https://afterword.fyi/mcp`, then `/mcp` to sign in.
-- claude.ai: Customize → Connectors → Add custom connector → `https://afterword.fyi/mcp`.
+- Claude Code: `claude mcp add --transport http afterword https://afterword.fyi/account/mcp`, then `/mcp` to sign in.
+- claude.ai: Customize → Connectors → Add custom connector → `https://afterword.fyi/account/mcp`, then sign in.
+- Every page tells people to add `/account/mcp`, so they sign in when they add it (decided 2026-12-01). `/mcp` still answers signed out, for earlier connections and the Claude directory listing.
 
 ## 11. Smoke test
 

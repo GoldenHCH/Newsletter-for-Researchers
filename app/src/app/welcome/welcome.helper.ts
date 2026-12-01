@@ -44,7 +44,7 @@ function onboardingPromptParagraphs(assistant: AssistantId): readonly string[] {
   }
 }
 
-export function claudeInstallUrl(serverUrl: string = afterwordUrls.SERVER): string {
+export function claudeInstallUrl(serverUrl: string = afterwordUrls.ACCOUNT_SERVER): string {
   return `${claudeUrls.INSTALL}${encodeURIComponent(serverUrl)}`;
 }
 
@@ -60,7 +60,7 @@ export function chatgptPromptUrl(prompt: string): string {
   return `${chatgptUrls.NEW_CHAT}${encodeURIComponent(prompt)}`;
 }
 
-export function codexAddCommands(serverUrl: string = afterwordUrls.SERVER): string {
+export function codexAddCommands(serverUrl: string = afterwordUrls.ACCOUNT_SERVER): string {
   return `${codexUrls.ADD_COMMAND} ${serverUrl}\n${codexUrls.LOGIN_COMMAND}`;
 }
 
@@ -162,7 +162,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
           { text: chatgptCopy.STEP_PASTE },
           { text: chatgptCopy.STEP_PICK },
         ],
-        addCopyable: { label: chatgptCopy.ADDRESS_LABEL, text: afterwordUrls.SERVER },
+        addCopyable: { label: chatgptCopy.ADDRESS_LABEL, text: afterwordUrls.ACCOUNT_SERVER },
         addNotes: [chatgptCopy.PLAN_LIMIT],
         offersDescribe: true,
         openText: chatgptCopy.OPEN_TEXT,

@@ -81,10 +81,12 @@ export function appLabel({ kind, client_id, client_name, redirect_uris }) {
 export const claudeInstallUrl = (serverUrl) =>
   `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Afterword&connectorUrl=${encodeURIComponent(serverUrl)}`;
 
-// Cursor, Grok, Grok Bot and Grok Build add the connector at its second
-// address, /account/mcp, which asks for sign-in when it is added (those apps
-// only offer sign-in at that moment). Claude and ChatGPT keep /mcp. This is the
-// one place the second address is built: from the same origin as serverUrl
+// Every page tells people to add the connector at /account/mcp, which asks
+// them to sign in to Afterword when they add it (Golden, 2026-12-01:
+// "Everyone signs in"), so each connection is tied to an account from the
+// start. /mcp still works, signed out, for anyone who added it before and for
+// the Claude directory listing; no page shows it any more. This is the one
+// place the sign-in address is built: from the same origin as serverUrl
 // (this deployment's /mcp), or PRODUCTION_ORIGIN when none is given.
 export const accountMcpUrl = (serverUrl = resourceUrl(PRODUCTION_ORIGIN)) => `${new URL(serverUrl).origin}/account/mcp`;
 
@@ -97,25 +99,28 @@ export const cursorConfig = (accountUrl) => JSON.stringify({ mcpServers: { after
 // What adds it to Grok Build (the grok command).
 export const grokBuildCommand = (accountUrl) => `grok mcp add afterword ${accountUrl}`;
 
-export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl)) {
-  const url = escapeHtml(serverUrl);
+// omitIds: guide ids to leave off when the page already uses them. The
+// /connect buttons carry id="claude" and the rest, so a link like
+// /connect#cursor lands on the button.
+export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl), { omitIds = [] } = {}) {
   const own = escapeHtml(accountUrl);
+  const li = (id) => (omitIds.includes(id) ? "<li>" : `<li id="${id}">`);
   return `<ul class="guides">
-<li id="claude"><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
-<li id="claude-code"><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
-<li id="chatgpt"><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-<li id="cursor"><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
-<li id="grok"><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
+${li("claude")}<strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, paste <code>${own}</code>, then sign in. Or <a href="${escapeHtml(claudeInstallUrl(accountUrl))}">open that form with it filled in</a>.</li>
+${li("claude-code")}<strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${own}</code></li>
+${li("chatgpt")}<strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server with <code>${own}</code>, then you sign in. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+${li("cursor")}<strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
+${li("grok")}<strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code></li>
 </ul>`;
 }
 
 function connectCard(serverUrl) {
-  const url = escapeHtml(serverUrl);
+  const url = escapeHtml(accountMcpUrl(serverUrl));
   return `<section class="subscribe connect" id="assistant" aria-labelledby="assistant-heading">
 <h2 id="assistant-heading">Connect your AI assistant</h2>
-<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Paste this address where Claude or ChatGPT adds connectors. Cursor and Grok use a different address, shown in their steps.</p>
+<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Paste this address where your assistant adds connectors, then sign in to Afterword.</p>
 <p class="server"><code>${url}</code></p>
 ${connectGuides(serverUrl)}
 <p>Then tell your assistant what you’re working on, or say: “Save what I’m stuck on to Afterword.”</p>
@@ -248,10 +253,24 @@ export const PRIVACY_UPDATED = "1 December 2026";
 
 // appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
 // through the app's searchPapers function (Paperclip, then OpenAlex if it
-// fails) and nothing is re-ranked by OpenAI. The app, PostHog and the other
-// processors are described whatever the settings: this is the page for
-// afterword.fyi, where all of them run.
-export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false } = {}) {
+// fails) and nothing is re-ranked by OpenAI. signupAnalytics:
+// POSTHOG_PROJECT_TOKEN is set, so the server, the app and the functions send
+// the product analytics events listed in docs/analytics/events.md. The name
+// dates from when the sign-up event was the only one. webAnalytics: this
+// production build puts PostHog's cookieless snippet on /about and /connect
+// (src/webAnalytics.js). The app, the consent banner and session recordings
+// (public/replay.js) are described whatever the settings: every page loads
+// that file.
+export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false, signupAnalytics = false, webAnalytics = false } = {}) {
+  // PostHog's row under Processors: recordings always (the banner is on every
+  // page), then whichever of the other two this build sends.
+  const posthogGets = [
+    "session recordings, if you allow them on the banner",
+    webAnalytics ? "the anonymous page-visit records described under “Page visits”" : "",
+    signupAnalytics
+      ? "the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers"
+      : "",
+  ].filter(Boolean);
   const assistantSearch = appSearch
     ? "your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead"
     : `up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}`;
@@ -268,7 +287,7 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false,
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
-<p>If you use Afterword in Claude or ChatGPT, ${assistantSearch}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
+<p>If you use Afterword in Claude or ChatGPT, ${assistantSearch}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.${signupAnalytics ? " Each request is also counted in our product analytics (see “Product analytics” below): which tool ran and how it ended, never its words." : ""}</p>
 <p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, ${noteSearch}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
@@ -316,26 +335,53 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <li><strong>aw_ref</strong> is set only when you open someone’s invite link. It remembers that invite for 30 days, so that if you make an account, it counts for them. It is deleted once you sign in.</li>
 </ul>
 <p>Both are marked HttpOnly, so scripts on the page can’t read them, and Secure, so they only travel over HTTPS. If you sign in to the Afterword app, Google’s Firebase keeps your sign-in in your browser’s storage, and signing in with Google opens a Google window that uses Google’s own cookies.</p>
-<p>The first time you open a page, a banner asks whether PostHog, our analytics service, may record your visits (see “What we count”). Until you choose <strong>Allow</strong>, PostHog isn’t loaded and sets nothing. If you allow it, PostHog sets an analytics cookie on afterword.fyi whose name starts with <strong>ph_</strong>, and keeps a copy of it in your browser’s storage. It holds a random ID for your browser and the current visit, so that the pages you see on one visit are recorded together. It lasts a year unless you delete it.</p>
+<p>The first time you open a page, a banner asks whether PostHog, our analytics service, may record your visits (see “Session recordings”). Until you choose <strong>Allow</strong>, PostHog sets no cookie and keeps nothing in your browser, on any page or in the Afterword app. If you allow it, PostHog sets an analytics cookie on afterword.fyi whose name starts with <strong>ph_</strong>, and keeps a copy of it in your browser’s storage. It holds a random ID for your browser and the current visit, so that the pages you see on one visit are recorded together. It lasts a year unless you delete it.</p>
 <p>Your answer is kept in your browser’s storage as <strong>aw_consent</strong>, so we ask only once. It never leaves your browser. <button type="button" class="link-button" data-consent-reset hidden>Change your choice</button></p>
 <p>We use no advertising cookies, and nothing we set is shared with another site. The PostHog cookie is the only one not needed for something you asked for, which is why we ask before setting it. The app loads its fonts and icons from Google Fonts, so your browser asks Google for them, which shows Google your IP address.</p>
 <p>You can delete these cookies in your browser’s settings at any time. If you block them, you can still read every public page, but you can’t stay signed in.</p>
 
-<h2>What we count</h2>
-<p>If you allow it on the banner, every page of afterword.fyi and the Afterword app loads PostHog, an analytics service, in your browser. It records your visits as session replays: what the page showed, where you moved, clicked and scrolled, the pages you went to, and errors and load times, so we can watch where Afterword is confusing or broken. What you type into form fields, such as your email address, sign-in code or a note, is hidden before it leaves your browser, but other text on the page, such as your note and paper titles, is recorded. PostHog also receives your IP address and browser, and works out a rough location from the IP address. Recordings are kept for 30 days. If you choose <strong>No thanks</strong>, nothing is recorded.</p>
-<p>When someone makes an account, our server also records it in PostHog: the account’s random ID, how it was made (following papers or signing in), how many papers it followed, and whether it came through an invite or a page request. That event carries no email address, IP address or paper.</p>
-<p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.</p>
+<h2 id="recordings">Session recordings</h2>
+<p>If you allow it on the banner, every page of afterword.fyi and the Afterword app loads PostHog, an analytics service, in your browser. It records your visits as session replays: what the page showed, where you moved, clicked and scrolled, the pages you went to, and errors and load times, so we can watch where Afterword is confusing or broken. What you type into form fields, such as your email address, sign-in code or a note, is hidden before it leaves your browser, but other text on the page, such as your note and paper titles, is recorded. PostHog also receives your IP address and browser, and works out a rough location from the IP address. Recordings are kept for 30 days. If you choose <strong>No thanks</strong>, no recording is made and PostHog is not loaded for it.</p>
+
+<h2>Click tracking</h2>
+<p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open.${signupAnalytics ? " The click is also counted in our product analytics under the same code: which kind of pick it was and its place in the email, not which paper." : ""} Email opens are not tracked.</p>
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
-<h2>Processors</h2>
+${
+  webAnalytics
+    ? `<h2 id="visits">Page visits</h2>
+<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. On afterword.fyi/connect it also records which app’s button you pressed (Claude, Grok, Cursor or Claude Code). These records set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records. If you chose <strong>Allow</strong> on the banner, these two pages are recorded like every other page instead, as described under “Session recordings”.</p>
+
+`
+    : ""
+}${
+  signupAnalytics
+    ? `<h2 id="analytics">Product analytics</h2>
+<p>To see which parts of Afterword people use, we send a record of certain actions to PostHog, an analytics service. Each record says what happened, with a few counts or settings. It never holds your email address, the words of a note, search or answer, or which paper was involved.</p>
+<p>Records are tied to a random ID for your account, so one person’s actions can be seen together. They cover:</p>
+<ul>
+<li>making an account: how you signed up, how many papers you followed, whether you came through an invite, and when that invite is counted for the person who sent it;</li>
+<li>each time your assistant uses Afterword: which tool it called, whether it worked, which assistant app it was, and counts such as how many papers came back;</li>
+<li>connecting or disconnecting an assistant, declining to connect one, pausing saving, and deleting a note on your account page;</li>
+<li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps;</li>
+<li>answering or skipping “What are you working on now?”;</li>
+<li>the weekly email: that one was written for you and how many ideas it held, each paper link you open (its kind and place in the email) and unsubscribing;</li>
+<li>in the Afterword app: signing in, adding or resolving a note, saving or removing a Library item, a briefing being built for you, and the steps you take on the welcome page.</li>
+</ul>
+<p>When nobody is signed in (an assistant searching without an account, an invite link being opened${openSignup ? ", a step at afterword.fyi/start" : ""}), the record carries a new random ID each time and is not tied to a person.</p>
+<p>Most of these records are sent by our servers, so PostHog sees neither your IP address nor your browser. The Afterword app is the exception, and only if you chose <strong>Allow</strong> on the banner. Then your browser talks to PostHog itself: it sends the app actions only your browser sees (signing in, adding or resolving a note, the welcome-page steps) and the address of each app page you open, PostHog sees your IP address and browser, and PostHog keeps a random ID in a cookie and in your browser’s storage, under a name starting with <strong>ph_</strong>, so your visits stay together. It also records the app as described under “Session recordings”. Without Allow, the app’s browser sends PostHog nothing.</p>
+
+`
+    : ""
+}<h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank && !appSearch ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
-<li><strong>Google (Firebase)</strong> runs the Afterword app: Google sign-in, the app’s database (your notes, library and briefings) and the code that finds papers and writes briefings. Google Fonts serves the app’s fonts.</li>
+<li><strong>Google</strong> (Firebase and Google Cloud) runs the Afterword app: Google sign-in, the app’s database (your notes, library and briefings) and the code that finds papers and writes briefings${appSearch ? ", and the search service your assistant’s phrases pass through" : ""}. Google Fonts serves the app’s fonts.</li>
 <li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, never your email address.</li>
 <li><strong>Paperclip</strong> receives the search phrases made from your notes${appSearch ? " and from your assistant’s searches" : ""}, never your email address.</li>
-<li><strong>PostHog</strong> records session replays and counts new accounts, as described above.</li>
+<li><strong>PostHog</strong> receives ${posthogGets.join("; ")}.</li>
 <li><strong>Resend</strong> sends the weekly emails and app briefings.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>

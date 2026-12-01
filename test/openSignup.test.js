@@ -579,13 +579,14 @@ describe("privacy page", () => {
     expect(html).not.toContain("nothing is collected in your browser");
     expect(html).toContain("session replays");
     expect(html).toContain("<strong>aw_consent</strong>");
-    expect(html).toContain("Until you choose <strong>Allow</strong>, PostHog isn’t loaded and sets nothing.");
+    expect(html).toContain("Until you choose <strong>Allow</strong>, PostHog sets no cookie and keeps nothing in your browser, on any page or in the Afterword app.");
+    expect(html).toContain('<h2 id="recordings">Session recordings</h2>');
+    expect(html).toContain("If you choose <strong>No thanks</strong>, no recording is made and PostHog is not loaded for it.");
     expect(html).toContain('<button type="button" class="link-button" data-consent-reset hidden>Change your choice</button>');
     expect(html).toContain('<h2 id="app">The Afterword app</h2>');
-    for (const name of ["Google (Firebase)", "Anthropic", "Paperclip", "PostHog", "Neon", "OpenAI", "Resend", "Vercel"]) {
+    for (const name of ["Google", "Anthropic", "Paperclip", "PostHog", "Neon", "OpenAI", "Resend", "Vercel"]) {
       expect(html).toContain(`<strong>${name}</strong>`);
     }
-    expect(html).toContain("That event carries no email address, IP address or paper.");
     expect(html).toContain("What you type into form fields");
     expect(html).toContain("<title>Privacy and cookies · Afterword</title>");
   });

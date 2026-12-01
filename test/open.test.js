@@ -336,9 +336,9 @@ describe("privacy page", () => {
     expect(html).not.toMatch(/\bfree\b/i);
   });
 
-  it("keeps the click lines under What we count", () => {
+  it("keeps the click lines under Click tracking", () => {
     const html = renderPrivacyPage();
-    const section = html.split("<h2>What we count</h2>")[1].split("<h2>")[0];
+    const section = html.split("<h2>Click tracking</h2>")[1].split("<h2")[0];
     expect(section).toContain("Opening a recommended paper");
     expect(section).toContain("Each link in a weekly email goes through afterword.fyi first.");
   });

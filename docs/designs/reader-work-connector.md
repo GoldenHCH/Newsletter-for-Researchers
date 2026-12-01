@@ -34,6 +34,7 @@ The plan doc holds new reader features until after the **Mon Nov 9 retention rea
 1. On `/account`, a new "Connect your AI assistant" card shows the server URL **`https://afterword.fyi/mcp`** and three short guides:
    - **Claude** (web, Desktop, mobile, Cowork): Settings → Connectors → Add custom connector → paste the URL.
    - **Claude Code:** `claude mcp add --transport http afterword https://afterword.fyi/mcp`
+   - **Since 2026-12-01 every page gives `/account/mcp`**, so people sign in to Afterword when they add the connector, in every app. `/mcp` keeps working signed out for earlier connections.
    - **ChatGPT:** in a Business, Enterprise or Edu workspace, an admin adds it under Plugins → Add custom MCP server. Pro can connect it read-only; other plans can't add custom connectors (see Risks).
 2. The assistant gets a `401` from `/mcp`, discovers our OAuth server, and opens `https://afterword.fyi/oauth/authorize` in a browser.
 3. If the reader isn't signed in, they get the email-code sign-in we already have (`api/auth-email.js`, `api/verify.js`, `mode=signin`), which then returns them to the consent page.

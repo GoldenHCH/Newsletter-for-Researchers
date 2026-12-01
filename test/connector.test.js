@@ -254,17 +254,17 @@ function memoryStore(clock) {
 
 const signedIn = () => ({ sessionUser: vi.fn(async (token) => (token === "s" ? { user_id: USER, email: "ann@umn.edu" } : null)) });
 
-function setup({ fetchMetadata = vi.fn(), accounts = signedIn(), firebaseSession } = {}) {
+function setup({ fetchMetadata = vi.fn(), accounts = signedIn(), firebaseSession, analytics = vi.fn() } = {}) {
   const clock = { now: Date.parse("2026-10-23T15:00:00Z") };
   const store = memoryStore(clock);
   const app = firebaseSession ? { firebaseSession: () => firebaseSession } : {};
-  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, ...app, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0 });
+  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, ...app, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0, analytics });
   const call = async (route, options) => {
     const res = fakeRes();
     await handler(req(options), res, route);
     return res;
   };
-  return { clock, store, accounts, fetchMetadata, handler, call };
+  return { clock, store, accounts, fetchMetadata, handler, call, analytics };
 }
 
 const params = (over = {}) => ({
@@ -1508,7 +1508,7 @@ describe("/mcp sign-in", () => {
     const notes = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) });
     const twice = fakeReferrals({ use: vi.fn().mockResolvedValue(2) });
     const a = await callTool({ oauth: () => liveToken(), notes: () => notes, referrals: () => twice }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
-    expect(twice.use).toHaveBeenCalledWith(USER);
+    expect(twice.use).toHaveBeenCalledWith(USER, expect.any(Function));
     expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), { perDay: NOTES_PER_DAY * 2, open: OPEN_NOTES * 2 });
     expect(a.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY * 2, `${ORIGIN}/invite/AbCd1234`));
     expect(a.body.result.content[0].text).toContain(`each colleague who joins Afterword through their invite link, ${ORIGIN}/invite/AbCd1234, and uses it adds half again, up to 3 times the usual.`);
@@ -2013,9 +2013,11 @@ describe("/account connector card", () => {
     await accountHandler({ store: accountStore, notes: () => notes, oauth: oauthStore, env: ENV })(req({ method: "GET" }), res);
     const html = res.body;
     expect(html).toContain('<section class="subscribe connect" id="assistant"');
-    expect(html).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    // Every app adds the sign-in address, so people sign in when they add it.
+    expect(html).toContain('<p class="server"><code>https://afterword.fyi/account/mcp</code></p>');
+    expect(html).not.toContain("afterword.fyi/mcp<");
     expect(html).toContain("Customize → Connectors → Add custom connector");
-    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/mcp</code>');
+    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/account/mcp</code>');
     expect(html).toContain("<strong>ChatGPT</strong> (Business, Enterprise or Edu)");
     expect(html).toContain("What your assistant has saved");
     expect(html).toContain("<strong>Stuck on:</strong> Kappa drops &lt;after&gt; round two");
@@ -2034,7 +2036,7 @@ describe("/account connector card", () => {
     expect(html).toContain(">Resume saving</button>");
     expect(html).toContain("Nothing saved yet.");
     expect(html).toContain("No assistant is connected.");
-    expect(html).toContain("<code>https://p.vercel.app/mcp</code>");
+    expect(html).toContain("<code>https://p.vercel.app/account/mcp</code>");
   });
 
   it("labels a registered Cursor app without treating its private-use redirect as a host", () => {
@@ -2111,6 +2113,126 @@ describe("migration 008", () => {
     expect(code).toMatch(/detail text check \(char_length\(detail\) <= 800\)/);
     expect(code).toMatch(/keywords text\[\] not null default '\{\}' check \(cardinality\(keywords\) <= 8\)/);
     expect(code).toMatch(/expires_at timestamptz not null default now\(\) \+ interval '90 days'/);
+  });
+});
+
+// docs/analytics/events.md: one connector_tool_called per tool call, and
+// connector_connected / connector_consent_denied from the OAuth flow.
+describe("PostHog events from the connector", () => {
+  const sent = (analytics) => analytics.mock.calls.map((c) => c[0]);
+  const only = (analytics) => {
+    expect(analytics).toHaveBeenCalledTimes(1);
+    return analytics.mock.calls[0][0];
+  };
+
+  it("record_work sends the kind and counts under the reader's id, never the note's words", async () => {
+    const analytics = vi.fn();
+    const notes = fakeNotes();
+    const args = { kind: "stuck", summary: "Coding interviews about flood maps", angle: "intercoder reliability", keywords: ["kappa", "thematic analysis"] };
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, analytics }, "record_work", args, bearer);
+    expect(res.body.result.content[0].text).toContain("Saved note 41");
+    const event = only(analytics);
+    expect(event).toEqual({
+      distinctId: USER,
+      event: "connector_tool_called",
+      properties: { tool: "record_work", outcome: "ok", signed_in: true, client: "dcr", assistant: null, daily_sync: false, kind: "stuck", has_angle: true, keyword_count: 2, has_project: false },
+    });
+    const json = JSON.stringify(event);
+    for (const words of ["flood maps", "intercoder", "kappa"]) expect(json).not.toContain(words);
+  });
+
+  it("a signed-out find_papers is anonymous, makes no person and counts the papers, not the words", async () => {
+    const analytics = vi.fn();
+    const find = vi.fn().mockResolvedValue([{ title: "A", authors: [], year: 2025, doi: "10.1/x", abstract: "" }, { title: "B", authors: [], year: 2025, doi: "10.1/y", abstract: "" }]);
+    await callTool({ find, analytics }, "find_papers", { about: "plain-language flood risk maps for residents" });
+    const event = only(analytics);
+    expect(event.event).toBe("connector_tool_called");
+    expect(event.distinctId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(event.distinctId).not.toBe(USER);
+    expect(event.properties).toMatchObject({ tool: "find_papers", outcome: "ok", signed_in: false, client: null, from_note: false, paper_count: 2, $process_person_profile: false });
+    expect(JSON.stringify(event)).not.toMatch(/flood|10\.1\//);
+  });
+
+  it("names a refused or failed call's outcome", async () => {
+    const limited = vi.fn();
+    await callTool({ oauth: () => liveToken(), log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }), analytics: limited }, "find_papers", { about: "flood risk maps for residents" }, bearer);
+    expect(only(limited).properties).toMatchObject({ tool: "find_papers", outcome: "limited", signed_in: true });
+
+    const down = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ openItems: vi.fn().mockRejectedValue(new Error("firestore down")) }), analytics: down }, "get_work_context", {}, bearer);
+    expect(only(down).properties).toMatchObject({ tool: "get_work_context", outcome: "unavailable" });
+
+    const paused = vi.fn();
+    const settings = () => ({ dailySyncPaused: vi.fn().mockResolvedValue(true) });
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), settings, analytics: paused }, "record_work", { kind: "stuck", summary: "Coding interviews", source: "daily_sync" }, bearer);
+    expect(only(paused).properties).toMatchObject({ tool: "record_work", outcome: "paused", daily_sync: true });
+
+    const dayFull = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) }), analytics: dayFull }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(only(dayFull).properties).toMatchObject({ outcome: "limited", limit: "day" });
+
+    const bad = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: bad }, "resolve_work", { id: "not an id!" }, bearer);
+    expect(only(bad).properties).toMatchObject({ tool: "resolve_work", outcome: "tool_error", daily_sync: false });
+  });
+
+  it("a work tool called signed out from ChatGPT is signin_required, with no reader", async () => {
+    const analytics = vi.fn();
+    await callTool({ analytics }, "get_work_context", {}, {}, { "openai/userAgent": "ChatGPT" });
+    const event = only(analytics);
+    expect(event.properties).toMatchObject({ tool: "get_work_context", outcome: "signin_required", signed_in: false, $process_person_profile: false });
+  });
+
+  it("search_library and forget_work send their counts", async () => {
+    const analytics = vi.fn();
+    const library = () => ({ search: vi.fn().mockResolvedValue([{ title: "Saved", kind: "paper", url: "https://doi.org/10.1/z" }]) });
+    await callTool({ oauth: () => liveToken(), library, analytics }, "search_library", { query: "flood maps" }, bearer);
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ forget: vi.fn().mockResolvedValue(3) }), analytics }, "forget_work", { all: true }, bearer);
+    const [search, forget] = sent(analytics);
+    expect(search.properties).toMatchObject({ tool: "search_library", outcome: "ok", has_query: true, has_note_id: false, result_count: 1 });
+    expect(JSON.stringify(search)).not.toMatch(/flood|10\.1\//);
+    expect(forget.properties).toMatchObject({ tool: "forget_work", outcome: "ok", all: true, deleted_count: 3 });
+  });
+
+  it("a broken or stuck analytics call never fails or holds up the tool", async () => {
+    const throws = vi.fn(() => {
+      throw new Error("posthog exploded");
+    });
+    const ok = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: throws }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(ok.body.result.isError).not.toBe(true);
+    expect(ok.body.result.content[0].text).toContain("Saved note 41");
+
+    const never = vi.fn(() => new Promise(() => {}));
+    const answered = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: never }, "get_work_context", {}, bearer);
+    expect(answered.status).toBe(200);
+    expect(never).toHaveBeenCalledTimes(1);
+  });
+
+  it("the meta field the tools use for analytics never reaches the client", async () => {
+    const res = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: vi.fn() }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(res.body.result.meta).toBeUndefined();
+    expect(res.body.result.failed).toBeUndefined();
+  });
+
+  it("the call that counts the reader's referral sends referral_counted", async () => {
+    const analytics = vi.fn();
+    const referrals = () => fakeReferrals({ use: vi.fn(async (_id, onCounted) => (onCounted(), 1.5)) });
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), referrals, analytics }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(sent(analytics).map((e) => e.event)).toEqual(["referral_counted", "connector_tool_called"]);
+    expect(sent(analytics)[0]).toEqual({ distinctId: USER, event: "referral_counted", properties: {} });
+  });
+
+  it("connector_connected fires once, when a code becomes the first tokens, and Cancel sends connector_consent_denied", async () => {
+    const t = setup();
+    const tokens = (await exchange(t, { code: await allow(t) })).json;
+    expect(sent(t.analytics)).toEqual([{ distinctId: USER, event: "connector_connected", properties: { client: "dcr" } }]);
+    await refresh(t, tokens.refresh_token);
+    expect(t.analytics).toHaveBeenCalledTimes(1);
+
+    const denied = setup();
+    const res = await denied.call("authorize", { method: "POST", body: { ...params(), decision: "cancel", account: hash(USER) }, headers: SAME_SITE });
+    expect(location(res).searchParams.get("error")).toBe("access_denied");
+    expect(sent(denied.analytics)).toEqual([{ distinctId: USER, event: "connector_consent_denied", properties: { client: "dcr" } }]);
   });
 });
 

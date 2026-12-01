@@ -17,6 +17,20 @@ Key routing rules:
 - Resume context → invoke /context-restore
 - Author a backlog-ready spec/issue → invoke /spec
 
+## Product analytics
+Every product change must be trackable in PostHog. When a change adds or
+changes something a user can do (a page, a connector tool, an app action, an
+email, a function the product calls), in the same change:
+- send an event for it (root: `trackLater()` or `track()` in
+  `src/analytics.js`), keyed by the reader's user id as the server holds it
+  (the Firebase uid every Neon id resolves to, `src/identity.js`), with no
+  email, IP, note text, queries or DOIs;
+- add or update its row in `docs/analytics/events.md`, and remove it from
+  "Not tracked yet" there;
+- test that the event fires with the expected name and properties.
+If a change can't be tracked yet (say, no PostHog client in that part), say so
+in the PR and list it under "Not tracked yet".
+
 ## Design System
 Read DESIGN.md before visual or UI work: it defines the fonts, colors, spacing, and
 aesthetic direction. Ask the user before departing from it. When reviewing or QA-ing

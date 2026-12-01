@@ -20,7 +20,7 @@ import { firebaseSessionCookie } from "../src/firebaseSession.js";
 import { connectorOrigin, safeReturnTo } from "../src/oauth.js";
 import { openSignupEnabled, pickRequest } from "../src/openSignup.js";
 import { REF_COOKIE, clearRefCookie, defaultReferralStore } from "../src/referrals.js";
-import { trackSignup } from "../src/analytics.js";
+import { trackLater, trackSignup } from "../src/analytics.js";
 import {
   FAILED_CODE_PREFIX,
   REVIEWER_FAILURES_PER_DAY,
@@ -44,11 +44,14 @@ import {
 // in the last 30 days) is recorded as the inviter's referral
 // (src/referrals.js), and the cookie is cleared on any good code. A referral
 // that can't be saved never blocks the sign-in.
-// A new account also sends a signed_up event to PostHog (src/analytics.js).
+// A new account also sends a signed_up event to PostHog (src/analytics.js),
+// and a recorded referral sends referral_recorded. Both are keyed by the uid
+// the store resolved the Neon id to (src/identity.js), the id every other
+// event uses, so the reader is one PostHog person.
 // The directory reviewer's address, on a connector sign-in with the reviewer
 // variables set, never reaches Neon: the fixed code is checked here and a
 // good one sets the app's __session cookie for the reviewer's Firebase user
-// (src/reviewer.js). No account row, referral or signed_up event comes of it.
+// (src/reviewer.js). No account row, referral or event comes of it.
 // Each outcome logs one line, without the address or the code:
 //   [verify] reviewer: signed in | wrong code | limited | error
 
@@ -59,6 +62,7 @@ export function createHandler({
   auth = () => neonAuth(),
   referrals = () => defaultReferralStore(),
   track = trackSignup,
+  analytics = trackLater,
   now = () => new Date(),
   env = process.env,
   reviewerSignIn = defaultReviewerSignIn(env),
@@ -134,16 +138,25 @@ export function createHandler({
       // The store keys the account by the reader's Firebase uid (resolved from
       // this Neon id) and keeps the verified address for the weekly send.
       const followed = await store().follow(userId, dois, author || Boolean(request?.authorId), email);
+      const uid = followed?.userId ?? userId;
       if (request) created = Boolean(await store().createPageRequest(userId, request));
+      let referred = false;
       if (followed?.created && invite) {
         try {
-          await referrals().attribute(userId, invite, email);
+          referred = Boolean(await referrals().attribute(userId, invite, email));
         } catch (err) {
           console.error(`[verify] referral: ${err.message}`);
         }
       }
+      if (referred) {
+        try {
+          analytics({ distinctId: uid, event: "referral_recorded", properties: { flow: mode } });
+        } catch (err) {
+          console.error(`[verify] analytics: ${err.message}`);
+        }
+      }
       if (followed?.created) {
-        await track({ userId, flow: mode, paperCount: dois.length, invited: Boolean(invite), pageRequest: Boolean(request) });
+        await track({ userId: uid, flow: mode, paperCount: dois.length, invited: Boolean(invite), pageRequest: Boolean(request) });
       }
       session = result.data;
     } catch (err) {

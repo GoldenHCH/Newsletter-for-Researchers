@@ -17,9 +17,12 @@ import {
   renderAuthorPage,
 } from "../src/site.js";
 import { labels, mark } from "../scripts/review.js";
-import { ROBOTS_TXT, writeAuthorPages, writeRobotsTxt } from "../scripts/build-site.js";
+import { ROBOTS_TXT, SITEMAP_PATHS, sitemapXml, writeAuthorPages, writeRobotsTxt, writeSitemap } from "../scripts/build-site.js";
 import { createHandler } from "../api/author.js";
 import { EXPECTED } from "../src/authors.js";
+import { renderAccountPage, renderPrivacyPage } from "../src/accountPages.js";
+import { renderConnectPage } from "../src/connectPage.js";
+import { renderIndexPage } from "../src/indexPage.js";
 
 function fakeRes() {
   const headers = {};
@@ -350,11 +353,40 @@ describe("deploy config", () => {
       await writeRobotsTxt(out);
       const robots = readFileSync(path.join(out, "robots.txt"), "utf8");
       expect(robots).toBe(ROBOTS_TXT);
-      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/"]);
+      expect(robots.split("\n").filter(Boolean)).toEqual(["User-agent: *", "Disallow: /o/", "Disallow: /e/", "Sitemap: https://afterword.fyi/sitemap.xml"]);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
     expect(vercel.rewrites.some((r) => r.source.startsWith("/o/") && r.destination.startsWith("/api/open"))).toBe(true);
+  });
+
+  it("emits a sitemap.xml that lists the landing page and /connect, on the production origin", async () => {
+    const out = mkdtempSync(path.join(tmpdir(), "afterword-public-"));
+    try {
+      await writeSitemap(out);
+      const xml = readFileSync(path.join(out, "sitemap.xml"), "utf8");
+      expect(xml).toBe(sitemapXml());
+      expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
+      expect(xml.match(/<loc>[^<]+<\/loc>/g)).toEqual(["<loc>https://afterword.fyi/about</loc>", "<loc>https://afterword.fyi/connect</loc>"]);
+      expect(SITEMAP_PATHS).toEqual(["/about", "/connect"]);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("lists exactly the pages that are indexable, and every other page stays noindex", async () => {
+    const qrSvg = "<svg></svg>";
+    const robots = (html) => html.includes('<meta name="robots" content="noindex">');
+    const listed = { "/about": renderIndexPage(), "/connect": renderConnectPage({ qrSvg }) };
+    expect(Object.keys(listed)).toEqual(SITEMAP_PATHS);
+    for (const [route, html] of Object.entries(listed)) {
+      expect(robots(html), route).toBe(false);
+      expect(html, route).toContain(`<link rel="canonical" href="https://afterword.fyi${route}">`);
+    }
+    // Pages left out of the sitemap keep the noindex meta.
+    expect(robots(renderPrivacyPage())).toBe(true);
+    expect(robots(renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" } }))).toBe(true);
+    for (const { html } of buildAuthorPages().pages) expect(robots(html)).toBe(true);
   });
 
   it("ships the unmodified font with its license", () => {
@@ -368,7 +400,8 @@ describe("session replay", () => {
   it("every server page loads the PostHog script, and so does the web app", () => {
     expect(layout({ title: "T", body: "<p>x</p>" })).toContain(`<script src="${REPLAY_SCRIPT}" defer></script>`);
     expect(existsSync(path.join("public", REPLAY_SCRIPT))).toBe(true);
-    expect(readFileSync("app/src/index.html", "utf8")).toContain(`<script src="${REPLAY_SCRIPT}" defer></script>`);
+    // The app's copy only asks; the app starts PostHog itself (AnalyticsService).
+    expect(readFileSync("app/src/index.html", "utf8")).toContain(`<script src="${REPLAY_SCRIPT}" data-posthog="app" defer></script>`);
   });
 
   it("the script records on the live site but stays off on localhost", () => {
@@ -399,7 +432,9 @@ function fakeElement(tag) {
   };
 }
 
-function runReplay({ hostname = "afterword.fyi", stored = {}, resetButtons = 0 } = {}) {
+// appMode: loaded as the web app loads it (data-posthog="app"). posthog: a
+// PostHog already on the page, as the cookieless snippet leaves on /about.
+function runReplay({ hostname = "afterword.fyi", stored = {}, resetButtons = 0, appMode = false, posthog } = {}) {
   const localStorage = Object.assign(new FakeStorage(), stored);
   const appended = [];
   const fetched = [];
@@ -414,14 +449,24 @@ function runReplay({ hostname = "afterword.fyi", stored = {}, resetButtons = 0 }
     getElementsByTagName: () => [{ parentNode: { insertBefore: (el) => fetched.push(el.src) } }],
     querySelectorAll: () => resets,
     addEventListener: (type, fn) => { docListeners[type] = fn; },
+    currentScript: { getAttribute: (name) => (appMode && name === "data-posthog" ? "app" : null) },
   };
-  const ctx = { location: { hostname, reloads: 0, reload() { this.reloads += 1; } }, document, localStorage, sessionStorage: new FakeStorage() };
+  const announced = [];
+  const ctx = {
+    location: { hostname, reloads: 0, reload() { this.reloads += 1; } },
+    document,
+    localStorage,
+    sessionStorage: new FakeStorage(),
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
+    dispatchEvent: (event) => announced.push([event.type, event.detail.choice]),
+  };
+  if (posthog) ctx.posthog = posthog;
   ctx.window = ctx;
   vm.runInNewContext(readFileSync(path.join("public", REPLAY_SCRIPT), "utf8"), ctx);
   const banner = () => appended.find((el) => /^aw-consent\b/.test(el.className ?? "") && !el.removed);
   const press = (value) => banner().listeners.click({ target: { closest: () => ({ getAttribute: () => value }) } });
   const reset = () => docListeners.click({ target: { closest: () => resets[0] } });
-  return { ctx, localStorage, fetched, resets, banner, press, reset };
+  return { ctx, localStorage, fetched, resets, banner, press, reset, announced };
 }
 
 describe("replay consent banner", () => {
@@ -450,6 +495,46 @@ describe("replay consent banner", () => {
     expect(run.localStorage.getItem("aw_consent")).toBe("no");
     expect(run.banner()).toBeUndefined();
     expect(run.fetched).toEqual([]);
+    expect(run.ctx.posthog).toBeUndefined();
+    expect(run.announced).toEqual([["aw-consent", "no"]]);
+  });
+
+  it("Allow sends consent_allowed once and tells the page", () => {
+    const run = runReplay();
+    run.press("yes");
+    expect(Array.from(run.ctx.posthog, (call) => Array.from(call))).toEqual([["capture", "consent_allowed", { surface: "page" }]]);
+    expect(run.announced).toEqual([["aw-consent", "yes"]]);
+    // A remembered yes is not a new answer.
+    const later = runReplay({ stored: { aw_consent: "yes" } });
+    expect(Array.from(later.ctx.posthog)).toEqual([]);
+    expect(later.announced).toEqual([]);
+  });
+
+  it("in the web app it only asks: the app starts PostHog itself", () => {
+    const run = runReplay({ appMode: true, stored: { ph_phc_x_posthog: "{}" } });
+    expect(run.banner()).toBeTruthy();
+    // PostHog data set before the banner existed is cleared until there is a yes.
+    expect(run.localStorage.getItem("ph_phc_x_posthog")).toBeNull();
+    run.press("yes");
+    expect(run.localStorage.getItem("aw_consent")).toBe("yes");
+    expect(run.announced).toEqual([["aw-consent", "yes"]]);
+    expect(run.fetched).toEqual([]);
+    expect(run.ctx.posthog).toBeUndefined();
+
+    // With a yes the app's own PostHog owns ph_ storage, so nothing is cleared or loaded here.
+    const allowed = runReplay({ appMode: true, stored: { aw_consent: "yes", ph_phc_x_posthog: "{}" } });
+    expect(allowed.banner()).toBeUndefined();
+    expect(allowed.fetched).toEqual([]);
+    expect(allowed.localStorage.getItem("ph_phc_x_posthog")).toBe("{}");
+  });
+
+  it("does not load a second PostHog where the cookieless snippet already runs", () => {
+    const sent = [];
+    const run = runReplay({ posthog: { capture: (...call) => sent.push(call) } });
+    run.press("yes");
+    expect(run.localStorage.getItem("aw_consent")).toBe("yes");
+    expect(run.fetched).toEqual([]);
+    expect(sent).toEqual([["consent_allowed", { surface: "page" }]]);
   });
 
   it("remembers the choice on the next page", () => {

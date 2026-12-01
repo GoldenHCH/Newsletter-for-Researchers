@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**Afterword** turns what a researcher is stuck on (captured by their AI assistant over the Afterword MCP connector) into a weekly briefing of papers (Paperclip) and X posts, in reading order, sent by email; the researcher saves what they like, and their AI searches that library back over MCP. Live at https://afterword.fyi.
+**Afterword** is a research coworker that reads the literature, so you don't miss the paper your work needs. It turns what a researcher is working on and stuck on (captured by their AI assistant over the Afterword MCP connector) into a weekly briefing of papers (Paperclip) and X posts, in reading order, sent by email; the researcher saves what they like, and their AI searches that library back over MCP. Live at https://afterword.fyi.
 
 Everything ships from this one repo. The Angular app and Cloud Functions came from `afterword_build_doc`, merged in with its history on 2026-11-10.
 
