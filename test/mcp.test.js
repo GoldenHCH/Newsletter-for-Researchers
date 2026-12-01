@@ -1189,10 +1189,14 @@ describe("routing, storage and copy", () => {
   });
 
   it("the privacy page follows the search path this deployment uses, and names every service it sends to", () => {
+    // The app, Paperclip and PostHog's session recordings are described whatever
+    // the settings (the app, cookies and recordings sections). The assistant's
+    // search path and the two kinds of analytics follow the settings.
     const plain = renderPrivacyPage({ connectorRerank: true });
-    expect(plain).not.toContain("Paperclip");
-    expect(plain).not.toContain("PostHog");
-    expect(plain).toContain("<strong>Google</strong> (Firebase and Google Cloud) hosts the Afterword app, its sign-in and its database of notes and saved papers.</li>");
+    expect(plain).toContain("<strong>PostHog</strong> receives session recordings, if you allow them on the banner.</li>");
+    expect(plain).toContain("up to ten words of each request your assistant sends go to OpenAlex as a search, and the whole request goes to OpenAI to sort the results.");
+    expect(plain).toContain("<strong>Paperclip</strong> receives the search phrases made from your notes, never your email address.</li>");
+    expect(plain).toContain("<strong>Google</strong> (Firebase and Google Cloud) runs the Afterword app:");
 
     // Through the app's searchPapers: Paperclip first, OpenAlex if it fails, and no OpenAI re-rank.
     const app = renderPrivacyPage({ connectorRerank: true, appSearch: true, signupAnalytics: true });
@@ -1203,9 +1207,9 @@ describe("routing, storage and copy", () => {
     expect(app).not.toContain("up to ten words of each request");
     expect(app).not.toContain("goes to OpenAI to sort the results");
     expect(app).not.toContain("it also receives that note’s text");
-    expect(app).toContain("<strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>");
-    expect(app).toContain("its database of notes and saved papers, and runs the search service those phrases pass through.</li>");
-    expect(app).toContain("<strong>PostHog</strong> receives the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers.</li>");
+    expect(app).toContain("<strong>Paperclip</strong> receives the search phrases made from your notes and from your assistant’s searches, never your email address.</li>");
+    expect(app).toContain("and the code that finds papers and writes briefings, and the search service your assistant’s phrases pass through. Google Fonts serves the app’s fonts.</li>");
+    expect(app).toContain("<strong>PostHog</strong> receives session recordings, if you allow them on the banner; the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers.</li>");
     // Every kind of event in docs/analytics/events.md is described, and what the app's browser sends.
     expect(app).toContain('<h2 id="analytics">Product analytics</h2>');
     expect(app.indexOf('<h2 id="analytics">')).toBeLessThan(app.indexOf("<h2>Processors</h2>"));
@@ -1216,7 +1220,10 @@ describe("routing, storage and copy", () => {
       "each paper link you open (its kind and place in the email)",
       "saving or removing a Library item",
       "the record carries a new random ID each time and is not tied to a person",
+      "The Afterword app is the exception, and only if you chose <strong>Allow</strong> on the banner.",
       "PostHog sees your IP address and browser",
+      "It also records the app as described under “Session recordings”.",
+      "Without Allow, the app’s browser sends PostHog nothing.",
       "under a name starting with <strong>ph_</strong>",
       "Each request is also counted in our product analytics",
       "The click is also counted in our product analytics under the same code",
@@ -1227,11 +1234,13 @@ describe("routing, storage and copy", () => {
     expect(renderPrivacyPage({ signupAnalytics: true, openSignup: true })).toContain("an invite link being opened, a step at afterword.fyi/start), the record");
     expect(plain).not.toContain("Product analytics");
     expect(plain).not.toContain("product analytics");
-    expect(plain).not.toContain("<strong>ph_</strong>");
+    expect(plain).not.toContain("The Afterword app is the exception");
+    expect(app).not.toContain("The app records no clicks, typing or screen recordings");
     expect(app).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
-    // Each flag stands alone.
-    expect(renderPrivacyPage({ signupAnalytics: true })).not.toContain("Paperclip");
-    expect(renderPrivacyPage({ appSearch: true })).not.toContain("PostHog");
-    expect(app).not.toMatch(/\bfree\b/i);
+    for (const html of [plain, app]) {
+      expect(html.split("<strong>PostHog</strong>")).toHaveLength(2);
+      expect(html.split("<strong>Paperclip</strong>")).toHaveLength(2);
+      expect(html).not.toMatch(/\bfree\b/i);
+    }
   });
 });

@@ -1,23 +1,31 @@
 // Web analytics for the public pages: PostHog's browser snippet on /about and
 // /connect only, so we can see which pages search visitors land on, where they
-// came from and how fast the pages load. Everything else on afterword.fyi
-// sends nothing from the browser.
+// came from and how fast the pages load.
 //
-// It is anonymous by design. cookieless_mode "always" means PostHog sets no
-// cookie and uses no local or session storage; its servers count visitors with
-// a daily hash and drop the IP address before storing the event. That needs
-// "Enable cookieless tracking" on in the PostHog project (Settings > Project >
-// Web analytics), or PostHog discards these events. person_profiles "never"
-// keeps visitors from becoming people, and autocapture, session replay,
-// heatmaps, surveys and feature flags are off. What is sent: $pageview,
-// $pageleave, $web_vitals and, on /connect, connect_clicked (public/copy.js), each with the page URL, the referrer and the
-// browser and device type. The privacy page (src/accountPages.js) says so.
+// It is anonymous by design, so it runs without asking. cookieless_mode
+// "always" means PostHog sets no cookie and uses no local or session storage;
+// its servers count visitors with a daily hash and drop the IP address before
+// storing the event. That needs "Enable cookieless tracking" on in the PostHog
+// project (Settings > Project > Web analytics), or PostHog discards these
+// events. person_profiles "never" keeps visitors from becoming people, and
+// autocapture, session replay, heatmaps, surveys and feature flags are off.
+// What is sent: $pageview, $pageleave, $web_vitals and, on /connect,
+// connect_clicked (public/copy.js), each with the page URL, the referrer and
+// the browser and device type. The privacy page (src/accountPages.js) says so.
+//
+// Someone who chose Allow on the consent banner (public/replay.js keeps the
+// answer in localStorage as aw_consent) gets the full PostHog from that file
+// on every page instead, so this snippet reads the answer and steps aside:
+// one page never runs two copies. It only reads; it stores nothing.
 //
 // Only a production build gets the snippet (VERCEL_ENV=production with
 // POSTHOG_PROJECT_TOKEN set). Previews, local builds and tests get nothing, so
 // they never count as visits.
 
 export const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
+
+// Where public/replay.js keeps the consent banner's answer ("yes" or "no").
+export const CONSENT_KEY = "aw_consent";
 
 // posthog-js options, per https://posthog.com/docs/references/posthog-js/types/PostHogConfig.
 export const WEB_ANALYTICS_OPTIONS = {
@@ -61,5 +69,5 @@ export function webAnalyticsSettings(env = process.env) {
 export function webAnalyticsTag(settings = webAnalyticsSettings()) {
   if (!settings) return "";
   const options = JSON.stringify({ api_host: settings.host, ...WEB_ANALYTICS_OPTIONS }).replace(/</g, "\\u003c");
-  return `<script>\n${SNIPPET}\nposthog.init(${JSON.stringify(settings.token)}, ${options});\n</script>`;
+  return `<script>\n(function(){\ntry{if(localStorage.getItem(${JSON.stringify(CONSENT_KEY)})==="yes")return}catch(e){}\n${SNIPPET}\nposthog.init(${JSON.stringify(settings.token)}, ${options});\n})();\n</script>`;
 }

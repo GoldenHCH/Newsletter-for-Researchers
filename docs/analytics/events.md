@@ -40,7 +40,13 @@ Firestore `notes/`.
   swallows errors and gives up after 2 s. Request handlers use `trackLater()`,
   which hands the flush to Vercel's `waitUntil` and returns at once, and wrap
   the call so even a throw can't reach the response.
-- **Privacy page:** `/privacy` tells readers what is sent, in its “Product analytics” section (`renderPrivacyPage` in `src/accountPages.js`). A new kind of event, or a new property that says more about a reader, updates that section in the same commit.
+- **Privacy page:** `/privacy` tells readers what is sent, in its “Product analytics”, “Page visits” and “Session recordings” sections (`renderPrivacyPage` in `src/accountPages.js`). A new kind of event, or a new property that says more about a reader, updates that page in the same commit.
+- **Consent:** anything in the browser that sets PostHog's `ph_` cookie waits
+  for **Allow** on the consent banner (`public/replay.js`, answer kept in
+  `localStorage` as `aw_consent`). That covers session replay on every page
+  and all of the app's posthog-js. Server-side events and the cookieless
+  page-visit snippet set nothing in the browser and don't wait. See "Session
+  replay and the consent banner" below.
 - **Test accounts:** events keyed by user must skip, or count apart, the
   directory reviewer (`directory-reviewer`) and the demo account
   (`demo-researcher`). See the reviewer section below.
@@ -81,11 +87,17 @@ function returns.
 
 ### App (`app/`, posthog-js)
 
-Production builds only, and only when the Vercel build had
+Production builds only, only when the Vercel build had
 `POSTHOG_PROJECT_TOKEN` (`scripts/build-app.js` passes it to `ng build
---define`; it is PostHog's public write-only key). posthog-js loads in its own
-lazy chunk with `person_profiles: "identified_only"`; autocapture, replay,
-surveys, flags, heatmaps, dead and rage clicks and exception capture are off.
+--define`; it is PostHog's public write-only key), and only for a reader who
+chose **Allow** on the consent banner. Without a yes posthog-js is never
+imported, so none of the events below are sent and no `ph_` cookie is set;
+`AnalyticsService` starts it the moment the banner's `aw-consent` event says
+yes. posthog-js loads in its own lazy chunk with `person_profiles:
+"identified_only"` and session replay on; autocapture, surveys, feature
+flags, heatmaps, web vitals, dead and rage clicks and exception capture are
+off. It uses `advanced_disable_feature_flags`, not `advanced_disable_flags`:
+replay needs PostHog's remote config, which the second one blocks.
 `identify(uid)` runs when Firebase reports a signed-in reader and `reset()` on
 sign-out, so app events land on the same person as the server's. No email or
 name is sent as a person property.
@@ -93,6 +105,7 @@ name is sent as a person property.
 | Event | Sent from | When | Properties |
 |-------|-----------|------|------------|
 | `$pageview`, `$pageleave` | posthog-js (`capture_pageview: "history_change"`) | Each route the app shows (`/notes`, `/briefings/<id>`, `/library`, `/welcome`, …) | PostHog defaults (URL, referrer) |
+| `consent_allowed` | `AnalyticsService.start` | The reader presses Allow on the banner while in the app (not on later visits) | `surface` (`app`) |
 | `signed_in` | `AuthService.signInWithGoogle` | Google sign-in completes | `method` (`google`) |
 | `note_added` | `NotesService.create` | A note saved from the Notes page | `kind`, `from` (`notes`) |
 | `note_resolved` | `NotesService.resolve` | A note marked resolved in the app | `from` (`app`) |
@@ -110,14 +123,14 @@ run with `--apply`, older `signed_up` history doesn't join up.
 ## Web analytics (anonymous)
 
 Public pages send anonymous browser events through the posthog-js snippet in
-`src/webAnalytics.js` (landing with the SEO work on
-`claude-intern/seo-baseline`). It runs in production builds only, with
+`src/webAnalytics.js`. It runs in production builds only, with
 `cookieless_mode: "always"` and `person_profiles: "never"`. Autocapture,
 replay, surveys, flags, rage clicks, dead clicks, heatmaps and exception
 capture are off, and `capture_performance` is `{ web_vitals: true,
 network_timing: false }`. These events have no user ID, IP or
 cookie, so the "Who" rule above doesn't apply to them. Adding a page here
-means adding it to this table.
+means adding it to this table. A visitor who chose Allow on the consent
+banner gets the full PostHog on these pages instead (next section).
 
 | Event | Pages | Properties |
 |-------|-------|------------|
@@ -128,10 +141,30 @@ means adding it to this table.
 PostHog drops these events until "Enable cookieless tracking" is on in the
 project (Settings > Project > Web analytics). It was off on 2026-11-26.
 
+## Session replay and the consent banner
+
+`public/replay.js` is on every server page (`layout()` in `src/site.js`) and
+in the app shell (`app/src/index.html`, with `data-posthog="app"`). It shows
+the banner until the visitor answers, keeps the answer in `localStorage` as
+`aw_consent`, and clears any `ph_` cookie or storage on every page load
+without a yes. It is off on `localhost`.
+
+| Where | Without a yes | After Allow |
+|-------|---------------|-------------|
+| Server pages | Nothing from PostHog | `replay.js` loads PostHog with its `2025-05-24` defaults: replay, `$pageview`/`$pageleave`, autocapture, under an anonymous `ph_` id |
+| `/about`, `/connect` | The cookieless snippet above | The same as other server pages; the cookieless snippet reads `aw_consent` and steps aside, so one page never runs two copies. A yes given on one of these pages takes effect from the next page load |
+| App | Nothing from the browser | The app's own posthog-js (table above), with replay |
+
+| Event | Sent from | When | Properties |
+|-------|-----------|------|------------|
+| `consent_allowed` | `public/replay.js` | Allow is pressed on a server page (not on later visits). On `/about` and `/connect` it goes through the cookieless snippet when that is running, so it is anonymous there | `surface` (`page`) |
+
 ## Not tracked yet
 
 What users can already do that sends no event. Close these as you touch them.
 
+- The consent banner's **No thanks**: nothing is sent, on purpose. A no to tracking is not tracked, so the answer rate is not known; only `consent_allowed` is counted.
+- App events for readers who have not allowed the banner: `signed_in`, `note_added`, `note_resolved` and the welcome events are sent only after Allow, so their counts are a floor. The server-side and functions events above are not affected.
 - App: the demo account's email/password sign-in (only Google sends `signed_in`), and the app as served from Firebase Hosting (`afterword-fyi.web.app`), which is built without the token. Briefing views are `$pageview`s, not their own event.
 - Functions: `seedDemo` (demo data only). `searchPapers` and `searchLibrary` send nothing on purpose: only the connector calls them, and `connector_tool_called` already counts each call.
 - Weekly email opened: the study-ideas email has no open pixel and Golden sends it by hand, so only link clicks are seen. Real sent, delivered and opened counts would come from Resend's webhooks if the send moves to Resend.

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { POSTHOG_DEFAULT_HOST, WEB_ANALYTICS_OPTIONS, webAnalyticsSettings, webAnalyticsTag } from "../src/webAnalytics.js";
+import { CONSENT_KEY, POSTHOG_DEFAULT_HOST, WEB_ANALYTICS_OPTIONS, webAnalyticsSettings, webAnalyticsTag } from "../src/webAnalytics.js";
 import { renderIndexPage } from "../src/indexPage.js";
 import { renderConnectPage } from "../src/connectPage.js";
 import { renderPrivacyPage } from "../src/accountPages.js";
@@ -14,14 +14,16 @@ const PROD = { VERCEL_ENV: "production", POSTHOG_PROJECT_TOKEN: TOKEN };
 
 // Run the tag's script against a fake document, as a browser would before
 // posthog-js arrives, and return what it queued and the script it inserted.
-function runTag(tag) {
+function runTag(tag, { consent } = {}) {
   const code = tag.replace(/^<script>\n/, "").replace(/\n<\/script>$/, "");
   const inserted = [];
   const anchor = { parentNode: { insertBefore: (el) => inserted.push(el) } };
   const document = { createElement: () => ({}), getElementsByTagName: () => [anchor] };
   const context = { document };
+  if (consent !== undefined) context.localStorage = { getItem: (key) => (key === CONSENT_KEY ? consent : null) };
   context.window = context;
   vm.runInNewContext(code, context);
+  if (!context.posthog) return { queued: [], inserted };
   // The queue was built in another realm; copy it so toEqual compares values.
   const queued = Array.from(context.posthog._i, ([token, options, name]) => [token, JSON.parse(JSON.stringify(options)), name]);
   return { queued, inserted };
@@ -62,6 +64,19 @@ describe("web analytics (src/webAnalytics.js)", () => {
     expect(inserted[0]).toMatchObject({ src: "https://us-assets.i.posthog.com/static/array.js", async: true, crossOrigin: "anonymous" });
   });
 
+  it("steps aside for someone who chose Allow on the banner, and runs for everyone else", () => {
+    const tag = webAnalyticsTag({ token: TOKEN, host: POSTHOG_DEFAULT_HOST });
+    // public/replay.js loads the full PostHog for a yes; two copies would count the page twice.
+    expect(runTag(tag, { consent: "yes" })).toEqual({ queued: [], inserted: [] });
+    for (const consent of ["no", null]) {
+      const { queued, inserted } = runTag(tag, { consent });
+      expect(queued).toHaveLength(1);
+      expect(inserted).toHaveLength(1);
+    }
+    // The key is the one the banner writes.
+    expect(readFileSync("public/replay.js", "utf8")).toContain(`var KEY = "${CONSENT_KEY}";`);
+  });
+
   it("goes on /about and /connect only when the build passes it", () => {
     const tag = webAnalyticsTag({ token: TOKEN, host: POSTHOG_DEFAULT_HOST });
     expect(renderIndexPage()).not.toContain("posthog");
@@ -89,17 +104,18 @@ describe("web analytics (src/webAnalytics.js)", () => {
   it("the privacy page describes page visits only when this build sends them", () => {
     const plain = renderPrivacyPage();
     expect(plain).not.toContain("Page visits");
-    expect(plain).not.toContain("PostHog");
+    expect(plain).not.toContain("page-visit");
 
     const visits = renderPrivacyPage({ webAnalytics: true });
     expect(visits).toContain('<h2 id="visits">Page visits</h2>');
     expect(visits).toContain("Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit");
-    expect(visits).toContain("They set no cookie and store nothing on your device.");
+    expect(visits).toContain("These records set no cookie and store nothing on your device.");
+    expect(visits).toContain("If you chose <strong>Allow</strong> on the banner, these two pages are recorded like every other page instead");
     expect(visits).toContain("On afterword.fyi/connect it also records which app’s button you pressed (Claude, Grok, Cursor or Claude Code).");
-    expect(visits).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above.</li>");
+    expect(visits).toContain("<li><strong>PostHog</strong> receives session recordings, if you allow them on the banner; the anonymous page-visit records described under “Page visits”.</li>");
 
     const both = renderPrivacyPage({ webAnalytics: true, signupAnalytics: true });
-    expect(both).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above, and the records described under “Product analytics”: what happened and a few counts, under a random account ID.");
+    expect(both).toContain("the anonymous page-visit records described under “Page visits”; the records described under “Product analytics”: what happened and a few counts, under a random account ID.");
     expect(both.indexOf('<h2 id="visits">')).toBeLessThan(both.indexOf('<h2 id="analytics">'));
     expect(both.match(/<strong>PostHog<\/strong>/g)).toHaveLength(1);
   });

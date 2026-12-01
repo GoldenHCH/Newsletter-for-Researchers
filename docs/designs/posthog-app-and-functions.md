@@ -58,6 +58,9 @@ reader before running it for everyone. It hasn't been run.
   `capture_pageview: "history_change"` (the router's navigations), and
   `api_host` pointed at a `/ingest` rewrite in `vercel.json` so blockers don't
   drop it (optional; PostHog's documented reverse proxy).
+  Since the consent banner (`public/replay.js`), init waits for the reader's
+  Allow and session replay is on; `docs/analytics/events.md` has the current
+  options.
 - `AuthService`: `identify(uid)` in the `onAuthStateChanged` handler,
   `reset()` in `signOut()`. No email, no name as person properties.
 - Events (names follow the root's rules):
