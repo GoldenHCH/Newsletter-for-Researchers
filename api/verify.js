@@ -95,15 +95,19 @@ export function createHandler({
       let cookie;
       try {
         const db = store();
-        if ((await db.codeFailures(key)) >= REVIEWER_FAILURES_PER_DAY) {
+        // The attempt is written before the code is looked at, so a burst of
+        // parallel guesses can't all slip under the cap (src/accounts.js).
+        const attempt = await db.reserveCodeAttempt({ key, ip: clientIp(req) });
+        if (attempt.count > REVIEWER_FAILURES_PER_DAY) {
+          await db.releaseCodeAttempt(attempt.id);
           console.log("[verify] reviewer: limited");
           return reply(429, codeStep({ email, mode, returnTo, error: "rate_limited" }), "rate_limited");
         }
         if (!reviewerCodeMatches(reviewer, code)) {
-          await db.logCodeFailure({ key, ip: clientIp(req) });
           console.log("[verify] reviewer: wrong code");
           return reply(400, codeStep({ email, mode, returnTo, error: "invalid_code" }), "invalid_code");
         }
+        await db.releaseCodeAttempt(attempt.id);
         const started = await reviewerSignIn(reviewer, connectorOrigin(req, env));
         cookie = { "Set-Cookie": firebaseSessionCookie(started.cookie, started.maxAge) };
       } catch (err) {

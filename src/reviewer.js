@@ -26,8 +26,10 @@ import { EMAIL_CODE } from "./oauthServer.js";
 // - The code is compared in constant time. Each wrong code is logged in
 //   send_log under its own hash (never as an email sent), and after
 //   REVIEWER_FAILURES_PER_DAY wrong codes in a day the address is refused
-//   until the oldest falls out of the window. The usual per-IP limit on code
-//   requests (src/accounts.js LIMITS) still applies to the code form.
+//   until the oldest falls out of the window. Every attempt is written
+//   before its code is compared, so the cap holds for guesses sent in
+//   parallel too; a right code's row is taken back. The usual per-IP limit
+//   on code requests (src/accounts.js LIMITS) still applies to the code form.
 // - It signs in exactly one Firebase user: uid REVIEWER_UID, made by the
 //   seed (functions/src/seed/reviewer-seed-live.ts), and only while that
 //   user's verified email is REVIEWER_EMAIL. It never adopts or creates
