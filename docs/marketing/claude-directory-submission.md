@@ -13,9 +13,9 @@ Already fine: Streamable HTTP at `https://afterword.fyi/mcp`, OAuth 2.0 with PKC
 
 1. **Reviewers can't sign in: built, not yet switched on.** Sign-in sends a code to an email address, so a reviewer couldn't get into a test account without reading its inbox, and the portal requires "credentials for a fully populated account". The fix is a reviewer account (Firebase uid `directory-reviewer`) that signs in on the connector's email-code form with a fixed code. While `REVIEWER_EMAIL`, `REVIEWER_CODE` and `FIREBASE_WEB_API_KEY` are set on Vercel, that one address gets no email and takes the fixed code instead (`src/reviewer.js`). The account is seeded with 4 open notes (stuck, working on, two questions) and 4 saved Library papers, so `get_work_context`, `search_library` and `find_papers` with `item_id` all return real data. To switch it on, follow "Directory reviewer account" in `docs/build/go-live.md`. Unset the variables after the review and the shortcut is gone, along with every connection the account made.
 2. **`record_work` saves notes without asking: fixed on branch `claude-intern/record-work-ask-first` (2026-11-05), not yet deployed.** The old wording ("without waiting to be asked", "even if they didn't ask you to save anything") ran into policy 1E ("must not collect extraneous conversation data") and 1G ("must not persistently store or use conversation content to build user profiles"). The new wording has Claude offer once and call `record_work` only if the user agrees or asks. Deploy it before submitting, because the portal syncs tool descriptions from the live server.
-3. **The privacy page doesn't list two processors.** Production saves connector notes in Firebase/Firestore (`FIREBASE_SERVICE_ACCOUNT` path in `api/mcp.js`) and tracks sign-ups in PostHog (`src/analytics.js`, `api/verify.js`). The "Processors" list names only Neon, OpenAI, OpenAlex, Resend and Vercel. Policy 3A requires an accurate privacy policy, and the submission page says incomplete ones mean "immediate rejection". This is a text edit to `public/privacy.html`.
+3. **The privacy page's processors: fixed in the build, 2026-12-01.** The page is built from the deployment's own settings (`scripts/build-site.js`, `renderPrivacyPage` in `src/accountPages.js`). With production's settings it now names Google (Firebase and Google Cloud), Paperclip and PostHog next to Neon, OpenAI, OpenAlex, Resend and Vercel, and says an assistant's search phrase goes to Paperclip first and to OpenAlex only if Paperclip fails. Before submitting, open https://afterword.fyi/privacy and check that all three are listed: they appear only once this change is deployed.
 4. **There's no icon.** `public/` has only `connect-qr.svg`. The portal needs an icon. A square SVG or PNG of the Afterword wordmark or monogram works (see DESIGN.md).
-5. **Nice to have:** add `openWorldHint: true` to `find_papers` (`api/mcp.js:134`), because its words go to OpenAlex, an outside service. It isn't required, but it's accurate.
+5. **Nice to have:** add `openWorldHint: true` to `find_papers` (`api/mcp.js:134`), because its search phrase goes to Paperclip or OpenAlex, outside services. It isn't required, but it's accurate.
 
 Your validation gate says no new building before Nov 16. Items 1, 2 and 5 are code changes, so whether they count is your call. Items 3 and 4 aren't features.
 
@@ -47,19 +47,21 @@ These sync from the server. What reviewers will see:
 **One-liner (≤200), 104 characters:**
 > Tell Claude what you're researching and it finds recent papers that bear on it, with why each one helps.
 
-**Description (≤2,000), about 1,230 characters:**
+**Description (≤2,000), about 1,310 characters:**
 > Afterword finds research papers for the problem you're working on, from inside Claude.
 >
-> Describe what you're stuck on, a method question or a topic, and Claude searches OpenAlex, the open index of scholarly work, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
+> Describe what you're stuck on, a method question or a topic, and Claude searches Afterword's paper search, which uses the Paperclip index of research papers with OpenAlex as its backup, for papers published in the last three years. Each result comes back with its title, authors, year, DOI link and the start of its abstract, and Claude explains how each paper bears on your problem. Because the papers come from a real index, every citation is a real paper you can open.
 >
 > Paper search works without an account. Connect an Afterword account to go further:
 > • When you say so, Claude saves short notes about what you're working on, where you're stuck and your open questions, so it can search on them later.
 > • See your open notes, mark one resolved when you've solved it, or delete them.
 > • Search your Afterword Library: the papers you saved from your weekly briefings.
 >
-> Claude writes each note itself; no chat text is sent to Afterword. Notes are private to you, kept 90 days from when they were last read, and deletable one by one on your account page. Only up to ten words of a search go to OpenAlex, never your email address.
+> Claude writes each note itself; no chat text is sent to Afterword. Notes are private to you and kept until you delete them, one by one, on your account page or in the Afterword app. Only the short search phrase Claude writes goes to those indexes, never your email address.
 >
 > Afterword covers every field OpenAlex indexes, from machine learning to the humanities.
+
+Check before pasting: the last line was written when every search went to OpenAlex. Searches now go to Paperclip first, and its coverage by field hasn't been checked. Keep the line only if Paperclip covers the humanities too; otherwise cut it.
 
 **Categories (1 to 5):** Research; Education; Productivity. Use the portal's closest names.
 **Documentation URL:** `https://afterword.fyi/connect`. This covers setup for Claude web, Desktop, mobile and Claude Code, and ChatGPT. A short "How it works and troubleshooting" section would cover policy 3C's "how users can troubleshoot issues".
@@ -96,7 +98,7 @@ These sync from the server. What reviewers will see:
 - Redirects: the server accepts any client's registered redirect, including `https://claude.ai/api/mcp/auth_callback` and Claude Code's loopback ports.
 
 ### 7. Data handling
-- API: **your own** (afterword.fyi), plus OpenAlex, a third-party public API you don't control, for paper metadata.
+- API: **your own** (afterword.fyi), plus Paperclip and OpenAlex, third-party paper indexes you don't control, for paper search and metadata.
 - Personal health data: **No**
 - Sponsored content: **No**
 
