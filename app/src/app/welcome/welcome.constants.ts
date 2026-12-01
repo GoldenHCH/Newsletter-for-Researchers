@@ -2,7 +2,6 @@ import { describeLimits } from '../notes/notes.constants';
 import { AssistantId } from './welcome.types';
 
 export const afterwordUrls = {
-  SERVER: 'https://afterword.fyi/mcp',
   ACCOUNT_SERVER: 'https://afterword.fyi/account/mcp',
 } as const;
 
@@ -192,7 +191,7 @@ export const welcomeCopy = {
 export const claudeCopy = {
   NAME: 'Claude',
   ADD_TITLE: 'Add Afterword to Claude',
-  ADD_TEXT: "Opens Claude's connector form with Afterword filled in. Check it and choose Add.",
+  ADD_TEXT: "Opens Claude's connector form with Afterword filled in. Choose Add, then sign in to Afterword.",
   ADD_BUTTON: 'Add to Claude',
   OPEN_TEXT: 'Opens a new chat in the Claude app with the message below typed in. Press send.',
   OPEN_BUTTON: 'Open Claude',
@@ -227,7 +226,7 @@ export const codexCopy = {
   COMMANDS_LABEL: 'Copy the commands for Codex',
   APP_TITLE: 'Or, in the Codex app',
   APP_STEP_ADD: 'Open Settings → MCP servers → Add server.',
-  APP_STEP_PASTE: `Name it afterword, choose Streamable HTTP and paste ${afterwordUrls.SERVER}.`,
+  APP_STEP_PASTE: `Name it afterword, choose Streamable HTTP and paste ${afterwordUrls.ACCOUNT_SERVER}.`,
   APP_STEP_SIGN_IN: 'Choose Authenticate and sign in to Afterword.',
   OPEN_TEXT: 'Opens a new thread in the Codex app with the message below typed in. Press send. In the Codex CLI, copy the message and paste it.',
   OPEN_BUTTON: 'Open Codex',

@@ -1,5 +1,5 @@
 import { CONTACT, escapeHtml, layout } from "./site.js";
-import { claudeInstallUrl } from "./accountPages.js";
+import { accountMcpUrl, claudeInstallUrl } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 
 // The landing page at /about (public/about.html, written by scripts/build-site.js).
@@ -259,8 +259,8 @@ ${exampleDeck()}
 <h2 id="assistant-heading">Ask from inside Claude or ChatGPT.</h2>
 <p>Add Afterword as a connector once. Then, whenever you hit a wall, ask, and it brings back the papers that got past it.</p>
 </div>
-<div class="copyable"><p class="server"><code id="address">${escapeHtml(serverUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
-<div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(serverUrl))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
+<div class="copyable"><p class="server"><code id="address">${escapeHtml(accountMcpUrl(serverUrl))}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
+<div class="ctas"><a class="button ghost" href="${escapeHtml(claudeInstallUrl(accountMcpUrl(serverUrl)))}">Add to Claude</a><a href="/connect">All the ways to add it</a></div>
 </div>
 <div class="chat" aria-label="An example conversation">
 <p class="msg you">My Mamba model falls behind a Transformer on tasks that need copying from the context. Has anyone figured this out?</p>

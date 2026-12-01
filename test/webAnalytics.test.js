@@ -95,6 +95,7 @@ describe("web analytics (src/webAnalytics.js)", () => {
     expect(visits).toContain('<h2 id="visits">Page visits</h2>');
     expect(visits).toContain("Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit");
     expect(visits).toContain("They set no cookie and store nothing on your device.");
+    expect(visits).toContain("On afterword.fyi/connect it also records which app’s button you pressed (Claude, Grok, Cursor or Claude Code).");
     expect(visits).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above.</li>");
 
     const both = renderPrivacyPage({ webAnalytics: true, signupAnalytics: true });

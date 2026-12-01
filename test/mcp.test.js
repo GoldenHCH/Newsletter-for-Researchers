@@ -1168,7 +1168,7 @@ describe("routing, storage and copy", () => {
       next: nextBriefing(TODAY),
     });
     expect(account).toContain("<h2 id=\"assistant-heading\">Connect your AI assistant</h2>");
-    expect(account).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    expect(account).toContain('<p class="server"><code>https://afterword.fyi/account/mcp</code></p>');
     const { pages } = buildAuthorPages({ ...DATA, ideas: {} });
     expect(pages[0].html).toContain(`<a href="/privacy">Privacy</a></p><p>${CONNECTOR_NOTE}</p></div></footer>`);
     for (const html of [account, pages[0].html]) expect(html).not.toMatch(/\bfree\b/i);

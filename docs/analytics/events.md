@@ -123,6 +123,7 @@ means adding it to this table.
 |-------|-------|------------|
 | `$pageview`, `$pageleave` | `/about`, `/connect` | PostHog defaults (URL, referrer) |
 | `$web_vitals` | `/about`, `/connect` | PostHog defaults |
+| `connect_clicked` | `/connect` (`public/copy.js`, when someone presses an app's button). It shows which setup button people use; whether the connection then worked shows in `connector_connected` | `app` (`claude` \| `grok` \| `cursor` \| `claude_code`) |
 
 PostHog drops these events until "Enable cookieless tracking" is on in the
 project (Settings > Project > Web analytics). It was off on 2026-11-26.

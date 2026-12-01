@@ -81,10 +81,12 @@ export function appLabel({ kind, client_id, client_name, redirect_uris }) {
 export const claudeInstallUrl = (serverUrl) =>
   `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Afterword&connectorUrl=${encodeURIComponent(serverUrl)}`;
 
-// Cursor, Grok, Grok Bot and Grok Build add the connector at its second
-// address, /account/mcp, which asks for sign-in when it is added (those apps
-// only offer sign-in at that moment). Claude and ChatGPT keep /mcp. This is the
-// one place the second address is built: from the same origin as serverUrl
+// Every page tells people to add the connector at /account/mcp, which asks
+// them to sign in to Afterword when they add it (Golden, 2026-12-01:
+// "Everyone signs in"), so each connection is tied to an account from the
+// start. /mcp still works, signed out, for anyone who added it before and for
+// the Claude directory listing; no page shows it any more. This is the one
+// place the sign-in address is built: from the same origin as serverUrl
 // (this deployment's /mcp), or PRODUCTION_ORIGIN when none is given.
 export const accountMcpUrl = (serverUrl = resourceUrl(PRODUCTION_ORIGIN)) => `${new URL(serverUrl).origin}/account/mcp`;
 
@@ -97,25 +99,28 @@ export const cursorConfig = (accountUrl) => JSON.stringify({ mcpServers: { after
 // What adds it to Grok Build (the grok command).
 export const grokBuildCommand = (accountUrl) => `grok mcp add afterword ${accountUrl}`;
 
-export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl)) {
-  const url = escapeHtml(serverUrl);
+// omitIds: guide ids to leave off when the page already uses them. The
+// /connect buttons carry id="claude" and the rest, so a link like
+// /connect#cursor lands on the button.
+export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl), { omitIds = [] } = {}) {
   const own = escapeHtml(accountUrl);
+  const li = (id) => (omitIds.includes(id) ? "<li>" : `<li id="${id}">`);
   return `<ul class="guides">
-<li id="claude"><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
-<li id="claude-code"><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
-<li id="chatgpt"><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-<li id="cursor"><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
-<li id="grok"><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
+${li("claude")}<strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, paste <code>${own}</code>, then sign in. Or <a href="${escapeHtml(claudeInstallUrl(accountUrl))}">open that form with it filled in</a>.</li>
+${li("claude-code")}<strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${own}</code></li>
+${li("chatgpt")}<strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server with <code>${own}</code>, then you sign in. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+${li("cursor")}<strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
+${li("grok")}<strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code></li>
 </ul>`;
 }
 
 function connectCard(serverUrl) {
-  const url = escapeHtml(serverUrl);
+  const url = escapeHtml(accountMcpUrl(serverUrl));
   return `<section class="subscribe connect" id="assistant" aria-labelledby="assistant-heading">
 <h2 id="assistant-heading">Connect your AI assistant</h2>
-<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Paste this address where Claude or ChatGPT adds connectors. Cursor and Grok use a different address, shown in their steps.</p>
+<p>Your assistant can find papers for what you’re stuck on and save short notes about your work, so your weekly briefing can look for papers that help. Paste this address where your assistant adds connectors, then sign in to Afterword.</p>
 <p class="server"><code>${url}</code></p>
 ${connectGuides(serverUrl)}
 <p>Then tell your assistant what you’re working on, or say: “Save what I’m stuck on to Afterword.”</p>
@@ -313,7 +318,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 ${
   webAnalytics
     ? `<h2 id="visits">Page visits</h2>
-<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. They set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records.</p>
+<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. On afterword.fyi/connect it also records which app’s button you pressed (Claude, Grok, Cursor or Claude Code). They set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records.</p>
 
 `
     : ""
