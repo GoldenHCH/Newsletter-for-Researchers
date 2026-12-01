@@ -98,7 +98,8 @@ describe("web analytics (src/webAnalytics.js)", () => {
     expect(visits).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above.</li>");
 
     const both = renderPrivacyPage({ webAnalytics: true, signupAnalytics: true });
-    expect(both).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above, and one event when an account is created:");
+    expect(both).toContain("<li><strong>PostHog</strong> receives the anonymous page-visit records described above, and the records described under “Product analytics”: what happened and a few counts, under a random account ID.");
+    expect(both.indexOf('<h2 id="visits">')).toBeLessThan(both.indexOf('<h2 id="analytics">'));
     expect(both.match(/<strong>PostHog<\/strong>/g)).toHaveLength(1);
   });
 });

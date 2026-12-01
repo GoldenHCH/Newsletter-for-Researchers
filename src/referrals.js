@@ -85,8 +85,9 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
     },
 
     // The reader is using Afterword: counts their own referral the first time,
-    // and returns their limit multiplier. One round trip.
-    async use(userId) {
+    // and returns their limit multiplier. One round trip. onCounted runs when
+    // this call is the one that counted it (api/mcp.js sends referral_counted).
+    async use(userId, onCounted) {
       const [row] = await sql`
         with counted as (
           update referrals set counted_at = now()
@@ -94,7 +95,9 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
           returning referee_id
         )
         select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
-               exists (select 1 from referrals where referee_id = ${userId}) as invited`;
+               exists (select 1 from referrals where referee_id = ${userId}) as invited,
+               exists (select 1 from counted) as just_counted`;
+      if (row?.just_counted) onCounted?.();
       return multiplier(row);
     },
 

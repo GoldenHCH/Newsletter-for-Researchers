@@ -5,6 +5,8 @@ import { Observable, of, shareReplay, switchMap } from 'rxjs';
 
 import { firestore, functions } from '../../core/firebase';
 import { callableNames, collections } from '../../core/firebase.constants';
+import { analyticsEvents } from '../../core/services/analytics.constants';
+import { AnalyticsService } from '../../core/services/analytics.service';
 import { AuthService } from '../../core/services/auth.service';
 import { stripUndefined } from '../notes.helper';
 import { INoteDraft } from '../notes.types';
@@ -14,6 +16,7 @@ type INote = Afterword.Firestore.Note.INote;
 @Injectable({ providedIn: 'root' })
 export class NotesService {
   private readonly _authService = inject(AuthService);
+  private readonly _analyticsService = inject(AnalyticsService);
 
   public readonly openNotes$: Observable<INote[]> = this._authService.uid$.pipe(
     switchMap((uid) => (uid ? this._watchOpenNotes(uid) : of([]))),
@@ -25,6 +28,7 @@ export class NotesService {
       status: 'resolved',
       resolvedAt: serverTimestamp(),
     });
+    this._analyticsService.capture(analyticsEvents.NOTE_RESOLVED, { from: 'app' });
   }
 
   public async describe(text: string): Promise<INoteDraft> {
@@ -54,6 +58,7 @@ export class NotesService {
         createdAt: serverTimestamp(),
       }),
     );
+    this._analyticsService.capture(analyticsEvents.NOTE_ADDED, { kind: draft.kind, from: 'notes' });
   }
 
   private _watchOpenNotes(uid: string): Observable<INote[]> {
