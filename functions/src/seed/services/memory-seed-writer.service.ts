@@ -9,6 +9,20 @@ export class MemorySeedWriter implements ISeedWriter {
     this._collections.set(collection, documents);
   }
 
+  public async overwrite(collection: string, id: string, data: object): Promise<void> {
+    await this.set(collection, id, data);
+  }
+
+  public async remove(collection: string, id: string): Promise<void> {
+    this._collections.get(collection)?.delete(id);
+  }
+
+  public async idsWhere(collection: string, field: string, value: string): Promise<string[]> {
+    return this.documents(collection)
+      .filter(([, data]) => data[field] === value)
+      .map(([documentId]) => documentId);
+  }
+
   public async flush(): Promise<void> {}
 
   public collectionNames(): string[] {

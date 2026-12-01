@@ -127,3 +127,22 @@ What users can already do that sends no event. Close these as you touch them.
 - Functions: `seedDemo` (demo data only). `searchPapers` and `searchLibrary` send nothing on purpose: only the connector calls them, and `connector_tool_called` already counts each call.
 - Weekly email opened: the study-ideas email has no open pixel and Golden sends it by hand, so only link clicks are seen. Real sent, delivered and opened counts would come from Resend's webhooks if the send moves to Resend.
 - Pages: `/account` sign-out (`action=signout` doesn't look the reader up, and a lookup only for analytics isn't worth a query), and the app's `/api/session` and `/api/connection` (polled every few seconds; the app's own events should cover sign-in).
+
+## The directory reviewer account is not a user
+
+The Claude Connectors Directory reviewer signs in with a fixed code (`src/reviewer.js`, runbook in `docs/build/go-live.md` step 12). Its Firebase uid is always `directory-reviewer`. Keep it out of every count of real users:
+
+- **PostHog:** its sign-in sends nothing: the reviewer branch of `api/verify.js` returns before the account row, the referral, `signed_up` and `referral_recorded`. Its connector use does send events, under distinct id `directory-reviewer`: `connector_connected`, `connector_consent_denied` and one `connector_tool_called` per tool call. Nothing in the code skips them, so filter out distinct id `directory-reviewer` in every PostHog insight and funnel, as you already must for `demo-researcher`.
+- **Firebase Auth sign-ups:** leave out uid `directory-reviewer`, as you already leave out `demo-researcher`.
+- **Repeat callers (`mcp_calls`):** its `find_papers` calls still go into the log, so the rate limit applies, under caller `user:directory-reviewer`. Its `record_work` day-cap rows use the same caller. Leave out that caller's hash:
+
+  ```sql
+  -- sha256('user:directory-reviewer')
+  select caller_hash, count(*) from mcp_calls
+  where tool = 'find_papers' and ts > now() - interval '14 days'
+    and caller_hash <> 'd53b533d3aa48c4f1fa4e3971640ac519c59d4a748089d99354e4cec3e45dedb'
+  group by caller_hash having count(*) >= 3;
+  ```
+
+- **Firestore:** leave out `notes`, `library` and `briefings` documents where `userId == 'directory-reviewer'`.
+- **Vercel logs:** its sign-ins log `[signup] reviewer code request: no email sent` and `[verify] reviewer: signed in | wrong code | limited | error`. They never log the address or the code.

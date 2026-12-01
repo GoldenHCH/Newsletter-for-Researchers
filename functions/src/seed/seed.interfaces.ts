@@ -58,3 +58,13 @@ export interface ISeedResult extends Afterword.Types.ISeedDemoResponse {
   briefingEntries: number;
   openAlexPapers: number;
 }
+
+export interface IReviewerSeedResult {
+  notes: number;
+  libraryItems: number;
+  items: number;
+  briefingEntries: number;
+  removedNotes: number;
+  removedLibraryItems: number;
+  removedBriefings: number;
+}

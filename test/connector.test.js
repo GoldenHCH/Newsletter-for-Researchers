@@ -14,6 +14,8 @@ import { hash } from "../src/accounts.js";
 import { ANTHROPIC_RANGES, blockList } from "../src/callers.js";
 import { CALLS_PER_HOUR } from "../src/connector.js";
 import { NOTES_PER_DAY, OPEN_NOTES, checkNote, noteQuery } from "../src/notes.js";
+import { createFirebaseSession } from "../src/firebaseSession.js";
+import { REVIEWER_UID, createReviewerSignIn } from "../src/reviewer.js";
 import {
   ACCESS_TTL_S,
   CIMD_MAX_BYTES,
@@ -2229,5 +2231,108 @@ describe("PostHog events from the connector", () => {
     const res = await denied.call("authorize", { method: "POST", body: { ...params(), decision: "cancel", account: hash(USER) }, headers: SAME_SITE });
     expect(location(res).searchParams.get("error")).toBe("access_denied");
     expect(sent(denied.analytics)).toEqual([{ distinctId: USER, event: "connector_consent_denied", properties: { client: "dcr" } }]);
+  });
+});
+
+// The Claude Connectors Directory reviewer (src/reviewer.js): the whole
+// connect flow a signed-out reviewer takes, with the fixed code and no inbox,
+// and the connector refusing that account once the variables are unset. The
+// address and code are made up; the real ones live only in Vercel.
+describe("directory reviewer connect flow", () => {
+  const EMAIL = "reviewer@example.org";
+  const CODE = "246810";
+  const REVIEWER_ENV = { REVIEWER_EMAIL: EMAIL, REVIEWER_CODE: CODE, FIREBASE_WEB_API_KEY: "test-web-key" };
+  const NOTE = { id: "note_intercoder", kind: "stuck", summary: "Stuck on intercoder reliability in reflexive thematic analysis", detail: null, angle: null, keywords: [], project: null, created_at: new Date("2026-11-30T12:00:00Z") };
+
+  // Firebase Admin, enough for the reviewer's user and one minted session cookie.
+  function reviewerFirebase() {
+    const minted = new Set();
+    return {
+      getUser: vi.fn(async () => ({ uid: REVIEWER_UID, email: EMAIL, emailVerified: true, disabled: false })),
+      createCustomToken: vi.fn(async () => "custom-token"),
+      verifyIdToken: vi.fn(async () => ({ uid: REVIEWER_UID, email: EMAIL, email_verified: true, auth_time: Date.now() / 1000 })),
+      createSessionCookie: vi.fn(async () => {
+        minted.add("reviewer-cookie");
+        return "reviewer-cookie";
+      }),
+      verifySessionCookie: vi.fn(async (cookie) => {
+        if (!minted.has(cookie)) throw Object.assign(new Error("bad cookie"), { code: "auth/argument-error" });
+        return { uid: REVIEWER_UID, email: EMAIL, email_verified: true };
+      }),
+    };
+  }
+
+  async function connectAsReviewer() {
+    const firebase = reviewerFirebase();
+    const session = createFirebaseSession({ auth: firebase });
+    const t = setup({ firebaseSession: session, accounts: { sessionUser: vi.fn(async () => null) } });
+
+    const signedOut = await t.call("authorize", { query: params(), cookie: "" });
+    expect(signedOut.statusCode).toBe(303);
+    expect(signedOut.headers.location).toMatch(/^\/sign-in\?returnUrl=/);
+
+    // The app's "Use an email code instead".
+    const form = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: "" });
+    const returnTo = /name="return_to" value="([^"]+)"/.exec(form.body)[1].replace(/&amp;/g, "&");
+
+    const neon = { sendCode: vi.fn(), signIn: vi.fn() };
+    const codes = { logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }), markSent: vi.fn(), reserveCodeAttempt: vi.fn().mockResolvedValue({ id: 1, count: 1 }), releaseCodeAttempt: vi.fn(), follow: vi.fn() };
+    const asked = fakeRes();
+    await signupHandler({ store: () => codes, auth: () => neon, env: REVIEWER_ENV })(req({ method: "POST", cookie: "", body: { email: EMAIL, mode: "signin", return_to: returnTo } }), asked);
+    expect(asked.statusCode).toBe(200);
+    expect(asked.body).toContain("6-digit code");
+
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ idToken: "id-token" })));
+    const verified = fakeRes();
+    const reviewerSignIn = createReviewerSignIn({ auth: firebase, session, fetchImpl });
+    await verifyHandler({ store: () => codes, auth: () => neon, env: REVIEWER_ENV, reviewerSignIn, track: vi.fn() })(
+      req({ method: "POST", cookie: "", body: { email: EMAIL, code: CODE, mode: "signin", return_to: returnTo } }),
+      verified
+    );
+    expect(verified.statusCode).toBe(303);
+    expect(neon.sendCode).not.toHaveBeenCalled();
+    expect(neon.signIn).not.toHaveBeenCalled();
+    expect(codes.follow).not.toHaveBeenCalled();
+    const cookie = verified.headers["set-cookie"].split(";")[0];
+    expect(cookie).toBe("__session=reviewer-cookie");
+
+    const back = Object.fromEntries(new URL(verified.headers.location, ORIGIN).searchParams);
+    expect(back).toEqual(params());
+    const consent = await t.call("authorize", { query: back, cookie });
+    expect(consent.statusCode).toBe(200);
+    expect(consent.body).toContain('value="allow">Continue as r•••@example.org</button>');
+
+    const allowed = await t.call("authorize", { method: "POST", cookie, body: { ...params(), decision: "allow", account: hash(REVIEWER_UID) }, headers: SAME_SITE });
+    expect(allowed.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(REVIEWER_UID);
+    const tokens = (await exchange(t, { code: location(allowed).searchParams.get("code") })).json;
+    return { t, bearerHeader: { authorization: `Bearer ${tokens.access_token}` } };
+  }
+
+  it("connects with the fixed code and no email, and the tools read the reviewer's own notes", async () => {
+    const { t, bearerHeader } = await connectAsReviewer();
+    const notes = fakeNotes({ openItems: vi.fn().mockResolvedValue([NOTE]) });
+    const res = await callTool({ oauth: () => t.store, notes: () => notes, env: REVIEWER_ENV }, "get_work_context", {}, bearerHeader);
+    expect(res.status).toBe(200);
+    expect(res.body.result.content[0].text).toContain("Stuck on intercoder reliability");
+    expect(notes.openItems).toHaveBeenCalledWith(REVIEWER_UID);
+  });
+
+  it("with the variables unset, the reviewer's existing connection stops working", async () => {
+    const { t, bearerHeader } = await connectAsReviewer();
+    const notes = fakeNotes();
+    for (const env of [{}, { ...REVIEWER_ENV, REVIEWER_CODE: "" }]) {
+      const res = await callTool({ oauth: () => t.store, notes: () => notes, env }, "get_work_context", {}, bearerHeader);
+      expect(res.status).toBe(401);
+    }
+    expect(notes.openItems).not.toHaveBeenCalled();
+    expect(outcomes().some((line) => line.includes("reason=reviewer_off"))).toBe(true);
+  });
+
+  it("other readers' tokens are untouched by the reviewer variables", async () => {
+    const notes = fakeNotes();
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, env: {} }, "get_work_context", {}, bearer);
+    expect(res.status).toBe(200);
+    expect(notes.openItems).toHaveBeenCalledWith(USER);
   });
 });
