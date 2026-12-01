@@ -39,6 +39,7 @@ export const describeWorkErrors = {
   UNAVAILABLE: 'We could not reach the assistant that reads your description. Please try again in a minute.',
   NOT_UNDERSTOOD: 'We could not turn that into a note. Try saying what you are working on or stuck on in one or two plain sentences.',
   MISSING_KEY: 'The Anthropic API key is not available.',
+  SAVE_FAILED: 'We read your description but could not save it as a note. Please try again in a minute.',
 } as const;
 
 export const describeWorkPatterns = {

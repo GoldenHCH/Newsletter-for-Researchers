@@ -8,6 +8,28 @@
   margin-bottom: var(--aw-space-3);
 }
 
+.daily-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--aw-space-2) var(--aw-space-4);
+  max-width: var(--aw-column);
+  margin-bottom: var(--aw-space-4);
+}
+
+.daily-sync-toggle {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.daily-sync-text {
+  flex: 1 1 240px;
+  margin: 0;
+  font-size: var(--aw-text-sm);
+  line-height: 1.45;
+  color: var(--aw-theme--text-muted);
+}
+
 .note-top {
   display: flex;
   flex-wrap: wrap;

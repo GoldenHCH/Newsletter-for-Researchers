@@ -12,4 +12,5 @@ export const noteStatuses = {
 export const noteSources = {
   MCP: 'mcp',
   APP: 'app',
+  DAILY_SYNC: 'daily_sync',
 } as const;

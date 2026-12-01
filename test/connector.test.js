@@ -6,7 +6,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import vercelConfig from "../vercel.json";
-import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
+import { FORGET_WORK, GET_WORK_CONTEXT, RECORD_WORK, RESOLVE_WORK, SIGN_IN, accountLimited, dailySyncPaused, dayLimit, openLimit, createHandler as mcpHandler } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
 import { createHandler as signupHandler } from "../api/signup.js";
@@ -14,6 +14,8 @@ import { hash } from "../src/accounts.js";
 import { ANTHROPIC_RANGES, blockList } from "../src/callers.js";
 import { CALLS_PER_HOUR } from "../src/connector.js";
 import { NOTES_PER_DAY, OPEN_NOTES, checkNote, noteQuery } from "../src/notes.js";
+import { createFirebaseSession } from "../src/firebaseSession.js";
+import { REVIEWER_UID, createReviewerSignIn } from "../src/reviewer.js";
 import {
   ACCESS_TTL_S,
   CIMD_MAX_BYTES,
@@ -47,6 +49,11 @@ const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
 const CHATGPT = "https://chatgpt.com/oauth/client.json";
 const CURSOR = "https://cursor.com/oauth/mcp-client.json";
 const GROK = "https://grok.com/oauth/mcp-client.json";
+const VSCODE = "https://vscode.dev/oauth/client-metadata.json";
+// Codex's shared document, used when the server advertises iss (this one
+// does); the per-server one carries a callback id derived from the server URL.
+const CODEX = "https://chatgpt.com/oauth/codex/client.json";
+const CODEX_PER_SERVER = "https://chatgpt.com/oauth/codex/abc123ABC_-x/client.json";
 const CURSOR_PRIVATE_REDIRECT = "cursor://anysphere.cursor-mcp/oauth/callback";
 const CURSOR_REDIRECTS = [CURSOR_PRIVATE_REDIRECT, "https://www.cursor.com/agents/mcp/oauth/callback", "http://localhost:8787/callback"];
 // Client documents supplied from live checks on 2026-11-12; no network needed.
@@ -63,7 +70,45 @@ const CLIENT_DOCS = {
     token_endpoint_auth_method: "none",
     redirect_uris: ["https://grok.com/connectors-oauth-exchange-code/", "https://console.x.ai/connectors-oauth-exchange-code/"],
   },
+  // VS Code and Codex, fetched live on 2026-11-24.
+  [VSCODE]: {
+    client_name: "Visual Studio Code",
+    logo_uri: "https://code.visualstudio.com/assets/branding/code-stable.png",
+    grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    application_type: "native",
+    client_id: VSCODE,
+    client_uri: "https://vscode.dev/product",
+    redirect_uris: ["http://127.0.0.1:33418/", "https://vscode.dev/redirect"],
+  },
+  [CODEX]: {
+    client_id: CODEX,
+    client_uri: "https://chatgpt.com/codex",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback", "http://localhost/callback"],
+    token_endpoint_auth_method: "none",
+    token_endpoint_auth_methods_supported: ["none"],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    client_name: "Codex",
+    logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+  },
+  [CODEX_PER_SERVER]: {
+    client_id: CODEX_PER_SERVER,
+    client_uri: "https://chatgpt.com/codex",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback/abc123ABC_-x", "http://localhost/callback/abc123ABC_-x"],
+    token_endpoint_auth_method: "none",
+    token_endpoint_auth_methods_supported: ["none"],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    client_name: "Codex",
+    logo_uri: "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+  },
 };
+// Serves the documents above the way fetch would.
+const serveDocs = () => vi.fn(async (url) => new Response(JSON.stringify(CLIENT_DOCS[url]), { headers: { "content-type": "application/json" } }));
 const VERIFIER = "a-verifier-that-is-long-enough-for-pkce-0123456789";
 const challengeOf = (v) => crypto.createHash("sha256").update(v).digest("base64url");
 const HOUR = 3600 * 1000;
@@ -209,16 +254,17 @@ function memoryStore(clock) {
 
 const signedIn = () => ({ sessionUser: vi.fn(async (token) => (token === "s" ? { user_id: USER, email: "ann@umn.edu" } : null)) });
 
-function setup({ fetchMetadata = vi.fn(), accounts = signedIn() } = {}) {
+function setup({ fetchMetadata = vi.fn(), accounts = signedIn(), firebaseSession, analytics = vi.fn() } = {}) {
   const clock = { now: Date.parse("2026-10-23T15:00:00Z") };
   const store = memoryStore(clock);
-  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0 });
+  const app = firebaseSession ? { firebaseSession: () => firebaseSession } : {};
+  const handler = createOAuthHandler({ store: () => store, accounts: () => accounts, ...app, fetchMetadata, ranges, env: ENV, now: () => clock.now, random: () => 0, analytics });
   const call = async (route, options) => {
     const res = fakeRes();
     await handler(req(options), res, route);
     return res;
   };
-  return { clock, store, accounts, fetchMetadata, handler, call };
+  return { clock, store, accounts, fetchMetadata, handler, call, analytics };
 }
 
 const params = (over = {}) => ({
@@ -236,7 +282,7 @@ const SAME_SITE = { "sec-fetch-site": "same-origin", origin: ORIGIN };
 const location = (res) => new URL(res.headers.location);
 
 async function allow(t, over = {}) {
-  const res = await t.call("authorize", { method: "POST", body: { ...params(over), decision: "allow" }, headers: SAME_SITE });
+  const res = await t.call("authorize", { method: "POST", body: { ...params(over), decision: "allow", account: hash(USER) }, headers: SAME_SITE });
   expect(res.statusCode).toBe(303);
   return location(res).searchParams.get("code");
 }
@@ -365,15 +411,28 @@ describe("discovery metadata", () => {
 });
 
 describe("authorize", () => {
-  it("signed out: the email-code sign-in, which returns to this exact request", async () => {
+  it("signed out: goes to the app's sign-in, which returns to this exact request", async () => {
     const t = setup();
     const res = await t.call("authorize", { query: params(), cookie: "" });
+    expect(res.statusCode).toBe(303);
+    const to = new URL(res.headers.location, ORIGIN);
+    expect(to.origin + to.pathname).toBe(`${ORIGIN}/sign-in`);
+    const returnTo = to.searchParams.get("returnUrl");
+    expect(safeReturnTo(returnTo)).toBe(returnTo);
+    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual(params());
+    expect(res.headers["x-frame-options"]).toBe("DENY");
+    expect(t.store.createCode).not.toHaveBeenCalled();
+  });
+
+  it("signed out with email_code=1: the email-code sign-in, which returns to this request with the flag", async () => {
+    const t = setup();
+    const res = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: "" });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain("Sign in to connect Test App");
     expect(res.body).toContain('name="mode" value="signin"');
     const returnTo = /name="return_to" value="([^"]+)"/.exec(res.body)[1].replace(/&amp;/g, "&");
     expect(safeReturnTo(returnTo)).toBe(returnTo);
-    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual(params());
+    expect(Object.fromEntries(new URL(returnTo, ORIGIN).searchParams)).toEqual({ ...params(), email_code: "1" });
     expect(t.store.createCode).not.toHaveBeenCalled();
   });
 
@@ -397,7 +456,7 @@ describe("authorize", () => {
 
   it("Allow sends back a 60-second code, stored only as its hash, with state and iss", async () => {
     const t = setup();
-    const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow", account: hash(USER) }, headers: SAME_SITE });
     expect(res.statusCode).toBe(303);
     const url = location(res);
     expect(url.origin + url.pathname).toBe(DCR_REDIRECT);
@@ -501,7 +560,7 @@ describe("authorize", () => {
   it("turns away a consent post from another site", async () => {
     const t = setup();
     for (const headers of [{ "sec-fetch-site": "cross-site" }, { origin: "https://evil.example" }, { "sec-fetch-site": "same-site", origin: ORIGIN }, {}]) {
-      const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers });
+      const res = await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow", account: hash(USER) }, headers });
       expect(res.statusCode).toBe(403);
       expect(res.body).toContain(ERRORS.crossSite);
     }
@@ -521,7 +580,7 @@ describe("authorize", () => {
     expect(cimdUrl(CHATGPT)?.hostname).toBe("chatgpt.com");
   });
 
-  it.each([CURSOR, GROK])("allows only the exact metadata address for %s", async (clientId) => {
+  it.each([CURSOR, GROK, VSCODE])("allows only the exact metadata address for %s", async (clientId) => {
     const t = setup();
     expect(cimdUrl(clientId)?.href).toBe(clientId);
     for (const other of [new URL("/oauth/other-client.json", clientId).href, `${clientId}/`, `${clientId}?other=1`]) {
@@ -555,7 +614,7 @@ describe("authorize", () => {
     expect(fetchMetadata).toHaveBeenCalledTimes(2);
   });
 
-  it.each([CURSOR, GROK])("accepts %s metadata and each listed redirect, including other hosts", async (clientId) => {
+  it.each([CURSOR, GROK, VSCODE, CODEX, CODEX_PER_SERVER])("accepts %s metadata and each listed redirect, including other hosts", async (clientId) => {
     const doc = CLIENT_DOCS[clientId];
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify(doc), { headers: { "content-type": "application/json" } }));
     const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
@@ -568,6 +627,95 @@ describe("authorize", () => {
     }
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(t.store.clients.get(clientId).redirect_uris).toEqual(doc.redirect_uris);
+  });
+
+  it("VS Code: signs in on 127.0.0.1 at any port (33418 or the random one it falls back to) and at vscode.dev/redirect", async () => {
+    const fetchImpl = serveDocs();
+    const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
+    expect(cimdUrl(VSCODE)?.href).toBe(VSCODE);
+    expect(clientLabel(VSCODE)).toBe("cimd:vscode.dev");
+    // VS Code's loopback server writes http://127.0.0.1:<port>/ (src/vs/workbench/api/node/loopbackServer.ts).
+    for (const redirect_uri of ["http://127.0.0.1:33418/", "http://127.0.0.1:54321/", "http://127.0.0.1:54321", "https://vscode.dev/redirect"]) {
+      const consent = await t.call("authorize", { query: params({ client_id: VSCODE, redirect_uri }) });
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain("Visual Studio Code (vscode.dev) wants to connect");
+      const code = await allow(t, { client_id: VSCODE, redirect_uri });
+      const res = await exchange(t, { code, client_id: VSCODE, redirect_uri });
+      expect(res.statusCode).toBe(200);
+      expect(res.json.access_token).toBeTruthy();
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Nothing else on loopback or vscode.dev: another host, path, query or scheme.
+    for (const redirect_uri of [
+      "http://localhost:54321/",
+      "http://[::1]:54321/",
+      "http://127.0.0.1:54321/callback",
+      "http://127.0.0.1:54321/?x=1",
+      "https://127.0.0.1:54321/",
+      "https://vscode.dev/redirect/",
+      "https://vscode.dev/other",
+      "https://insiders.vscode.dev/redirect",
+    ]) {
+      const res = await t.call("authorize", { query: params({ client_id: VSCODE, redirect_uri }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.body).toContain(ERRORS.badRedirect);
+    }
+  });
+
+  it("refuses another vscode.dev document, or VS Code's path on another host, without fetching it", async () => {
+    const t = setup();
+    for (const client_id of [
+      "https://vscode.dev/oauth/other-metadata.json",
+      "https://vscode.dev/oauth/client-metadata.json/",
+      "https://vscode.dev/oauth/client-metadata.json?x=1",
+      "https://insiders.vscode.dev/oauth/client-metadata.json",
+      "https://code.visualstudio.com/oauth/client-metadata.json",
+      "http://vscode.dev/oauth/client-metadata.json",
+      "https://vscode.dev:8443/oauth/client-metadata.json",
+    ]) {
+      expect(cimdUrl(client_id)).toBeNull();
+      const res = await t.call("authorize", { query: params({ client_id }) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain(ERRORS.offList);
+    }
+    expect(t.fetchMetadata).not.toHaveBeenCalled();
+  });
+
+  it("Codex: signs in with its shared document on a loopback /callback at any port, and nothing else", async () => {
+    const fetchImpl = serveDocs();
+    const t = setup({ fetchMetadata: (id) => fetchClientMetadata(id, { fetchImpl }) });
+    expect(cimdUrl(CODEX)?.href).toBe(CODEX);
+    expect(clientLabel(CODEX)).toBe("cimd:chatgpt.com");
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback", "http://localhost:51515/callback"]) {
+      const consent = await t.call("authorize", { query: params({ client_id: CODEX, redirect_uri }) });
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain("Codex (chatgpt.com) wants to connect");
+      expect(consent.body).toContain("This app runs on your own computer");
+      const code = await allow(t, { client_id: CODEX, redirect_uri });
+      const res = await exchange(t, { code, client_id: CODEX, redirect_uri });
+      expect(res.statusCode).toBe(200);
+    }
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback/abc123ABC_-x", "http://127.0.0.1:43123/", "https://chatgpt.com/callback"]) {
+      expect((await t.call("authorize", { query: params({ client_id: CODEX, redirect_uri }) })).body).toContain(ERRORS.badRedirect);
+    }
+    // The per-server document takes only its own callback id.
+    expect((await t.call("authorize", { query: params({ client_id: CODEX_PER_SERVER, redirect_uri: "http://127.0.0.1:43123/callback/abc123ABC_-x" }) })).statusCode).toBe(200);
+    expect((await t.call("authorize", { query: params({ client_id: CODEX_PER_SERVER, redirect_uri: "http://127.0.0.1:43123/callback/other" }) })).body).toContain(ERRORS.badRedirect);
+  });
+
+  it("Codex without CIMD: a DCR registration of its loopback /callback signs in on that port and any other", async () => {
+    const t = setup();
+    // rmcp registers the exact redirect it will use, port included.
+    const registered = await t.call("register", { method: "POST", body: { client_name: "Codex", redirect_uris: ["http://127.0.0.1:43123/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] } });
+    expect(registered.statusCode).toBe(201);
+    const client_id = registered.json.client_id;
+    for (const redirect_uri of ["http://127.0.0.1:43123/callback", "http://127.0.0.1:50000/callback"]) {
+      expect((await t.call("authorize", { query: params({ client_id, redirect_uri }) })).statusCode).toBe(200);
+      const code = await allow(t, { client_id, redirect_uri });
+      expect((await exchange(t, { code, client_id, redirect_uri })).statusCode).toBe(200);
+    }
+    expect((await t.call("authorize", { query: params({ client_id, redirect_uri: "http://127.0.0.1:43123/other" }) })).statusCode).toBe(400);
   });
 
   it("shows an error page when the CIMD document can't be fetched", async () => {
@@ -881,9 +1029,16 @@ describe("CIMD fetch", () => {
     expect((await fetchClientMetadata(CHATGPT, { fetchImpl: respond(chatgpt) })).client_name).toBe("ChatGPT");
   });
 
+  it("accepts the live VS Code and Codex documents as public clients with every redirect they list", async () => {
+    for (const clientId of [VSCODE, CODEX, CODEX_PER_SERVER]) {
+      const doc = CLIENT_DOCS[clientId];
+      expect(await fetchClientMetadata(clientId, { fetchImpl: respond(doc) })).toEqual({ client_id: clientId, client_name: doc.client_name, redirect_uris: doc.redirect_uris });
+    }
+  });
+
   it("never fetches a host off the allowlist", async () => {
     const fetchImpl = vi.fn();
-    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json"]) {
+    for (const clientId of ["https://evil.example/c.json", "https://cursor.com/oauth/other-client.json", "https://grok.com/oauth/other-client.json", "https://vscode.dev/oauth/other.json", "https://insiders.vscode.dev/oauth/client-metadata.json"]) {
       await expect(fetchClientMetadata(clientId, { fetchImpl })).rejects.toThrow("allowlist");
     }
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -1265,11 +1420,95 @@ describe("/mcp sign-in", () => {
     expect(c.body.result.content[0].text).toContain(`${OPEN_NOTES} open notes`);
   });
 
+  // The user's own daily scheduled task saves with source "daily_sync"; the
+  // app's daily sync switch (settings/{uid}.dailySyncPaused) stops only those.
+  const fakeSettings = (isPaused) => ({ dailySyncPaused: vi.fn().mockResolvedValue(isPaused) });
+  const SYNC_NOTE = { kind: "stuck", summary: "Coders disagree on the new codebook" };
+
+  it("record_work with source daily_sync saves the note marked daily_sync", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(false);
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => settings }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBeUndefined();
+    expect(settings.dailySyncPaused).toHaveBeenCalledWith(USER);
+    expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.objectContaining({ ...SYNC_NOTE, source: "daily_sync" }), { perDay: NOTES_PER_DAY, open: OPEN_NOTES });
+    expect(res.body.result.content[0].text).toContain(`Saved note 41 (stuck on): ${SYNC_NOTE.summary}`);
+  });
+
+  it("record_work with source daily_sync is refused while daily sync is paused, and writes nothing", async () => {
+    const notes = fakeNotes();
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => fakeSettings(true) }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBe(true);
+    expect(res.body.result.content[0].text).toBe(dailySyncPaused(`${ORIGIN}/notes`));
+    expect(res.body.result.content[0].text).toContain("The user paused daily sync in Afterword, so nothing was read or changed. Make no other Afterword calls in this run and stop.");
+    expect(notes.record).not.toHaveBeenCalled();
+  });
+
+  it("a paused daily sync still lets a chat save through, and any other source is a chat save", async () => {
+    const settings = fakeSettings(true);
+    for (const source of [undefined, "mcp", "app", "chat", "DAILY_SYNC", 7]) {
+      const notes = fakeNotes();
+      const args = source === undefined ? SYNC_NOTE : { ...SYNC_NOTE, source };
+      const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => settings }, "record_work", args, bearer);
+      expect(res.body.result.isError).toBeUndefined();
+      expect(notes.record.mock.calls[0][2]).not.toHaveProperty("source");
+    }
+    // The pause is read only for a daily-sync save.
+    expect(settings.dailySyncPaused).not.toHaveBeenCalled();
+  });
+
+  it("get_work_context and resolve_work with source daily_sync are refused while paused, before any note is read or changed", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(true);
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => settings };
+    const read = await callTool(deps, "get_work_context", { source: "daily_sync" }, bearer);
+    const resolve = await callTool(deps, "resolve_work", { id: "41", source: "daily_sync" }, bearer);
+    for (const res of [read, resolve]) {
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toBe(dailySyncPaused(`${ORIGIN}/notes`));
+    }
+    expect(settings.dailySyncPaused).toHaveBeenCalledTimes(2);
+    expect(notes.openItems).not.toHaveBeenCalled();
+    expect(notes.resolve).not.toHaveBeenCalled();
+  });
+
+  it("while daily sync is paused, chat calls without source still read, save and resolve", async () => {
+    const notes = fakeNotes();
+    const settings = fakeSettings(true);
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => settings };
+    const read = await callTool(deps, "get_work_context", {}, bearer);
+    const save = await callTool(deps, "record_work", SYNC_NOTE, bearer);
+    const resolve = await callTool(deps, "resolve_work", { id: "41" }, bearer);
+    for (const res of [read, save, resolve]) expect(res.body.result.isError).toBeUndefined();
+    expect(notes.openItems).toHaveBeenCalledWith(USER);
+    expect(notes.record).toHaveBeenCalled();
+    expect(notes.resolve).toHaveBeenCalledWith(USER, "41");
+    expect(settings.dailySyncPaused).not.toHaveBeenCalled();
+  });
+
+  it("get_work_context and resolve_work with source daily_sync work as usual while daily sync is on", async () => {
+    const notes = fakeNotes();
+    const deps = { oauth: () => liveToken(), notes: () => notes, settings: () => fakeSettings(false) };
+    expect((await callTool(deps, "get_work_context", { source: "daily_sync" }, bearer)).body.result.isError).toBeUndefined();
+    expect((await callTool(deps, "resolve_work", { id: "41", source: "daily_sync" }, bearer)).body.result.isError).toBeUndefined();
+    expect(notes.resolve).toHaveBeenCalledWith(USER, "41");
+  });
+
+  it("record_work with source daily_sync saves nothing when the pause can't be read", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const notes = fakeNotes();
+    const broken = { dailySyncPaused: vi.fn().mockRejectedValue(new Error("firestore down")) };
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, settings: () => broken }, "record_work", { ...SYNC_NOTE, source: "daily_sync" }, bearer);
+    expect(res.body.result.isError).toBe(true);
+    expect(notes.record).not.toHaveBeenCalled();
+    quiet.mockRestore();
+  });
+
   it("record_work scales the limits by the reader's invites, and names their invite link until the most", async () => {
     const notes = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) });
     const twice = fakeReferrals({ use: vi.fn().mockResolvedValue(2) });
     const a = await callTool({ oauth: () => liveToken(), notes: () => notes, referrals: () => twice }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
-    expect(twice.use).toHaveBeenCalledWith(USER);
+    expect(twice.use).toHaveBeenCalledWith(USER, expect.any(Function));
     expect(notes.record).toHaveBeenCalledWith(USER, DCR, expect.anything(), { perDay: NOTES_PER_DAY * 2, open: OPEN_NOTES * 2 });
     expect(a.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY * 2, `${ORIGIN}/invite/AbCd1234`));
     expect(a.body.result.content[0].text).toContain(`each colleague who joins Afterword through their invite link, ${ORIGIN}/invite/AbCd1234, and uses it adds half again, up to 3 times the usual.`);
@@ -1452,12 +1691,118 @@ describe("connect, save, refresh and disconnect, end to end", () => {
   });
 });
 
+// docs/designs/connect-first-onboarding.md "Screen 3": a reader signed into
+// the app with Google connects in one click, under their Firebase uid.
+describe("authorize with the app's Firebase session", () => {
+  const UID = "fIrEbAsEuId0000000000000ann1";
+  const appSession = () => ({ user: vi.fn(async (cookie) => (cookie === "good" ? { user_id: UID, email: "ann@gmail.com" } : null)) });
+  const APP = "__session=good";
+
+  it("shows the consent page as \"Continue as\" the app's account, with a way to the email code", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession, accounts: signedIn() });
+    const res = await t.call("authorize", { query: params(), cookie: `${APP}; aw_session=s` });
+    expect(res.statusCode).toBe(200);
+    expect(firebaseSession.user).toHaveBeenCalledWith("good");
+    // The app's session wins over a Neon session in the same browser.
+    expect(t.accounts.sessionUser).not.toHaveBeenCalled();
+    expect(res.body).toContain("Test App wants to connect to your Afterword account");
+    expect(res.body).toContain("Signed in as a•••@gmail.com");
+    expect(res.body).toContain('value="allow">Continue as a•••@gmail.com</button>');
+    expect(res.body).not.toContain('name="email_code"');
+    const link = /Not you\? <a href="([^"]+)">Use an email code instead<\/a>/.exec(res.body)[1].replace(/&amp;/g, "&");
+    expect(Object.fromEntries(new URL(link, ORIGIN).searchParams)).toEqual({ ...params(), email_code: "1" });
+  });
+
+  it("Allow issues the code for the Firebase uid, and record_work through the connector saves under it", async () => {
+    const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
+    const res = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow", account: hash(UID) }, headers: SAME_SITE });
+    expect(res.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(UID);
+    const tokens = (await exchange(t, { code: location(res).searchParams.get("code") })).json;
+    expect([...t.store.tokens.values()].every((row) => row.user_id === UID)).toBe(true);
+    const notes = fakeNotes();
+    const saved = await callTool({ oauth: () => t.store, notes: () => notes }, "record_work", { kind: "stuck", summary: "Kappa drops after round two" }, { authorization: `Bearer ${tokens.access_token}` });
+    expect(saved.body.result.content[0].text).toContain("Saved note 41");
+    expect(notes.record.mock.calls[0][0]).toBe(UID);
+  });
+
+  it("an expired or revoked app session, with no Neon session, is cleared and goes back to the app's sign-in once, with retry=1", async () => {
+    const t = setup({ firebaseSession: appSession(), accounts: { sessionUser: vi.fn(async () => null) } });
+    const res = await t.call("authorize", { query: params(), cookie: "__session=stale" });
+    expect(res.statusCode).toBe(303);
+    const to = new URL(res.headers.location, ORIGIN);
+    expect(to.pathname).toBe("/sign-in");
+    expect(to.searchParams.get("retry")).toBe("1");
+    expect(Object.fromEntries(new URL(to.searchParams.get("returnUrl"), ORIGIN).searchParams)).toEqual(params());
+    expect(res.headers["set-cookie"]).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+    expect(outcomes()).toEqual(["[oauth] authorize: signin redirect client=dcr"]);
+    // With no app session at all there is nothing to retry: the app may continue on its own.
+    const fresh = await t.call("authorize", { query: params(), cookie: "" });
+    expect(new URL(fresh.headers.location, ORIGIN).searchParams.has("retry")).toBe(false);
+    expect(fresh.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("when Firebase can't be reached, a Neon session still signs in; with none, the page says try again", async () => {
+    const down = { user: vi.fn(async () => Promise.reject(new Error("FIREBASE_SERVICE_ACCOUNT is not set"))) };
+    const t = setup({ firebaseSession: down });
+    const res = await t.call("authorize", { query: params(), cookie: `${APP}; aw_session=s` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("Signed in as a•••@umn.edu");
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    const alone = setup({ firebaseSession: down, accounts: { sessionUser: vi.fn(async () => null) } });
+    const unavailable = await alone.call("authorize", { query: params(), cookie: APP });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).toContain(ERRORS.unavailable);
+  });
+
+  it("an Allow for an account other than the one the consent page named gets this account's consent page, not a code", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession });
+    const shown = await t.call("authorize", { query: params(), cookie: APP });
+    const field = /name="account" value="([0-9a-f]{64})"/.exec(shown.body)[1];
+    expect(field).toBe(hash(UID));
+    // Meanwhile another tab signed in as someone else: the cookie now names Bo.
+    firebaseSession.user.mockResolvedValue({ user_id: "bOsUiD00000000000000000000b0", email: "bo@gmail.com" });
+    const posted = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), account: field, decision: "allow" }, headers: SAME_SITE });
+    expect(posted.statusCode).toBe(200);
+    expect(posted.body).toContain('value="allow">Continue as b•••@gmail.com</button>');
+    expect(t.store.createCode).not.toHaveBeenCalled();
+    const missing = await t.call("authorize", { method: "POST", cookie: APP, body: { ...params(), decision: "allow" }, headers: SAME_SITE });
+    expect(missing.statusCode).toBe(200);
+    expect(t.store.createCode).not.toHaveBeenCalled();
+  });
+
+  it("a Neon session alone still works, as the id sessionUser resolved", async () => {
+    const t = setup({ firebaseSession: appSession() });
+    const res = await t.call("authorize", { query: params() });
+    expect(res.body).toContain('value="allow">Allow</button>');
+    expect(res.body).not.toContain("Use an email code instead");
+    expect(await allow(t)).toBeTruthy();
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(USER);
+  });
+
+  it("email_code=1 skips the app's session: the Neon session's consent, carrying the flag to the Allow", async () => {
+    const firebaseSession = appSession();
+    const t = setup({ firebaseSession });
+    const res = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: `${APP}; aw_session=s` });
+    expect(firebaseSession.user).not.toHaveBeenCalled();
+    expect(res.body).toContain("Signed in as a•••@umn.edu");
+    expect(res.body).toContain('name="email_code" value="1"');
+    const posted = await t.call("authorize", { method: "POST", cookie: `${APP}; aw_session=s`, body: { ...params(), email_code: "1", decision: "allow", account: hash(USER) }, headers: SAME_SITE });
+    expect(posted.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(USER);
+  });
+});
+
 describe("outcome logs", () => {
   it("names clients by kind and allowlisted CIMD host, never by a DCR id or another address", () => {
     expect(clientLabel(CLAUDE_CODE)).toBe("cimd:claude.ai");
     expect(clientLabel(CHATGPT)).toBe("cimd:chatgpt.com");
     expect(clientLabel(CURSOR)).toBe("cimd:cursor.com");
     expect(clientLabel(GROK)).toBe("cimd:grok.com");
+    expect(clientLabel(VSCODE)).toBe("cimd:vscode.dev");
+    expect(clientLabel("https://vscode.dev/oauth/other.json")).toBe("cimd:other");
     expect(clientLabel(DCR)).toBe("dcr");
     expect(clientLabel("https://evil.example/client.json")).toBe("cimd:other");
     expect(clientLabel(null)).toBe("none");
@@ -1474,7 +1819,7 @@ describe("outcome logs", () => {
     await t.call("authorize", { method: "POST", body: { ...params(), decision: "allow" }, headers: { "sec-fetch-site": "cross-site" } });
     await t.call("authorize", { query: params({ client_id: "https://evil.example/client.json" }) });
     expect(outcomes()).toEqual([
-      "[oauth] authorize: signin shown client=dcr",
+      "[oauth] authorize: signin redirect client=dcr",
       "[oauth] authorize: consent shown client=dcr",
       "[oauth] authorize: code issued client=dcr",
       "[oauth] authorize: denied client=dcr",
@@ -1571,7 +1916,7 @@ describe("OAuth store SQL", () => {
   it("spends a code in one statement that only matches an unspent code", async () => {
     const { sql, queries } = fakeSql([{ match: /^update oauth_codes/, rows: [{ client_id: DCR, live: true }] }]);
     expect(await createOAuthStore(sql).spendCode("h")).toEqual({ code: { client_id: DCR, live: true } });
-    expect(queries[0].text).toContain("update oauth_codes set used_at = now() where code_hash = ? and used_at is null returning");
+    expect(queries.find((q) => q.text.startsWith("update oauth_codes")).text).toContain("update oauth_codes set used_at = now() where code_hash = ? and used_at is null returning");
   });
 
   it("a spent code revokes its family: the family row first, then its tokens", async () => {
@@ -1617,7 +1962,7 @@ describe("OAuth store SQL", () => {
   it("rotates a refresh token in one statement, and a revoked one revokes its family", async () => {
     const live = fakeSql([{ match: /^update oauth_tokens set revoked_at = now\(\), last_used_at/, rows: [{ family_id: "fam" }] }]);
     expect(await createOAuthStore(live.sql).rotateRefresh("h")).toEqual({ token: { family_id: "fam" } });
-    expect(live.queries[0].text).toContain("where token_hash = ? and kind = 'refresh' and revoked_at is null and expires_at > now()");
+    expect(live.queries.find((q) => q.text.startsWith("update oauth_tokens")).text).toContain("where token_hash = ? and kind = 'refresh' and revoked_at is null and expires_at > now()");
     const spent = fakeSql([{ match: /^select family_id from oauth_tokens/, rows: [{ family_id: "fam" }] }]);
     expect(await createOAuthStore(spent.sql).rotateRefresh("h")).toEqual({ reused: true });
     expect(spent.queries.at(-1).values).toEqual(["fam"]);
@@ -1668,9 +2013,11 @@ describe("/account connector card", () => {
     await accountHandler({ store: accountStore, notes: () => notes, oauth: oauthStore, env: ENV })(req({ method: "GET" }), res);
     const html = res.body;
     expect(html).toContain('<section class="subscribe connect" id="assistant"');
-    expect(html).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    // Every app adds the sign-in address, so people sign in when they add it.
+    expect(html).toContain('<p class="server"><code>https://afterword.fyi/account/mcp</code></p>');
+    expect(html).not.toContain("afterword.fyi/mcp<");
     expect(html).toContain("Customize → Connectors → Add custom connector");
-    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/mcp</code>');
+    expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/account/mcp</code>');
     expect(html).toContain("<strong>ChatGPT</strong> (Business, Enterprise or Edu)");
     expect(html).toContain("What your assistant has saved");
     expect(html).toContain("<strong>Stuck on:</strong> Kappa drops &lt;after&gt; round two");
@@ -1689,7 +2036,7 @@ describe("/account connector card", () => {
     expect(html).toContain(">Resume saving</button>");
     expect(html).toContain("Nothing saved yet.");
     expect(html).toContain("No assistant is connected.");
-    expect(html).toContain("<code>https://p.vercel.app/mcp</code>");
+    expect(html).toContain("<code>https://p.vercel.app/account/mcp</code>");
   });
 
   it("labels a registered Cursor app without treating its private-use redirect as a host", () => {
@@ -1766,5 +2113,228 @@ describe("migration 008", () => {
     expect(code).toMatch(/detail text check \(char_length\(detail\) <= 800\)/);
     expect(code).toMatch(/keywords text\[\] not null default '\{\}' check \(cardinality\(keywords\) <= 8\)/);
     expect(code).toMatch(/expires_at timestamptz not null default now\(\) \+ interval '90 days'/);
+  });
+});
+
+// docs/analytics/events.md: one connector_tool_called per tool call, and
+// connector_connected / connector_consent_denied from the OAuth flow.
+describe("PostHog events from the connector", () => {
+  const sent = (analytics) => analytics.mock.calls.map((c) => c[0]);
+  const only = (analytics) => {
+    expect(analytics).toHaveBeenCalledTimes(1);
+    return analytics.mock.calls[0][0];
+  };
+
+  it("record_work sends the kind and counts under the reader's id, never the note's words", async () => {
+    const analytics = vi.fn();
+    const notes = fakeNotes();
+    const args = { kind: "stuck", summary: "Coding interviews about flood maps", angle: "intercoder reliability", keywords: ["kappa", "thematic analysis"] };
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, analytics }, "record_work", args, bearer);
+    expect(res.body.result.content[0].text).toContain("Saved note 41");
+    const event = only(analytics);
+    expect(event).toEqual({
+      distinctId: USER,
+      event: "connector_tool_called",
+      properties: { tool: "record_work", outcome: "ok", signed_in: true, client: "dcr", assistant: null, daily_sync: false, kind: "stuck", has_angle: true, keyword_count: 2, has_project: false },
+    });
+    const json = JSON.stringify(event);
+    for (const words of ["flood maps", "intercoder", "kappa"]) expect(json).not.toContain(words);
+  });
+
+  it("a signed-out find_papers is anonymous, makes no person and counts the papers, not the words", async () => {
+    const analytics = vi.fn();
+    const find = vi.fn().mockResolvedValue([{ title: "A", authors: [], year: 2025, doi: "10.1/x", abstract: "" }, { title: "B", authors: [], year: 2025, doi: "10.1/y", abstract: "" }]);
+    await callTool({ find, analytics }, "find_papers", { about: "plain-language flood risk maps for residents" });
+    const event = only(analytics);
+    expect(event.event).toBe("connector_tool_called");
+    expect(event.distinctId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(event.distinctId).not.toBe(USER);
+    expect(event.properties).toMatchObject({ tool: "find_papers", outcome: "ok", signed_in: false, client: null, from_note: false, paper_count: 2, $process_person_profile: false });
+    expect(JSON.stringify(event)).not.toMatch(/flood|10\.1\//);
+  });
+
+  it("names a refused or failed call's outcome", async () => {
+    const limited = vi.fn();
+    await callTool({ oauth: () => liveToken(), log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }), analytics: limited }, "find_papers", { about: "flood risk maps for residents" }, bearer);
+    expect(only(limited).properties).toMatchObject({ tool: "find_papers", outcome: "limited", signed_in: true });
+
+    const down = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ openItems: vi.fn().mockRejectedValue(new Error("firestore down")) }), analytics: down }, "get_work_context", {}, bearer);
+    expect(only(down).properties).toMatchObject({ tool: "get_work_context", outcome: "unavailable" });
+
+    const paused = vi.fn();
+    const settings = () => ({ dailySyncPaused: vi.fn().mockResolvedValue(true) });
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), settings, analytics: paused }, "record_work", { kind: "stuck", summary: "Coding interviews", source: "daily_sync" }, bearer);
+    expect(only(paused).properties).toMatchObject({ tool: "record_work", outcome: "paused", daily_sync: true });
+
+    const dayFull = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) }), analytics: dayFull }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(only(dayFull).properties).toMatchObject({ outcome: "limited", limit: "day" });
+
+    const bad = vi.fn();
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: bad }, "resolve_work", { id: "not an id!" }, bearer);
+    expect(only(bad).properties).toMatchObject({ tool: "resolve_work", outcome: "tool_error", daily_sync: false });
+  });
+
+  it("a work tool called signed out from ChatGPT is signin_required, with no reader", async () => {
+    const analytics = vi.fn();
+    await callTool({ analytics }, "get_work_context", {}, {}, { "openai/userAgent": "ChatGPT" });
+    const event = only(analytics);
+    expect(event.properties).toMatchObject({ tool: "get_work_context", outcome: "signin_required", signed_in: false, $process_person_profile: false });
+  });
+
+  it("search_library and forget_work send their counts", async () => {
+    const analytics = vi.fn();
+    const library = () => ({ search: vi.fn().mockResolvedValue([{ title: "Saved", kind: "paper", url: "https://doi.org/10.1/z" }]) });
+    await callTool({ oauth: () => liveToken(), library, analytics }, "search_library", { query: "flood maps" }, bearer);
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes({ forget: vi.fn().mockResolvedValue(3) }), analytics }, "forget_work", { all: true }, bearer);
+    const [search, forget] = sent(analytics);
+    expect(search.properties).toMatchObject({ tool: "search_library", outcome: "ok", has_query: true, has_note_id: false, result_count: 1 });
+    expect(JSON.stringify(search)).not.toMatch(/flood|10\.1\//);
+    expect(forget.properties).toMatchObject({ tool: "forget_work", outcome: "ok", all: true, deleted_count: 3 });
+  });
+
+  it("a broken or stuck analytics call never fails or holds up the tool", async () => {
+    const throws = vi.fn(() => {
+      throw new Error("posthog exploded");
+    });
+    const ok = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: throws }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(ok.body.result.isError).not.toBe(true);
+    expect(ok.body.result.content[0].text).toContain("Saved note 41");
+
+    const never = vi.fn(() => new Promise(() => {}));
+    const answered = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: never }, "get_work_context", {}, bearer);
+    expect(answered.status).toBe(200);
+    expect(never).toHaveBeenCalledTimes(1);
+  });
+
+  it("the meta field the tools use for analytics never reaches the client", async () => {
+    const res = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: vi.fn() }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(res.body.result.meta).toBeUndefined();
+    expect(res.body.result.failed).toBeUndefined();
+  });
+
+  it("the call that counts the reader's referral sends referral_counted", async () => {
+    const analytics = vi.fn();
+    const referrals = () => fakeReferrals({ use: vi.fn(async (_id, onCounted) => (onCounted(), 1.5)) });
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), referrals, analytics }, "record_work", { kind: "stuck", summary: "Coding interviews" }, bearer);
+    expect(sent(analytics).map((e) => e.event)).toEqual(["referral_counted", "connector_tool_called"]);
+    expect(sent(analytics)[0]).toEqual({ distinctId: USER, event: "referral_counted", properties: {} });
+  });
+
+  it("connector_connected fires once, when a code becomes the first tokens, and Cancel sends connector_consent_denied", async () => {
+    const t = setup();
+    const tokens = (await exchange(t, { code: await allow(t) })).json;
+    expect(sent(t.analytics)).toEqual([{ distinctId: USER, event: "connector_connected", properties: { client: "dcr" } }]);
+    await refresh(t, tokens.refresh_token);
+    expect(t.analytics).toHaveBeenCalledTimes(1);
+
+    const denied = setup();
+    const res = await denied.call("authorize", { method: "POST", body: { ...params(), decision: "cancel", account: hash(USER) }, headers: SAME_SITE });
+    expect(location(res).searchParams.get("error")).toBe("access_denied");
+    expect(sent(denied.analytics)).toEqual([{ distinctId: USER, event: "connector_consent_denied", properties: { client: "dcr" } }]);
+  });
+});
+
+// The Claude Connectors Directory reviewer (src/reviewer.js): the whole
+// connect flow a signed-out reviewer takes, with the fixed code and no inbox,
+// and the connector refusing that account once the variables are unset. The
+// address and code are made up; the real ones live only in Vercel.
+describe("directory reviewer connect flow", () => {
+  const EMAIL = "reviewer@example.org";
+  const CODE = "246810";
+  const REVIEWER_ENV = { REVIEWER_EMAIL: EMAIL, REVIEWER_CODE: CODE, FIREBASE_WEB_API_KEY: "test-web-key" };
+  const NOTE = { id: "note_intercoder", kind: "stuck", summary: "Stuck on intercoder reliability in reflexive thematic analysis", detail: null, angle: null, keywords: [], project: null, created_at: new Date("2026-11-30T12:00:00Z") };
+
+  // Firebase Admin, enough for the reviewer's user and one minted session cookie.
+  function reviewerFirebase() {
+    const minted = new Set();
+    return {
+      getUser: vi.fn(async () => ({ uid: REVIEWER_UID, email: EMAIL, emailVerified: true, disabled: false })),
+      createCustomToken: vi.fn(async () => "custom-token"),
+      verifyIdToken: vi.fn(async () => ({ uid: REVIEWER_UID, email: EMAIL, email_verified: true, auth_time: Date.now() / 1000 })),
+      createSessionCookie: vi.fn(async () => {
+        minted.add("reviewer-cookie");
+        return "reviewer-cookie";
+      }),
+      verifySessionCookie: vi.fn(async (cookie) => {
+        if (!minted.has(cookie)) throw Object.assign(new Error("bad cookie"), { code: "auth/argument-error" });
+        return { uid: REVIEWER_UID, email: EMAIL, email_verified: true };
+      }),
+    };
+  }
+
+  async function connectAsReviewer() {
+    const firebase = reviewerFirebase();
+    const session = createFirebaseSession({ auth: firebase });
+    const t = setup({ firebaseSession: session, accounts: { sessionUser: vi.fn(async () => null) } });
+
+    const signedOut = await t.call("authorize", { query: params(), cookie: "" });
+    expect(signedOut.statusCode).toBe(303);
+    expect(signedOut.headers.location).toMatch(/^\/sign-in\?returnUrl=/);
+
+    // The app's "Use an email code instead".
+    const form = await t.call("authorize", { query: { ...params(), email_code: "1" }, cookie: "" });
+    const returnTo = /name="return_to" value="([^"]+)"/.exec(form.body)[1].replace(/&amp;/g, "&");
+
+    const neon = { sendCode: vi.fn(), signIn: vi.fn() };
+    const codes = { logCodeRequest: vi.fn().mockResolvedValue({ id: 1, limited: false }), markSent: vi.fn(), reserveCodeAttempt: vi.fn().mockResolvedValue({ id: 1, count: 1 }), releaseCodeAttempt: vi.fn(), follow: vi.fn() };
+    const asked = fakeRes();
+    await signupHandler({ store: () => codes, auth: () => neon, env: REVIEWER_ENV })(req({ method: "POST", cookie: "", body: { email: EMAIL, mode: "signin", return_to: returnTo } }), asked);
+    expect(asked.statusCode).toBe(200);
+    expect(asked.body).toContain("6-digit code");
+
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ idToken: "id-token" })));
+    const verified = fakeRes();
+    const reviewerSignIn = createReviewerSignIn({ auth: firebase, session, fetchImpl });
+    await verifyHandler({ store: () => codes, auth: () => neon, env: REVIEWER_ENV, reviewerSignIn, track: vi.fn() })(
+      req({ method: "POST", cookie: "", body: { email: EMAIL, code: CODE, mode: "signin", return_to: returnTo } }),
+      verified
+    );
+    expect(verified.statusCode).toBe(303);
+    expect(neon.sendCode).not.toHaveBeenCalled();
+    expect(neon.signIn).not.toHaveBeenCalled();
+    expect(codes.follow).not.toHaveBeenCalled();
+    const cookie = verified.headers["set-cookie"].split(";")[0];
+    expect(cookie).toBe("__session=reviewer-cookie");
+
+    const back = Object.fromEntries(new URL(verified.headers.location, ORIGIN).searchParams);
+    expect(back).toEqual(params());
+    const consent = await t.call("authorize", { query: back, cookie });
+    expect(consent.statusCode).toBe(200);
+    expect(consent.body).toContain('value="allow">Continue as r•••@example.org</button>');
+
+    const allowed = await t.call("authorize", { method: "POST", cookie, body: { ...params(), decision: "allow", account: hash(REVIEWER_UID) }, headers: SAME_SITE });
+    expect(allowed.statusCode).toBe(303);
+    expect(t.store.createCode.mock.calls[0][0].userId).toBe(REVIEWER_UID);
+    const tokens = (await exchange(t, { code: location(allowed).searchParams.get("code") })).json;
+    return { t, bearerHeader: { authorization: `Bearer ${tokens.access_token}` } };
+  }
+
+  it("connects with the fixed code and no email, and the tools read the reviewer's own notes", async () => {
+    const { t, bearerHeader } = await connectAsReviewer();
+    const notes = fakeNotes({ openItems: vi.fn().mockResolvedValue([NOTE]) });
+    const res = await callTool({ oauth: () => t.store, notes: () => notes, env: REVIEWER_ENV }, "get_work_context", {}, bearerHeader);
+    expect(res.status).toBe(200);
+    expect(res.body.result.content[0].text).toContain("Stuck on intercoder reliability");
+    expect(notes.openItems).toHaveBeenCalledWith(REVIEWER_UID);
+  });
+
+  it("with the variables unset, the reviewer's existing connection stops working", async () => {
+    const { t, bearerHeader } = await connectAsReviewer();
+    const notes = fakeNotes();
+    for (const env of [{}, { ...REVIEWER_ENV, REVIEWER_CODE: "" }]) {
+      const res = await callTool({ oauth: () => t.store, notes: () => notes, env }, "get_work_context", {}, bearerHeader);
+      expect(res.status).toBe(401);
+    }
+    expect(notes.openItems).not.toHaveBeenCalled();
+    expect(outcomes().some((line) => line.includes("reason=reviewer_off"))).toBe(true);
+  });
+
+  it("other readers' tokens are untouched by the reviewer variables", async () => {
+    const notes = fakeNotes();
+    const res = await callTool({ oauth: () => liveToken(), notes: () => notes, env: {} }, "get_work_context", {}, bearer);
+    expect(res.status).toBe(200);
+    expect(notes.openItems).toHaveBeenCalledWith(USER);
   });
 });

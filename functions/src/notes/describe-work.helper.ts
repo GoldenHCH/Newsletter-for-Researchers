@@ -1,5 +1,5 @@
 import { trimToWords } from '../brief/explain.helper';
-import { noteKinds } from '../shared/note.constants';
+import { noteKinds, noteSources, noteStatuses } from '../shared/note.constants';
 import { describeWorkConfig, describeWorkPatterns, describeWorkPrompts } from './notes.constants';
 import { IDescribeWorkDraft } from './notes.interfaces';
 
@@ -89,6 +89,25 @@ export function normalizeDraft(draft: IDescribeWorkDraft): Afterword.Types.IDesc
     ...(angle ? { angle } : {}),
     keywords: angle ? normalizeKeywords(draft.keywords) : [],
     ...(project ? { project } : {}),
+  };
+}
+
+export function buildAppNote(
+  userId: string,
+  draft: Afterword.Types.IDescribeWorkResponse['note'],
+  createdAt: Afterword.Firestore.Timestamp,
+): Afterword.Firestore.Note.INote {
+  return {
+    userId,
+    kind: draft.kind,
+    summary: draft.summary,
+    ...(draft.detail ? { detail: draft.detail } : {}),
+    ...(draft.angle ? { angle: draft.angle } : {}),
+    keywords: draft.keywords ?? [],
+    ...(draft.project ? { project: draft.project } : {}),
+    status: noteStatuses.OPEN,
+    source: noteSources.APP,
+    createdAt,
   };
 }
 

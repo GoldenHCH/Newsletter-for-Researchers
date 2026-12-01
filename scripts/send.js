@@ -7,6 +7,7 @@ import slugsData from "../slugs.json" with { type: "json" };
 import papersData from "../papers.json" with { type: "json" };
 import abstractsData from "../abstracts.json" with { type: "json" };
 import { nextBriefing } from "../src/accounts.js";
+import { alias as aliasPerson, emailTokenId, posthogClient, track as trackEvent } from "../src/analytics.js";
 import { publicSlugEntries } from "../src/publicAuthors.js";
 import { buildProfiles } from "../src/profile.js";
 import { getJson } from "../src/openalex.js";
@@ -48,6 +49,12 @@ import {
 // and sends/used.json, the papers each reader has been sent, by send date.
 // A run on Neon readers also merges links.json into email-links.json, which
 // api/email-open.js reads: commit and deploy it before sending.
+// For each reader's new email (not --redo, not a trial) it also tells PostHog
+// (docs/analytics/events.md): briefing_email_written with the idea count and
+// kinds, and an alias from the email's link token (email:<token>) to the
+// reader's uid, so api/email-open.js's clicks land on the reader. Golden
+// sends the emails by hand, so "written" is as close to "sent" as the code
+// gets. Needs POSTHOG_PROJECT_TOKEN in .env.local; without it nothing is sent.
 // Needs OPENAI_API_KEY, DATABASE_URL (unless --readers), history.json for
 // author readers (npm run history) and, optionally, OPENALEX_API_KEY and
 // fulltext.json.
@@ -194,7 +201,7 @@ function dryRun({ opts, readers, window, profiles, log }) {
   log(`\n[send] would write ${sendPaths(opts.root ?? ROOT, opts.date, Boolean(opts.readersFile)).dir}`);
 }
 
-// deps: { loadReaders, ask, embed, openalex, profiles, fulltext, rng(id), log, now, privacyV2At }
+// deps: { loadReaders, ask, embed, openalex, profiles, fulltext, rng(id), log, now, privacyV2At, track, alias }
 export async function runSend(opts, deps) {
   const log = deps.log ?? console.log;
   const root = opts.root ?? ROOT;
@@ -255,12 +262,26 @@ export async function runSend(opts, deps) {
     used[reader.id] = { ...used[reader.id], [opts.date]: shown(entry.set).map((s) => s.idea.paper.key) };
     // Saved after every reader, so a stopped run keeps its progress.
     await writeOutputs(paths, state, used);
+    if (!trial && !opts.redo) await report(entry, deps);
     const kinds = shown(entry.set).map((s) => `${s.idea.kind}${s.idea.fallback ? "*" : ""}`);
     log(`[send] ${i + 1}/${readers.length} ${reader.id}: ${kinds.length} idea(s) [${kinds.join(", ")}]${entry.set.excluded ? ", excluded from comparison" : ""}`);
   }
   log(`[send] wrote ${paths.dir}${paths.deployLinks ? ` and merged links into ${paths.deployLinks}` : ""}`);
   if (failed.length) log(`[send] skipped (rerun with --only ${failed.join(",")}): ${failed.join(", ")}`);
   return { dir: paths.dir, state, failed };
+}
+
+// briefing_email_written and the token alias for one reader's new email.
+// PostHog's failures are logged by src/analytics.js and never stop the run.
+async function report(entry, deps) {
+  const ideas = shown(entry.set).map((s) => s.idea);
+  const userId = entry.reader.id;
+  await (deps.alias ?? aliasPerson)({ userId, alias: emailTokenId(entry.token) });
+  await (deps.track ?? trackEvent)({
+    distinctId: userId,
+    event: "briefing_email_written",
+    properties: { idea_count: ideas.length, kinds: ideas.map((i) => i.kind), fallback_count: ideas.filter((i) => i.fallback).length, author: Boolean(entry.reader.slug) },
+  });
 }
 
 async function main() {
@@ -318,6 +339,7 @@ async function main() {
     profiles: profiles ?? {},
     fulltext: await readJson(path.join(ROOT, "fulltext.json"), {}),
   });
+  await posthogClient()?.shutdown();
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

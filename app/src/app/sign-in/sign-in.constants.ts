@@ -1,26 +1,34 @@
 export const signInCopy = {
-  HEADLINE: 'Reading for what you are stuck on, in the order that helps.',
-  TAGLINE: 'Tell your assistant what you are stuck on. Each week, Afterword sends the papers and posts that help, in the order to read them.',
+  HEADLINE: 'A research coworker that reads the literature, so you don’t miss the paper your work needs.',
+  TAGLINE: 'Tell Afterword what you’re working on. It finds and screens the papers, and each week sends you the ones worth reading, in the order to read them.',
   GOOGLE: 'Continue with Google',
-  DEMO: 'Use the demo account',
-  DEMO_SUBMIT: 'Sign in',
-  DEMO_EMAIL: 'demo@afterword.fyi',
-  DEMO_HINT: 'Trying it out? The demo account already has notes and a briefing.',
+  EMAIL_CODE: 'Use an email code instead',
   SAMPLE_KICKER: 'Sample briefing',
-  PASSWORD_HINT: 'Password is in the submission notes.',
   SAMPLE_NOTE_LABEL: 'Stuck on',
   SAMPLE_NOTE: 'Intercoder reliability in reflexive thematic analysis of my interview transcripts.',
   STEPS_LABEL: 'How it works',
   ERROR_GENERIC: 'We could not sign you in. Please try again.',
-  ERROR_CREDENTIALS: 'That email and password did not match. Please check them and try again.',
   ERROR_NETWORK: 'We could not reach the sign-in service. Check your connection and try again.',
+  ERROR_UNVERIFIED_EMAIL: 'Your Google account’s email address is not verified, so it cannot connect an assistant. Use an email code instead.',
+  ERROR_CONNECT: 'We could not connect your assistant just now. Please try again.',
 } as const;
 
 export const ignoredSignInErrorCodes = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'] as const;
 
+export const serverReturn = {
+  PATHS: ['/oauth/authorize'],
+  EMAIL_CODE_PARAM: 'email_code',
+  RETRY_PARAM: 'retry',
+  SIGN_OUT_PARAM: 'signout',
+  AUTO_CONTINUE_KEY: 'aw-server-return-at',
+  AUTO_CONTINUE_WINDOW_MS: 60_000,
+  UNVERIFIED_EMAIL: 'unverified_email',
+  NETWORK_ERROR: 'auth/network-request-failed',
+} as const;
+
 export const signInSteps = [
-  'Your assistant notes what you are stuck on as you work.',
-  'Each week, Afterword finds papers and posts that answer it.',
+  'Tell Afterword what you’re working on, through your assistant or here.',
+  'It finds and screens the papers, and each week sends you the ones worth reading.',
   'You read them in order, save what helps, and your assistant can search it.',
 ] as const;
 

@@ -25,6 +25,10 @@ import {
   safeReturnTo,
   sameResource,
 } from "./oauth.js";
+import { renderUnverifiedPage } from "./accountPages.js";
+import { trackLater } from "./analytics.js";
+import { FIREBASE_SESSION_COOKIE, defaultFirebaseSession, firebaseSessionCookie } from "./firebaseSession.js";
+import { isUnverified } from "./identity.js";
 import { renderConnectErrorPage, renderConnectSignInPage, renderConsentPage } from "./oauthPages.js";
 
 // Token calls, on average, between purges of expired codes and tokens.
@@ -42,7 +46,7 @@ export const PURGE_EVERY = 20;
 //   GET  /.well-known/oauth-protected-resource[/mcp|/account/mcp]  resource  RFC 9728
 //   GET  /.well-known/oauth-authorization-server      server        RFC 8414
 //   POST /oauth/register                              register      RFC 7591, public clients only
-//   GET  /oauth/authorize                             authorize     sign in, then the consent page
+//   GET  /oauth/authorize                             authorize     sign in, then the consent page (see "Who is signing in")
 //   POST /oauth/authorize                             authorize     the reader's Allow or Cancel
 //   POST /oauth/token                                 token         form-encoded, RFC 6749
 //
@@ -52,17 +56,40 @@ export const PURGE_EVERY = 20;
 // the app with error, state and iss; a cross-site post and a server fault
 // stay as pages of ours.
 //
+// Who is signing in, for authorize (docs/designs/connect-first-onboarding.md,
+// "Screen 3"): the app's Firebase session (__session, src/firebaseSession.js)
+// first, so a reader already signed into the app with Google sees "Continue
+// as …" and the code is issued for their Firebase uid. Then a Neon session
+// (aw_session), whose id src/accounts.js sessionUser resolves to the uid.
+// With neither, the reader goes to the app's /sign-in?returnUrl=<this
+// request>, which sets __session and comes back. email_code=1 (the app's "Use
+// an email code instead") skips the Firebase session and shows the 6-digit
+// email-code form instead, for a reader with no app account; it is carried
+// through the code sign-in and the consent form so both ends agree.
+// A __session that fails to verify is cleared, and the redirect to /sign-in
+// carries retry=1 so the app waits for a click instead of looping. If
+// Firebase can't be reached at all, a Neon session still signs in.
+//
 // Each request logs one line for its outcome, so a failed connection can be
 // traced in Vercel's runtime logs:
-//   [oauth] authorize: consent shown | signin shown | code issued | denied | error=<code> client=<label>
+//   [oauth] authorize: consent shown | signin redirect | signin shown | code issued | denied | error=<code> client=<label>
 //   [oauth] token: grant=<grant_type> client=<label> ok | error=<code> [reason=<why>]
 //   [oauth] register: ok assistant=<anthropic|openai|cursor|none> | limited | error=<code>
 // The client is named by clientLabel (src/oauth.js): its kind, plus the host
 // for allowlisted CIMD hosts. Codes, tokens, verifiers, state, IP
 // addresses and emails are never logged.
+//
+// PostHog (docs/analytics/events.md) gets connector_connected when a code is
+// exchanged for the first tokens (the connection is complete), and
+// connector_consent_denied when the reader presses Cancel. Both are keyed by
+// the reader's uid and name the app by clientLabel; neither waits.
 
 const GRANT_TYPES = ["authorization_code", "refresh_token"];
 const AUTHORIZE_PARAMS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
+// Our own fields on an authorize request: sign in with the email code, and
+// (on the consent form) the hash of the account the page named.
+export const EMAIL_CODE = "email_code";
+export const ACCOUNT = "account";
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 // The consent page must not load in someone else's frame (clickjacking).
 const PAGE_HEADERS = { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'", "Referrer-Policy": "no-referrer" };
@@ -89,12 +116,21 @@ const authorizeQuery = (params) =>
 export function createOAuthHandler({
   store = () => defaultOAuthStore(),
   accounts = () => defaultStore(),
+  firebaseSession = () => defaultFirebaseSession(env),
   fetchMetadata = (clientId) => fetchClientMetadata(clientId),
   ranges = defaultRanges(),
   env = process.env,
   now = Date.now,
   random = Math.random,
+  analytics = trackLater,
 } = {}) {
+  const report = (event, userId, clientId) => {
+    try {
+      analytics({ distinctId: userId, event, properties: { client: clientLabel(clientId) } });
+    } catch (err) {
+      console.error(`[oauth] analytics: ${err.message}`);
+    }
+  };
   // The app behind a client_id: a fresh-enough CIMD document (fetched again
   // after 24 hours) or a DCR registration. { error } is the ERRORS key.
   async function resolveClient(db, clientId) {
@@ -157,18 +193,60 @@ export function createOAuthHandler({
     // The cookie is SameSite=Lax, so another site can't post with it; the post
     // must also say it came from this site (src/accounts.js sameOriginPost).
     if (post && !sameOriginPost(req)) return page(403, "crossSite");
-    const user = await accounts().sessionUser(readCookie(req, SESSION_COOKIE));
-    if (!user) {
-      const returnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery(params)}`);
-      log("signin shown");
-      return send(res, 200, { html: renderConnectSignInPage({ client, returnTo }), headers: PAGE_HEADERS });
+    const emailCode = one(source[EMAIL_CODE]) === "1";
+    const appCookie = emailCode ? "" : readCookie(req, FIREBASE_SESSION_COOKIE);
+    let appUser = null;
+    let appDown = false;
+    if (appCookie) {
+      try {
+        appUser = await firebaseSession().user(appCookie);
+      } catch (err) {
+        // Firebase Admin couldn't load or answer: a Neon session, if there is one, still signs in.
+        console.error(`[oauth] app session: ${err.message}`);
+        appDown = true;
+      }
     }
+    // A __session that was sent and didn't verify (expired, revoked, signed
+    // out elsewhere) is cleared, whatever happens next.
+    const staleApp = Boolean(appCookie) && !appUser && !appDown;
+    const headers = staleApp ? { ...PAGE_HEADERS, "Set-Cookie": firebaseSessionCookie("") } : PAGE_HEADERS;
+    const user = appUser ?? (await accounts().sessionUser(readCookie(req, SESSION_COOKIE)));
+    if (!user) {
+      if (appDown) throw new Error("the app's session can't be checked and there is no Neon session");
+      const returnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery(params)}`);
+      if (!emailCode && returnTo) {
+        log("signin redirect");
+        // retry=1 after a cookie that failed: the app shows its Google button
+        // instead of continuing on its own, so a cookie this server can't
+        // verify sends the reader round once, not in a loop.
+        return redirect(res, `/sign-in?returnUrl=${encodeURIComponent(returnTo)}${staleApp ? "&retry=1" : ""}`, headers);
+      }
+      log("signin shown");
+      const codeReturnTo = safeReturnTo(`/oauth/authorize?${authorizeQuery({ ...params, [EMAIL_CODE]: "1" })}`);
+      return send(res, 200, { html: renderConnectSignInPage({ client, returnTo: codeReturnTo }), headers });
+    }
+    // The consent page carries a hash of the account it names; an Allow for
+    // another account (the reader switched accounts in another tab meanwhile)
+    // gets this account's consent page instead of a code.
+    const account = hash(user.user_id);
+    const consent = () => {
+      const formParams = { ...params, [EMAIL_CODE]: emailCode ? "1" : null, [ACCOUNT]: account };
+      const emailCodeUrl = appUser ? safeReturnTo(`/oauth/authorize?${authorizeQuery({ ...params, [EMAIL_CODE]: "1" })}`) : null;
+      return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params: formParams, continueAs: Boolean(appUser), emailCodeUrl }), headers });
+    };
     if (!post) {
       log("consent shown");
-      return send(res, 200, { html: renderConsentPage({ client, email: user.email, redirectUri: params.redirect_uri, params }), headers: PAGE_HEADERS });
+      return consent();
     }
 
-    if (one(readBody(req).decision) !== "allow") return fail("access_denied", "The reader chose Cancel");
+    if (one(readBody(req).decision) !== "allow") {
+      report("connector_consent_denied", user.user_id, client.client_id);
+      return fail("access_denied", "The reader chose Cancel");
+    }
+    if (one(source[ACCOUNT]) !== account) {
+      log("consent shown reason=account_changed");
+      return consent();
+    }
     const code = newSecret();
     await db.createCode({
       codeHash: hash(code),
@@ -252,6 +330,7 @@ export function createOAuthHandler({
     const { issued } = await db.issueTokens({ ...grant, accessHash: hash(access), refreshHash: hash(refresh) });
     if (!issued) return fail(400, "invalid_grant", "This connection was revoked. Connect the app again", "revoked");
     log("ok");
+    if (p.grant_type === "authorization_code") report("connector_connected", grant.userId, grant.clientId);
     return send(res, 200, {
       json: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: grant.scope },
       headers: { ...CORS, Pragma: "no-cache" },
@@ -316,6 +395,8 @@ export function createOAuthHandler({
     } catch (err) {
       console.error(`[oauth] ${route}: ${err.message}`);
       if (res.headersSent) return;
+      // An unverified app account holds the reader's email (src/identity.js): say so, don't fail as if we were down.
+      if (route === "authorize" && isUnverified(err)) return send(res, 409, { html: renderUnverifiedPage(), headers: PAGE_HEADERS });
       if (route === "authorize") return send(res, 503, { html: renderConnectErrorPage(ERRORS.unavailable), headers: PAGE_HEADERS });
       return send(res, 503, { json: { error: "temporarily_unavailable", error_description: "Try again in a minute" }, headers: CORS });
     }

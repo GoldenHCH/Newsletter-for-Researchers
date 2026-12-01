@@ -14,6 +14,14 @@ import path from "node:path";
 // process gets a scrubbed environment: none of this project's secrets
 // (DATABASE_URL, FIREBASE_SERVICE_ACCOUNT, RESEND_API_KEY, ...) reach it, and a
 // project-level NODE_ENV=production can't make yarn skip devDependencies.
+//
+// The one value that does reach the app is PostHog's project token, and only
+// as a build-time constant (ng build --define POSTHOG_PROJECT_TOKEN), never
+// as an environment variable: the app's AnalyticsService starts posthog-js
+// with it in production builds (docs/analytics/events.md). It is PostHog's
+// public, write-only key, and it is passed only when it has the phc_ shape,
+// so nothing else can be smuggled into the bundle through it. Without it (a
+// local or preview build) the app sends nothing.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const APP_DIR = path.join(ROOT, "app");
@@ -42,11 +50,19 @@ export function unexpectedOutput(files) {
   return files.filter((f) => !ALLOWED_OUTPUT.some((re) => re.test(f)));
 }
 
+const POSTHOG_TOKEN = /^phc_[A-Za-z0-9_-]+$/;
+
+// ng build's --define for PostHog's token, or none.
+export function analyticsDefine(env = process.env) {
+  const token = env.POSTHOG_PROJECT_TOKEN?.trim();
+  return token && POSTHOG_TOKEN.test(token) ? ["--define", `POSTHOG_PROJECT_TOKEN=${JSON.stringify(token)}`] : [];
+}
+
 // The yarn commands, run from the repo root with --cwd app.
-export function yarnSteps(appDir = APP_DIR) {
+export function yarnSteps(appDir = APP_DIR, env = process.env) {
   return [
     ["-y", YARN, "--cwd", appDir, "install", "--frozen-lockfile", "--ignore-scripts"],
-    ["-y", YARN, "--cwd", appDir, "build"],
+    ["-y", YARN, "--cwd", appDir, "build", ...analyticsDefine(env)],
   ];
 }
 

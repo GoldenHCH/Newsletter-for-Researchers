@@ -103,12 +103,12 @@ describe("codes, links and cookies", () => {
 });
 
 describe("the referral store", () => {
-  const owner = (email = "golden@byu.edu", user_id = USER) => ({ "select a.user_id, u.email from accounts": () => [{ user_id, email }] });
+  const owner = (email = "golden@byu.edu", user_id = USER) => ({ "select a.user_id, coalesce(u.email, a.email) as email from accounts": () => [{ user_id, email }] });
 
   it("records a new account as the code owner's referral", async () => {
     const { sql, queries } = fakeSql({ ...owner(), "insert into referrals": () => [{ referee_id: FRIEND }] });
     expect(await createReferralStore(sql).attribute(FRIEND, CODE, "Bo@UMN.edu")).toBe(true);
-    expect(queries[0].values).toEqual([CODE]);
+    expect(queries[0].values).toEqual([CODE, CODE]);
     expect(queries[1].text).toContain("on conflict do nothing returning referee_id");
     expect(queries[1].values).toEqual([FRIEND, USER, hash("bo@umn.edu")]);
   });
@@ -134,6 +134,16 @@ describe("the referral store", () => {
     expect(await createReferralStore(sql).use(USER)).toBe(2);
     expect(queries).toHaveLength(1);
     expect(queries[0].text).toContain("update referrals set counted_at = now() where referee_id = ? and counted_at is null");
+  });
+
+  it("use calls onCounted only when this call counted the referral (api/mcp.js sends referral_counted)", async () => {
+    const onCounted = vi.fn();
+    const first = fakeSql({ with: () => [{ counted: 0, invited: true, just_counted: true }] });
+    expect(await createReferralStore(first.sql).use(USER, onCounted)).toBe(1.5);
+    expect(onCounted).toHaveBeenCalledTimes(1);
+    const again = fakeSql({ with: () => [{ counted: 0, invited: true, just_counted: false }] });
+    await createReferralStore(again.sql).use(USER, onCounted);
+    expect(onCounted).toHaveBeenCalledTimes(1);
   });
 
   it("code makes one on first need and keeps it after", async () => {
@@ -262,10 +272,13 @@ describe.skipIf(!process.env.DATABASE_URL)("referrals in Postgres", () => {
       expect(await referrals.attribute(self, code, `inviter${tag}+x@gmail.com`)).toBe(false);
 
       expect(await referrals.summary(inviter)).toMatchObject({ code, counted: 0, waiting: 1, invited: false, multiplier: 1 });
-      expect(await referrals.use(inviter)).toBe(1);
-      expect(await referrals.use(friend)).toBe(1.5);
+      const onCounted = vi.fn();
+      expect(await referrals.use(inviter, onCounted)).toBe(1);
+      expect(await referrals.use(friend, onCounted)).toBe(1.5);
+      expect(onCounted).toHaveBeenCalledTimes(1);
       expect(await referrals.summary(inviter)).toMatchObject({ counted: 1, waiting: 0, multiplier: 1.5 });
-      expect(await referrals.use(friend)).toBe(1.5);
+      expect(await referrals.use(friend, onCounted)).toBe(1.5);
+      expect(onCounted).toHaveBeenCalledTimes(1);
       expect(await referrals.use(inviter)).toBe(1.5);
     } finally {
       await sql`delete from neon_auth."user" where id = any(${[inviter, friend, alias, self]}::uuid[])`;

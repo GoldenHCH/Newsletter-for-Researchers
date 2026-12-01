@@ -1,0 +1,14 @@
+:host {
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 599.98px) {
+  :host(.copy-prominent) {
+    display: block;
+  }
+
+  :host(.copy-prominent) .copy-button {
+    width: 100%;
+  }
+}

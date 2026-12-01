@@ -1,20 +1,18 @@
-import { Injectable } from '@angular/core';
-import {
-  GoogleAuthProvider,
-  User,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
+import { Injectable, inject } from '@angular/core';
+import { GoogleAuthProvider, User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Observable, distinctUntilChanged, map, shareReplay } from 'rxjs';
 
 import { auth, firestore } from '../firebase';
 import { collections } from '../firebase.constants';
+import { analyticsEvents } from './analytics.constants';
+import { AnalyticsService } from './analytics.service';
+import { serverSession } from './auth.constants';
+import { signOutEverywhere } from './auth.helper';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly _analyticsService = inject(AnalyticsService);
   private _profileEnsuredForUid: string | null = null;
 
   public readonly user$: Observable<User | null> = new Observable<User | null>((subscriber) =>
@@ -37,11 +35,29 @@ export class AuthService {
   public async signInWithGoogle(): Promise<void> {
     const credential = await signInWithPopup(auth, new GoogleAuthProvider());
     await this._completeSignIn(credential.user);
+    this._analyticsService.capture(analyticsEvents.SIGNED_IN, { method: 'google' });
   }
 
-  public async signInWithDemo(email: string, password: string): Promise<void> {
-    const credential = await signInWithEmailAndPassword(auth, email, password);
-    await this._completeSignIn(credential.user);
+  public async startServerSession(): Promise<void> {
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw Object.assign(new Error('Not signed in'), { code: 'no_token' });
+    }
+
+    const idToken = await user.getIdToken();
+    const response = await fetch(serverSession.URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+
+      throw Object.assign(new Error(`Session refused: ${response.status}`), { code: body.error ?? 'unavailable' });
+    }
   }
 
   public async ensureProfile(user: User): Promise<void> {
@@ -55,7 +71,11 @@ export class AuthService {
 
   public async signOut(): Promise<void> {
     this._profileEnsuredForUid = null;
-    await signOut(auth);
+    this._analyticsService.reset();
+    await signOutEverywhere(
+      () => fetch(serverSession.URL, { method: 'DELETE', credentials: 'same-origin' }),
+      () => signOut(auth),
+    );
   }
 
   private async _completeSignIn(user: User): Promise<void> {

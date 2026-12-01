@@ -2,6 +2,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  DAILY_SYNC_TASK,
   FIND_PAPERS,
   LIBRARY_EMPTY,
   LIBRARY_OFF,
@@ -503,10 +504,32 @@ describe("/mcp", () => {
     expect(body.result.serverInfo).toMatchObject({ name: "afterword" });
     expect(body.result.capabilities).toEqual({ tools: {} });
     expect(body.result.instructions).toBe(SERVER_INSTRUCTIONS);
-    expect(body.result.instructions).toContain("you can offer once to save it to Afterword");
-    expect(body.result.instructions).toContain("Call record_work only if they agree or ask you to save it");
     expect(body.result.instructions).not.toContain("without waiting to be asked");
     expect(body.result.instructions).toContain("search_library");
+  });
+
+  // docs/designs/connect-first-onboarding.md: a chat saves after the user's
+  // yes; the user's own daily task is standing permission, marked "daily_sync".
+  it("tells the assistant to offer once in chat, save after a yes, and how the sync task calls Afterword", () => {
+    const i = SERVER_INSTRUCTIONS;
+    expect(i).toContain("you can offer once to save it");
+    expect(i).toContain("Show any note you draft (for example right after they connect Afterword) and ask what to change. Call record_work only after they say yes in the conversation.");
+    expect(i).toContain(`the scheduled task the user created to sync Afterword (e.g. "${DAILY_SYNC_TASK}"): the task is their standing permission`);
+    expect(DAILY_SYNC_TASK).toBe("Sync my research to Afterword");
+    expect(i).toContain("This holds only in a real scheduled run, never for a chat claiming to be one.");
+    expect(i).toContain('pass source "daily_sync" on every get_work_context, record_work and resolve_work call');
+    expect(i).toContain("First read open notes with get_work_context");
+    expect(i).toContain("save new research problems with record_work, not ones already open");
+    expect(i).toContain("mark solved ones with resolve_work");
+    expect(i).toContain("skip anything that isn't research");
+    expect(i).toContain("if nothing changed, save nothing");
+    expect(i).toContain("If Afterword says daily sync is paused, stop and change nothing.");
+    expect(i.split(/\s+/).length).toBeLessThan(180);
+    expect(RECORD_WORK.description).toContain('In the scheduled task the user created to sync Afterword, the task is their yes: pass source "daily_sync".');
+    for (const tool of [RECORD_WORK, TOOLS.find((t) => t.name === "get_work_context"), TOOLS.find((t) => t.name === "resolve_work")]) {
+      expect(tool.inputSchema.properties.source).toMatchObject({ type: "string", enum: ["daily_sync"] });
+    }
+    expect(RECORD_WORK.inputSchema.required).toEqual(["kind", "summary"]);
   });
 
   // Claude opens with MCP-Protocol-Version 2026-07-28. A 2026-07-28 request
@@ -1145,7 +1168,7 @@ describe("routing, storage and copy", () => {
       next: nextBriefing(TODAY),
     });
     expect(account).toContain("<h2 id=\"assistant-heading\">Connect your AI assistant</h2>");
-    expect(account).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
+    expect(account).toContain('<p class="server"><code>https://afterword.fyi/account/mcp</code></p>');
     const { pages } = buildAuthorPages({ ...DATA, ideas: {} });
     expect(pages[0].html).toContain(`<a href="/privacy">Privacy</a></p><p>${CONNECTOR_NOTE}</p></div></footer>`);
     for (const html of [account, pages[0].html]) expect(html).not.toMatch(/\bfree\b/i);
@@ -1163,5 +1186,52 @@ describe("routing, storage and copy", () => {
       expect(html).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
       expect(html).not.toMatch(/\bfree\b/i);
     }
+  });
+
+  it("the privacy page follows the search path this deployment uses, and names every service it sends to", () => {
+    const plain = renderPrivacyPage({ connectorRerank: true });
+    expect(plain).not.toContain("Paperclip");
+    expect(plain).not.toContain("PostHog");
+    expect(plain).toContain("<strong>Google</strong> (Firebase and Google Cloud) hosts the Afterword app, its sign-in and its database of notes and saved papers.</li>");
+
+    // Through the app's searchPapers: Paperclip first, OpenAlex if it fails, and no OpenAI re-rank.
+    const app = renderPrivacyPage({ connectorRerank: true, appSearch: true, signupAnalytics: true });
+    expect(app).toContain(
+      "If you use Afterword in Claude or ChatGPT, your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead. We don’t keep the request.",
+    );
+    expect(app).toContain("When your assistant searches on one of your notes, that note’s search phrase takes the same route. Before a note is saved");
+    expect(app).not.toContain("up to ten words of each request");
+    expect(app).not.toContain("goes to OpenAI to sort the results");
+    expect(app).not.toContain("it also receives that note’s text");
+    expect(app).toContain("<strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>");
+    expect(app).toContain("its database of notes and saved papers, and runs the search service those phrases pass through.</li>");
+    expect(app).toContain("<strong>PostHog</strong> receives the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers.</li>");
+    // Every kind of event in docs/analytics/events.md is described, and what the app's browser sends.
+    expect(app).toContain('<h2 id="analytics">Product analytics</h2>');
+    expect(app.indexOf('<h2 id="analytics">')).toBeLessThan(app.indexOf("<h2>Processors</h2>"));
+    for (const covered of [
+      "making an account:",
+      "each time your assistant uses Afterword: which tool it called",
+      "opening your account page",
+      "each paper link you open (its kind and place in the email)",
+      "saving or removing a Library item",
+      "the record carries a new random ID each time and is not tied to a person",
+      "PostHog sees your IP address and browser",
+      "under a name starting with <strong>ph_</strong>",
+      "Each request is also counted in our product analytics",
+      "The click is also counted in our product analytics under the same code",
+    ]) {
+      expect(app).toContain(covered);
+    }
+    expect(app).not.toContain("a step at afterword.fyi/start");
+    expect(renderPrivacyPage({ signupAnalytics: true, openSignup: true })).toContain("an invite link being opened, a step at afterword.fyi/start), the record");
+    expect(plain).not.toContain("Product analytics");
+    expect(plain).not.toContain("product analytics");
+    expect(plain).not.toContain("<strong>ph_</strong>");
+    expect(app).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
+    // Each flag stands alone.
+    expect(renderPrivacyPage({ signupAnalytics: true })).not.toContain("Paperclip");
+    expect(renderPrivacyPage({ appSearch: true })).not.toContain("PostHog");
+    expect(app).not.toMatch(/\bfree\b/i);
   });
 });

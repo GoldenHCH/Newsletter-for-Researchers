@@ -1,8 +1,8 @@
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 import { FirebaseError } from 'firebase/app';
 
-import { codeOnlyMessagePattern, describeLimits, humanCallableErrorCodes } from './notes.constants';
-import { IDraftFormValue } from './notes.interfaces';
+import { codeOnlyMessagePattern, describeLimits, humanCallableErrorCodes, noteSourceDisplay, noteSourceFallback } from './notes.constants';
+import { IDraftFormValue, INoteSourceDisplay } from './notes.interfaces';
 import { INoteDraft } from './notes.types';
 
 export function parseKeywords(text: string): string[] {
@@ -12,6 +12,12 @@ export function parseKeywords(text: string): string[] {
     .filter((keyword) => keyword.length > 0);
 
   return Array.from(new Set(keywords)).slice(0, describeLimits.MAX_KEYWORDS);
+}
+
+export function noteSourceDisplayFor(source: string): INoteSourceDisplay {
+  return Object.hasOwn(noteSourceDisplay, source)
+    ? noteSourceDisplay[source as keyof typeof noteSourceDisplay]
+    : noteSourceFallback;
 }
 
 export function stripUndefined<T extends object>(value: T): T {

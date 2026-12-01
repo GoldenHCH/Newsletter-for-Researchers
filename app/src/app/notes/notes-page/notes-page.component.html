@@ -22,6 +22,21 @@
     </div>
   }
 
+  @if (isDailySyncShown) {
+    <div class="daily-sync">
+      <mat-slide-toggle
+        class="daily-sync-toggle"
+        [checked]="!isDailySyncPaused"
+        [disabled]="isSavingDailySync"
+        aria-describedby="daily-sync-text"
+        (change)="onDailySyncChange($event)"
+      >
+        {{ copy.DAILY_SYNC_LABEL }}
+      </mat-slide-toggle>
+      <p id="daily-sync-text" class="daily-sync-text">{{ isDailySyncPaused ? copy.DAILY_SYNC_PAUSED : copy.DAILY_SYNC_ON }}</p>
+    </div>
+  }
+
   @if (notes.length === 0) {
     <section class="aw-empty">
       <p class="aw-kicker">{{ copy.EMPTY_KICKER }}</p>
@@ -42,8 +57,8 @@
             <div class="note-top">
               <aw-kind-label [kind]="note.kind"></aw-kind-label>
               <span class="note-source">
-                <mat-icon class="note-source-icon" aria-hidden="true">{{ sourceDisplay[note.source].icon }}</mat-icon>
-                {{ sourceDisplay[note.source].label }}
+                <mat-icon class="note-source-icon" aria-hidden="true">{{ sourceDisplayFor(note.source).icon }}</mat-icon>
+                {{ sourceDisplayFor(note.source).label }}
               </span>
             </div>
             <h2 class="note-summary">{{ note.summary }}</h2>

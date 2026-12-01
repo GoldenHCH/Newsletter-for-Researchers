@@ -154,8 +154,9 @@ Environment variables only apply to new deployments, so redeploy (`vercel --prod
 
 The assistant must connect with `demo@afterword.fyi`: that email maps to uid `demo-researcher`, so the notes it records show up in the demo account.
 
-- Claude Code: `claude mcp add --transport http afterword https://afterword.fyi/mcp`, then `/mcp` to sign in.
-- claude.ai: Customize → Connectors → Add custom connector → `https://afterword.fyi/mcp`.
+- Claude Code: `claude mcp add --transport http afterword https://afterword.fyi/account/mcp`, then `/mcp` to sign in.
+- claude.ai: Customize → Connectors → Add custom connector → `https://afterword.fyi/account/mcp`, then sign in.
+- Every page tells people to add `/account/mcp`, so they sign in when they add it (decided 2026-12-01). `/mcp` still answers signed out, for earlier connections and the Claude directory listing.
 
 ## 11. Smoke test
 
@@ -169,6 +170,63 @@ The assistant must connect with `demo@afterword.fyi`: that email maps to uid `de
 8. Fallback if any live step is down: `/briefings/briefing_demo_seed` is a ready briefing with hand-written lines.
 
 When all eight pass, tick the "Live" boxes in `docs/build/plans/phase-06-last-mile.md` and put the verified URL in the README.
+
+## 12. Directory reviewer account **OWNER**
+
+The Claude Connectors Directory reviewer can't read an inbox, so one address signs in on the connector's email-code form with a fixed code instead of an emailed one (`src/reviewer.js`). It works only while all three variables below are set. Unset any one and the shortcut is off: that address gets an emailed code like anyone else, and `/mcp` refuses every token the reviewer account already holds (`reason=reviewer_off` in the logs). The account is the Firebase user `directory-reviewer`. It is an ordinary user, with no password, no admin rights and no custom claims. It sees only its own notes and Library.
+
+**1. Pick the values.** Keep them out of the repo, the PR and any chat.
+
+- `REVIEWER_EMAIL`: an address you control that no Firebase user has yet, for example a new alias on afterword.fyi. The seed refuses an address that belongs to another user.
+- `REVIEWER_CODE`: exactly 6 digits, random: `node -e 'console.log(String(require("crypto").randomInt(1e6)).padStart(6,"0"))'`.
+- `FIREBASE_WEB_API_KEY`: the app's public web key, the `apiKey` in `app/src/environments/environment.prod.ts`. The server uses it once per reviewer sign-in to swap a custom token for an ID token. If the key has HTTP-referrer restrictions in Google Cloud → Credentials, allow `https://afterword.fyi/*`. The server sends that referrer.
+
+**2. Set them on Vercel (Production) and redeploy:**
+
+```bash
+printf '%s' "$REVIEWER_EMAIL" | vercel env add REVIEWER_EMAIL production
+printf '%s' "$REVIEWER_CODE" | vercel env add REVIEWER_CODE production
+printf '%s' "$FIREBASE_WEB_API_KEY" | vercel env add FIREBASE_WEB_API_KEY production
+vercel --prod
+```
+
+Firebase needs nothing: no secret, no function and no rules change, so no `firebase deploy`. The connector's `FIREBASE_SERVICE_ACCOUNT` (step 10) already signs the custom token.
+
+**3. Create and seed the account** (Admin SDK, the service-account file from step 6). The dry run writes nothing. It seeds twice in memory and checks both runs match:
+
+```bash
+cd functions
+npx -y yarn@1.22.22 install --frozen-lockfile
+npx -y yarn@1.22.22 build
+npx -y yarn@1.22.22 reviewer:dry
+REVIEWER_EMAIL="$REVIEWER_EMAIL" GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json npx -y yarn@1.22.22 reviewer:seed
+cd ..
+```
+
+It prints `Created the reviewer user (uid directory-reviewer), email verified, no password.` and then the counts: 4 open notes (`stuck`, `working_on`, two `question`s, all `source: "mcp"`), 4 Library papers, 14 cached items and one `ready` briefing (`briefing_reviewer_seed`). It makes no OpenAlex calls. It is safe to run again: each run puts back exactly those notes, Library items and briefing, and deletes anything else the reviewer account added. Other users' data is never touched. Run it again after your own test and before you submit.
+
+**4. Walk it as the reviewer will**, in a private window, using the instructions in `docs/marketing/claude-directory-submission.md` section 8: add the connector, open sign-in, choose **Use an email code instead**, enter the address (no email arrives), enter the code, then **Continue as**. Run all six tools. The Vercel logs show `[signup] reviewer code request: no email sent` and `[verify] reviewer: signed in`. If you see `[verify] reviewer: error …`, the account is missing or disabled (re-run step 3), or the API key was refused (check step 1).
+
+**5. Paste the section 8 instructions** into the portal, with the real address and code in place of `<reviewer email>` and `<code>`.
+
+**Turn it off after the review:**
+
+```bash
+vercel env rm REVIEWER_CODE production
+vercel env rm REVIEWER_EMAIL production
+vercel env rm FIREBASE_WEB_API_KEY production
+vercel --prod
+cd functions && GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json npx -y yarn@1.22.22 reviewer:off && cd ..
+```
+
+After the redeploy, the code no longer works and the account's connector tokens are refused. `reviewer:off` also disables the Firebase user and revokes its sessions. The notes and Library stay, so a later review can re-run step 3. To revoke the tokens in Neon as well (optional, since `/mcp` already refuses them):
+
+```sql
+update oauth_families set revoked_at = now() where user_id = 'directory-reviewer' and revoked_at is null;
+update oauth_tokens set revoked_at = now() where user_id = 'directory-reviewer' and revoked_at is null;
+```
+
+The reviewer's sign-ins and calls are left out of sign-up and repeat-caller counts as `docs/analytics/events.md` describes.
 
 ## Troubleshooting
 
