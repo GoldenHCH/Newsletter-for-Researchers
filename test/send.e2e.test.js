@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,14 +18,14 @@ const profiles = buildProfiles(JSON.parse(readFileSync(new URL("./fixtures/send-
 const SECRET = "secret archive projects";
 const DATE = "2026-11-02";
 
-async function run(root, { fail = [], ...opts } = {}) {
+async function run(root, { fail = [], deps = {}, ...opts } = {}) {
   const calls = [];
   const logs = [];
   const oa = fakeOpenAlex();
   const store = { sendReaders: async () => structuredClone(readers) };
   const out = await runSend(
     { date: DATE, root, seed: "e2e", ...opts },
-    { loadReaders: () => store.sendReaders(), ask: fakeAsk({ fail, calls }), embed: fakeEmbed, openalex: oa.openalex, profiles, log: (m) => logs.push(m), now: () => new Date("2026-10-31T12:00:00Z") },
+    { loadReaders: () => store.sendReaders(), ask: fakeAsk({ fail, calls }), embed: fakeEmbed, openalex: oa.openalex, profiles, log: (m) => logs.push(m), now: () => new Date("2026-10-31T12:00:00Z"), ...deps },
   );
   return { ...out, calls, logs, urls: oa.urls };
 }
@@ -209,5 +209,42 @@ describe("fallback and redo, end to end", () => {
     const out = await run(root, { readersFile: "fixture.json", only: ["reader-now"] });
     expect(out.dir).toBe(path.join(root, "sends", "trial", DATE));
     await expect(readFile(path.join(root, "email-links.json"), "utf8")).rejects.toThrow();
+  });
+});
+
+// docs/analytics/events.md: briefing_email_written per new email, and the
+// alias that puts the email's link clicks on the reader.
+describe("PostHog events from the send", () => {
+  it("sends briefing_email_written and aliases the link token for each reader, with no email, words or papers", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "send-posthog-"));
+    const track = vi.fn();
+    const alias = vi.fn();
+    const out = await run(root, { deps: { track, alias } });
+    const ids = Object.keys(out.state.readers).sort();
+    expect(track.mock.calls.map((c) => c[0].distinctId).sort()).toEqual(ids);
+    for (const [event] of track.mock.calls) {
+      const entry = out.state.readers[event.distinctId];
+      expect(event.event).toBe("briefing_email_written");
+      expect(event.properties.idea_count).toBeGreaterThanOrEqual(1);
+      expect(event.properties.kinds).toHaveLength(event.properties.idea_count);
+      expect(event.properties.author).toBe(Boolean(entry.reader.slug));
+      expect(alias).toHaveBeenCalledWith({ userId: event.distinctId, alias: `email:${entry.token}` });
+    }
+    const json = JSON.stringify([...track.mock.calls, ...alias.mock.calls]);
+    expect(json).not.toMatch(/@|10\.\d{4,}\/|secret archive/);
+
+    // A redo regenerates a slot of an email already counted: no second event.
+    track.mockClear();
+    await run(root, { deps: { track, alias }, redo: { id: ids[0], slot: 1 } });
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("a trial run on readers from a file sends nothing", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "send-posthog-trial-"));
+    const track = vi.fn();
+    const alias = vi.fn();
+    await run(root, { deps: { track, alias }, trial: true });
+    expect(track).not.toHaveBeenCalled();
+    expect(alias).not.toHaveBeenCalled();
   });
 });

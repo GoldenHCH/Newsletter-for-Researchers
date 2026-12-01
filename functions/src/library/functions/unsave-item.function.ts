@@ -1,13 +1,16 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
+import { POSTHOG_PROJECT_TOKEN } from '../../secrets.constants';
+import { analyticsEvents } from '../../shared/analytics.constants';
+import { AnalyticsService } from '../../shared/analytics.service';
 import { LibraryError } from '../library.error';
 import { libraryErrors } from '../library.constants';
 import { isDocumentId } from '../library.helper';
 import { LibraryWriterService } from '../library-writer.service';
 
 export const unsaveItem = onCall<Afterword.Types.IUnsaveItemRequest, Promise<Afterword.Types.IUnsaveItemResponse>>(
-  { timeoutSeconds: 30 },
+  { secrets: [POSTHOG_PROJECT_TOKEN], timeoutSeconds: 30 },
   async (request) => {
     const userId = request.auth?.uid;
 
@@ -23,6 +26,7 @@ export const unsaveItem = onCall<Afterword.Types.IUnsaveItemRequest, Promise<Aft
 
     try {
       await new LibraryWriterService().unsave(userId, libraryItemId);
+      await new AnalyticsService().capture({ userId, event: analyticsEvents.LIBRARY_ITEM_UNSAVED, properties: {} });
 
       return {};
     } catch (error) {

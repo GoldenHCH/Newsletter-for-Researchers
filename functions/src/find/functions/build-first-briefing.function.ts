@@ -2,7 +2,9 @@ import * as logger from 'firebase-functions/logger';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
 import { collections, demoUser } from '../../constants';
-import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { ANTHROPIC_API_KEY, OPENALEX_API_KEY, POSTHOG_PROJECT_TOKEN, RESEND_API_KEY, optionalSourceSecrets } from '../../secrets.constants';
+import { analyticsEvents, briefingTriggers } from '../../shared/analytics.constants';
+import { AnalyticsService } from '../../shared/analytics.service';
 import { errorMessage } from '../../shared/error.helper';
 import { noteSources } from '../../shared/note.constants';
 import { IBriefingRunResult } from '../services/briefing-runner.interfaces';
@@ -14,7 +16,7 @@ import { FirstBriefingDecision } from '../services/first-briefing.types';
 export const buildFirstBriefing = onDocumentCreated(
   {
     document: `${collections.NOTES}/{noteId}`,
-    secrets: [ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, ...optionalSourceSecrets],
+    secrets: [ANTHROPIC_API_KEY, OPENALEX_API_KEY, RESEND_API_KEY, POSTHOG_PROJECT_TOKEN, ...optionalSourceSecrets],
     timeoutSeconds: firstBriefingConfig.TIMEOUT_SECONDS,
   },
   async (event): Promise<void> => {
@@ -71,6 +73,12 @@ export const buildFirstBriefing = onDocumentCreated(
 
       return;
     }
+
+    await new AnalyticsService().capture({
+      userId,
+      event: analyticsEvents.BRIEFING_BUILT,
+      properties: { trigger: briefingTriggers.FIRST, status: result.status, emailed: result.sent, note_source: note.source ?? null },
+    });
 
     try {
       await firstBriefing.finish(userId, result);

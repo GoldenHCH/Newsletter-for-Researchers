@@ -627,7 +627,7 @@ describe("links from before a merge", () => {
     ]);
     const store = createStore(sql);
     expect(await store.tokenExists(TOKEN)).toBe(true);
-    expect(await store.unsubscribe(TOKEN)).toBe(true);
+    expect(await store.unsubscribe(TOKEN)).toBe(UID);
     expect(queries[0].text).toBe("select 1 as ok from accounts where unsubscribe_token = ? or legacy_unsubscribe_token = ?");
     expect(queries[0].values).toEqual([TOKEN, TOKEN]);
     expect(queries[1].text).toContain("where unsubscribe_token = ? or legacy_unsubscribe_token = ? returning user_id");

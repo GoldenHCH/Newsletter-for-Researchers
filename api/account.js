@@ -1,9 +1,10 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
 import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
+import { anonymousEvent, trackLater } from "../src/analytics.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
 import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
-import { bearerToken, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
+import { bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 
@@ -58,6 +59,12 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 // reader on a shared computer.
 // A reader whose email matches an unverified app account (src/identity.js
 // UnverifiedEmailError) gets a page saying so (409), not a 503.
+//
+// PostHog (docs/analytics/events.md), keyed by the reader's uid and sent
+// without waiting: account_viewed (counts only), note_deleted,
+// note_saving_changed and connector_disconnected for the connector controls.
+// An invite link opened sends invite_link_opened with no reader. The
+// session and connection routes send nothing: the app polls /api/connection.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
@@ -71,7 +78,17 @@ export function createHandler({
   firebaseSession = () => defaultFirebaseSession(env),
   now = () => new Date(),
   env = process.env,
+  analytics = trackLater,
 } = {}) {
+  const report = (event) => {
+    try {
+      analytics(event);
+    } catch (err) {
+      console.error(`[account] analytics: ${err.message}`);
+    }
+  };
+  const readerEvent = (userId, event, properties = {}) => report({ distinctId: userId, event, properties });
+
   async function session(req, res) {
     const fail = (status, error) => send(res, status, { json: { error } });
     if (req.method !== "POST" && req.method !== "DELETE") {
@@ -164,11 +181,14 @@ export function createHandler({
       // Passed on as a string: a Neon row id or a Firestore document id, and
       // each store checks its own shape. This only drops what neither has.
       const id = typeof body.note_id === "string" ? body.note_id.trim() : "";
-      if (/^[A-Za-z0-9_-]{1,128}$/.test(id)) await notes().forget(userId, { id });
+      if (/^[A-Za-z0-9_-]{1,128}$/.test(id) && (await notes().forget(userId, { id }))) readerEvent(userId, "note_deleted", { from: "account" });
     } else if (body.action === "pause") {
-      await notes().setPaused(userId, body.paused === "1");
+      const paused = body.paused === "1";
+      await notes().setPaused(userId, paused);
+      readerEvent(userId, "note_saving_changed", { paused, from: "account" });
     } else if (body.action === "disconnect" && typeof body.client_id === "string") {
       await oauth().disconnect(userId, body.client_id);
+      readerEvent(userId, "connector_disconnected", { client: clientLabel(body.client_id), from: "account" });
     }
   }
 
@@ -176,7 +196,10 @@ export function createHandler({
     if (req.query?.session !== undefined) return session(req, res);
     if (req.query?.connection !== undefined) return connection(req, res);
     const code = req.method === "GET" ? req.query?.invite : undefined;
-    if (code !== undefined) return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
+    if (code !== undefined) {
+      report(anonymousEvent("invite_link_opened", { valid: isCode(code) }));
+      return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
+    }
     const token = readCookie(req, SESSION_COOKIE);
     try {
       const db = store();
@@ -207,6 +230,16 @@ export function createHandler({
       const { account, follows } = await db.account(user.user_id);
       const openSignup = openSignupEnabled();
       const request = openSignup ? await db.pageRequest(user.user_id) : null;
+      const card = await connector(user.user_id);
+      const invited = await invite(user.user_id);
+      readerEvent(user.user_id, "account_viewed", {
+        follow_count: follows.length,
+        subscribed: Boolean(account) && !account.unsubscribed_at,
+        note_count: card ? card.notes.length : null,
+        connected_app_count: card ? card.connections.length : null,
+        saving_paused: card ? Boolean(card.paused) : null,
+        invites_counted: invited ? invited.counted : null,
+      });
       return send(res, 200, {
         html: renderAccountPage({
           email: user.email,
@@ -215,8 +248,8 @@ export function createHandler({
           next: nextBriefing(now()),
           openSignup,
           request,
-          connector: await connector(user.user_id),
-          invite: await invite(user.user_id),
+          connector: card,
+          invite: invited,
           origin: connectorOrigin(req, env),
           serverUrl: resourceUrl(connectorOrigin(req, env)),
         }),

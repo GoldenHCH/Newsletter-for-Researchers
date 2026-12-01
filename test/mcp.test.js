@@ -1205,8 +1205,29 @@ describe("routing, storage and copy", () => {
     expect(app).not.toContain("it also receives that note’s text");
     expect(app).toContain("<strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>");
     expect(app).toContain("its database of notes and saved papers, and runs the search service those phrases pass through.</li>");
-    expect(app).toContain("<strong>PostHog</strong> receives one event when an account is created:");
-    expect(app).toContain("Never your email address, your IP address or which papers.</li>");
+    expect(app).toContain("<strong>PostHog</strong> receives the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers.</li>");
+    // Every kind of event in docs/analytics/events.md is described, and what the app's browser sends.
+    expect(app).toContain('<h2 id="analytics">Product analytics</h2>');
+    expect(app.indexOf('<h2 id="analytics">')).toBeLessThan(app.indexOf("<h2>Processors</h2>"));
+    for (const covered of [
+      "making an account:",
+      "each time your assistant uses Afterword: which tool it called",
+      "opening your account page",
+      "each paper link you open (its kind and place in the email)",
+      "saving or removing a Library item",
+      "the record carries a new random ID each time and is not tied to a person",
+      "PostHog sees your IP address and browser",
+      "under a name starting with <strong>ph_</strong>",
+      "Each request is also counted in our product analytics",
+      "The click is also counted in our product analytics under the same code",
+    ]) {
+      expect(app).toContain(covered);
+    }
+    expect(app).not.toContain("a step at afterword.fyi/start");
+    expect(renderPrivacyPage({ signupAnalytics: true, openSignup: true })).toContain("an invite link being opened, a step at afterword.fyi/start), the record");
+    expect(plain).not.toContain("Product analytics");
+    expect(plain).not.toContain("product analytics");
+    expect(plain).not.toContain("<strong>ph_</strong>");
     expect(app).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
     // Each flag stands alone.
     expect(renderPrivacyPage({ signupAnalytics: true })).not.toContain("Paperclip");

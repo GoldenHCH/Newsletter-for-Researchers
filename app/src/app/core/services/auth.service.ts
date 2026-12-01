@@ -1,15 +1,18 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { GoogleAuthProvider, User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Observable, distinctUntilChanged, map, shareReplay } from 'rxjs';
 
 import { auth, firestore } from '../firebase';
 import { collections } from '../firebase.constants';
+import { analyticsEvents } from './analytics.constants';
+import { AnalyticsService } from './analytics.service';
 import { serverSession } from './auth.constants';
 import { signOutEverywhere } from './auth.helper';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly _analyticsService = inject(AnalyticsService);
   private _profileEnsuredForUid: string | null = null;
 
   public readonly user$: Observable<User | null> = new Observable<User | null>((subscriber) =>
@@ -32,6 +35,7 @@ export class AuthService {
   public async signInWithGoogle(): Promise<void> {
     const credential = await signInWithPopup(auth, new GoogleAuthProvider());
     await this._completeSignIn(credential.user);
+    this._analyticsService.capture(analyticsEvents.SIGNED_IN, { method: 'google' });
   }
 
   public async startServerSession(): Promise<void> {
@@ -67,6 +71,7 @@ export class AuthService {
 
   public async signOut(): Promise<void> {
     this._profileEnsuredForUid = null;
+    this._analyticsService.reset();
     await signOutEverywhere(
       () => fetch(serverSession.URL, { method: 'DELETE', credentials: 'same-origin' }),
       () => signOut(auth),
