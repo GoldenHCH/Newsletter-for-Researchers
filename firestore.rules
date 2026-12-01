@@ -31,6 +31,14 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.userId);
     }
 
+    match /settings/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['dailySyncPaused'])
+        && request.resource.data.dailySyncPaused is bool;
+      allow delete: if false;
+    }
+
     match /library/{libraryItemId} {
       allow read: if isOwner(resource.data.userId);
       allow write: if false;

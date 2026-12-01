@@ -10,6 +10,7 @@ import {
   wantsJson,
 } from "../src/accounts.js";
 import { errorStep, renderStepPage, savedStep } from "../src/followForm.js";
+import { isUnverified } from "../src/identity.js";
 
 // POST /api/profile: save the optional "What are you working on now?" answer
 // for the signed-in reader, or skip it (skip=1).
@@ -35,6 +36,7 @@ export function createHandler({ store = () => defaultStore(), now = () => new Da
       if (saving) await db.saveWorkingOn(user.user_id, text);
     } catch (err) {
       console.error(`[profile] ${err.message}`);
+      if (isUnverified(err)) return reply(409, errorStep("unverified_email"), "unverified_email");
       return reply(502, errorStep("send_failed"), "send_failed");
     }
     return reply(200, savedStep({ next: nextBriefing(now()), saved: saving }));

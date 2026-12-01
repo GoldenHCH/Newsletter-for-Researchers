@@ -3,6 +3,7 @@ export const collections = {
   NOTES: 'notes',
   BRIEFINGS: 'briefings',
   LIBRARY: 'library',
+  ONBOARDING: 'onboarding',
 } as const;
 
 export const callableNames = {

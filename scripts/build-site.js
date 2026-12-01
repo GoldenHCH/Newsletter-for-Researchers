@@ -112,7 +112,14 @@ export async function writeRequestPages(outDir = path.join(ROOT, "public", "r"),
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  writeFile(path.join(ROOT, "public", "privacy.html"), renderPrivacyPage({ openSignup: openSignupEnabled(), connectorRerank: Boolean(process.env.OPENAI_API_KEY) }), "utf8")
+  // The privacy page describes this deployment: which services its settings turn on.
+  const privacy = renderPrivacyPage({
+    openSignup: openSignupEnabled(),
+    connectorRerank: Boolean(process.env.OPENAI_API_KEY),
+    appSearch: Boolean(process.env.AFTERWORD_API_ORIGIN),
+    signupAnalytics: Boolean(process.env.POSTHOG_PROJECT_TOKEN),
+  });
+  writeFile(path.join(ROOT, "public", "privacy.html"), privacy, "utf8")
     .then(() => writeRobotsTxt())
     .then(() => writeSitemap())
     .then(() => writeConnectPage())

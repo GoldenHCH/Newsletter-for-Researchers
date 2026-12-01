@@ -212,7 +212,7 @@ describe("POST /api/verify (type the code)", () => {
       res
     );
     expect(auth.signIn).toHaveBeenCalledWith("ann@umn.edu", "123456");
-    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true);
+    expect(store.follow).toHaveBeenCalledWith(USER, [DOI], true, "ann@umn.edu");
     expect(res.headers["set-cookie"]).toMatch(/^aw_session=sess-token;/);
     expect(res.json.html).toContain("You’re in.");
     expect(res.json.html).toContain("Monday, Nov 2");
@@ -323,13 +323,26 @@ describe("/account", () => {
     expect(res.body).toContain("Weekly emails are off.");
   });
 
-  it("sign out ends the session and clears the cookie", async () => {
+  it("sign out ends the session and clears both cookies, the app's __session too", async () => {
     const store = fakeStore();
     const res = fakeRes();
-    await accountHandler({ store: () => store })(req({ cookie: "aw_session=s", body: { action: "signout" }, headers: { "sec-fetch-site": "same-origin" } }), res);
+    await accountHandler({ store: () => store })(req({ cookie: "aw_session=s; __session=app", body: { action: "signout" }, headers: { "sec-fetch-site": "same-origin" } }), res);
     expect(store.endSession).toHaveBeenCalledWith("s");
-    expect(res.headers["set-cookie"]).toMatch(/Max-Age=0$/);
+    const cookies = res.headers["set-cookie"];
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toMatch(/^aw_session=; .*Max-Age=0$/);
+    expect(cookies[1]).toBe("__session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     expect(res.statusCode).toBe(303);
+    // On to the app, which signs out of its own Firebase sign-in too.
+    expect(res.headers.location).toBe("/sign-in?signout=1");
+  });
+
+  it("sign out clears both cookies even when the Neon session can't be ended", async () => {
+    const store = fakeStore({ endSession: vi.fn().mockRejectedValue(new Error("db down")) });
+    const res = fakeRes();
+    await accountHandler({ store: () => store })(req({ cookie: "aw_session=s", body: { action: "signout" }, headers: { "sec-fetch-site": "same-origin" } }), res);
+    expect(res.statusCode).toBe(303);
+    expect(res.headers["set-cookie"].map((c) => c.split("=")[0])).toEqual(["aw_session", "__session"]);
   });
 });
 

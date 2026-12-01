@@ -22,6 +22,12 @@ const MESSAGES = {
   send_failed: "Couldn’t send. Check your connection and try again.",
   invalid_code: "That code didn’t work. Check it, or tap Resend for a new one.",
   signed_out: "Your sign-in has expired. Your papers are saved; sign in again from your account page to add this.",
+  // src/identity.js UnverifiedEmailError; the long form is src/accountPages.js
+  // renderUnverifiedPage. A getter: site.js and this file import each other,
+  // so CONTACT isn't set yet while this object is built.
+  get unverified_email() {
+    return `Someone made an Afterword app account with this email address and never confirmed it, so we can’t open your account yet. Write to <a href="mailto:${CONTACT}">${CONTACT}</a> from this address and we’ll sort it out.`;
+  },
 };
 
 export function hidden(name, value) {

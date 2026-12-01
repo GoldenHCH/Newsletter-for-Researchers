@@ -1,7 +1,9 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
-import { renderAccountPage, renderSignInPage } from "../src/accountPages.js";
+import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
+import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
+import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
-import { connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
+import { bearerToken, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 
@@ -18,6 +20,44 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 // aw_ref cookie for 30 days and goes to /connect, so an account the visitor
 // makes is credited to the inviter (api/verify.js, src/referrals.js). A code
 // of the wrong shape goes to /connect with no cookie.
+//
+// /api/session (vercel.json rewrites it to ?session=1; it lives here because
+// the Hobby plan's 12 functions are all taken): the Firebase session for the
+// server pages (src/firebaseSession.js). The app's sign-in posts here before
+// sending the reader back to /oauth/authorize.
+//   POST   { idToken }  an ID token with a verified email → 204 and the
+//                       __session cookie (7 days for a sign-in in the last 5
+//                       minutes, else 15 minutes); 400 no_token, 401
+//                       invalid_token, 403 unverified_email or cross_site, 503.
+//   DELETE              ends both sessions and clears both cookies: revokes
+//                       the reader's Firebase refresh tokens and clears
+//                       __session, and ends and clears a Neon aw_session
+//                       → 204 (503 if one couldn't be ended on the server,
+//                       with both cookies cleared anyway). The app's
+//                       sign-out (AuthService.signOut) calls it.
+// Both must come from this site (src/accounts.js sameOriginPost).
+//
+// /api/connection (vercel.json rewrites it to ?connection=1): whether the
+// reader's AI assistant has connected, for the app's /welcome pill. The app
+// polls it every few seconds.
+//   GET  Authorization: Bearer <Firebase ID token> (no recent sign-in
+//        needed), or else the __session cookie
+//        → 200 { connected, email?, client?, connectedAt? }; 401 no or bad
+//        token; 403 from another site; 503 when Neon or Firebase can't be
+//        reached. The ID token is not checked for revocation (no user lookup
+//        on every poll; it lasts an hour at most). connected: a consent (oauth_families) not revoked that holds
+//        a live access or refresh token; client: the app as /account names
+//        it; connectedAt: when that consent was given; email: the verified
+//        address on the token or cookie. No CORS: same-origin only.
+//
+// Signing out here (action=signout) ends the Neon session, clears both
+// aw_session and __session, and goes to the app's /sign-in?signout=1, which
+// signs out of the app too (AuthService.signOut, which calls DELETE
+// /api/session). Otherwise the app's Firebase sign-in would stay in the
+// browser and the next /oauth/authorize would mint a session for the last
+// reader on a shared computer.
+// A reader whose email matches an unverified app account (src/identity.js
+// UnverifiedEmailError) gets a page saying so (409), not a 503.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
@@ -28,9 +68,74 @@ export function createHandler({
   notes = () => defaultNoteStore(),
   oauth = () => defaultOAuthStore(),
   referrals = () => defaultReferralStore(),
+  firebaseSession = () => defaultFirebaseSession(env),
   now = () => new Date(),
   env = process.env,
 } = {}) {
+  async function session(req, res) {
+    const fail = (status, error) => send(res, status, { json: { error } });
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return send(res, 405, { json: { error: "method_not_allowed" }, headers: { Allow: "POST, DELETE" } });
+    }
+    if (!sameOriginPost(req)) return fail(403, "cross_site");
+    if (req.method === "DELETE") {
+      // Both sessions end and both cookies go, even when one can't be ended
+      // on the server: this browser is signed out either way.
+      const cleared = { "Set-Cookie": [firebaseSessionCookie(""), sessionCookie("")] };
+      const ended = await Promise.allSettled([
+        firebaseSession().end(readCookie(req, FIREBASE_SESSION_COOKIE)),
+        (async () => {
+          const token = readCookie(req, SESSION_COOKIE);
+          if (token) await store().endSession(token);
+        })(),
+      ]);
+      const failed = ended.filter((r) => r.status === "rejected");
+      for (const r of failed) console.error(`[session] sign-out: ${r.reason?.message}`);
+      return failed.length
+        ? send(res, 503, { json: { error: "unavailable" }, headers: cleared })
+        : send(res, 204, { html: "", headers: cleared });
+    }
+    try {
+      const { cookie, maxAge } = await firebaseSession().start(readBody(req).idToken);
+      return send(res, 204, { html: "", headers: { "Set-Cookie": firebaseSessionCookie(cookie, maxAge) } });
+    } catch (err) {
+      if (err instanceof SessionError) {
+        console.log(`[session] refused: ${err.code}`);
+        return fail(err.code === "no_token" ? 400 : err.code === "unverified_email" ? 403 : 401, err.code);
+      }
+      console.error(`[session] ${err.message}`);
+      return send(res, 503, { json: { error: "unavailable" } });
+    }
+  }
+
+  async function connection(req, res) {
+    const fail = (status, error, headers = {}) => send(res, status, { json: { error }, headers });
+    if (req.method !== "GET") return fail(405, "method_not_allowed", { Allow: "GET" });
+    const site = req.headers?.["sec-fetch-site"];
+    if (site && site !== "same-origin" && site !== "none") return fail(403, "cross_site");
+    let user;
+    try {
+      // A header that is there decides, even when it is malformed: no falling back to the cookie.
+      user = req.headers?.authorization
+        ? await firebaseSession().idTokenUser(bearerToken(req), { checkRevoked: false })
+        : await firebaseSession().user(readCookie(req, FIREBASE_SESSION_COOKIE));
+    } catch (err) {
+      console.error(`[connection] firebase: ${err.message}`);
+      return fail(503, "unavailable");
+    }
+    if (!user) return fail(401, "unauthorized", { "WWW-Authenticate": "Bearer" });
+    let row;
+    try {
+      row = await oauth().connectionStatus(user.user_id);
+    } catch (err) {
+      console.error(`[connection] ${err.message}`);
+      return fail(503, "unavailable");
+    }
+    const email = user.email ? { email: user.email } : {};
+    if (!row) return send(res, 200, { json: { connected: false, ...email } });
+    return send(res, 200, { json: { connected: true, ...email, client: appLabel(row), connectedAt: new Date(row.connected_at).toISOString() } });
+  }
+
   // The connector's half of the page. Null when it can't be loaded (say,
   // before migration 008 has run), so the rest of the page still shows.
   async function connector(userId) {
@@ -68,6 +173,8 @@ export function createHandler({
   }
 
   return async function handler(req, res) {
+    if (req.query?.session !== undefined) return session(req, res);
+    if (req.query?.connection !== undefined) return connection(req, res);
     const code = req.method === "GET" ? req.query?.invite : undefined;
     if (code !== undefined) return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     const token = readCookie(req, SESSION_COOKIE);
@@ -84,8 +191,14 @@ export function createHandler({
           return redirect(res, "/account#assistant");
         }
         if (body.action === "signout") {
-          await db.endSession(token);
-          return redirect(res, "/account", { "Set-Cookie": sessionCookie("") });
+          const cleared = { "Set-Cookie": [sessionCookie(""), firebaseSessionCookie("")] };
+          try {
+            await db.endSession(token);
+          } catch (err) {
+            // This browser is signed out either way.
+            console.error(`[account] signout: ${err.message}`);
+          }
+          return redirect(res, "/sign-in?signout=1", cleared);
         }
         return redirect(res, "/account");
       }
@@ -111,6 +224,7 @@ export function createHandler({
       });
     } catch (err) {
       console.error(`[account] ${err.message}`);
+      if (isUnverified(err)) return send(res, 409, { html: renderUnverifiedPage(), headers: NO_FRAME });
       return send(res, 503, { html: renderSignInPage() });
     }
   };
