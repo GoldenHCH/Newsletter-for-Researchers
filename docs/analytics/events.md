@@ -4,6 +4,10 @@ Every event Afterword sends to PostHog (project "Afterword"). A product change
 that adds, changes or removes something a user can do updates this file in the
 same commit (see `CLAUDE.md`, "Product analytics").
 
+Some counts don't come from PostHog: the launch gate's repeat callers are
+counted from Neon `mcp_calls` (`find_papers` calls per caller) and from
+Firestore `notes/`.
+
 ## Conventions
 
 - **Names:** `object_verb`, past tense, snake_case: `signed_up`, `paper_saved`,
@@ -36,6 +40,9 @@ same commit (see `CLAUDE.md`, "Product analytics").
   swallows errors and gives up after 2 s. Request handlers use `trackLater()`,
   which hands the flush to Vercel's `waitUntil` and returns at once, and wrap
   the call so even a throw can't reach the response.
+- **Test accounts:** events keyed by user must skip, or count apart, the
+  directory reviewer (`directory-reviewer`) and the demo account
+  (`demo-researcher`). See the reviewer section below.
 
 ## Events
 
