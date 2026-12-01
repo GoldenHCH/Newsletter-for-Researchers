@@ -249,8 +249,17 @@ export function renderUnsubscribePage({ state, token = "" }) {
 // fails) and nothing is re-ranked by OpenAI. signupAnalytics:
 // POSTHOG_PROJECT_TOKEN is set, so the server, the app and the functions send
 // the product analytics events listed in docs/analytics/events.md. The name
-// dates from when the sign-up event was the only one.
-export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false, signupAnalytics = false } = {}) {
+// dates from when the sign-up event was the only one. webAnalytics: this
+// production build puts PostHog's cookieless snippet on /about and /connect
+// (src/webAnalytics.js).
+export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false, signupAnalytics = false, webAnalytics = false } = {}) {
+  // PostHog's row under Processors names whichever of the two it receives.
+  const posthogGets = [
+    webAnalytics ? "the anonymous page-visit records described above" : "",
+    signupAnalytics
+      ? "the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers"
+      : "",
+  ].filter(Boolean);
   const assistantSearch = appSearch
     ? "your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead"
     : `up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}`;
@@ -302,6 +311,13 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <p>Opening a recommended paper from an author page is counted by page and position only, with no IP address, user agent or account. We keep the page, which link on it (a study idea or a reading-list pick, and its place in the list), the paper it led to and the time.</p>
 
 ${
+  webAnalytics
+    ? `<h2 id="visits">Page visits</h2>
+<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. They set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records.</p>
+
+`
+    : ""
+}${
   signupAnalytics
     ? `<h2 id="analytics">Product analytics</h2>
 <p>To see which parts of Afterword people use, we send a record of certain actions to PostHog, an analytics service. Each record says what happened, with a few counts or settings. It never holds your email address, the words of a note, search or answer, or which paper was involved.</p>
@@ -326,7 +342,7 @@ ${
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank && !appSearch ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
 ${appSearch ? "<li><strong>Paperclip</strong> receives the search phrases described above, and one for each of your open notes when the Afterword app builds your briefing, never your email address.</li>\n" : ""}<li><strong>Google</strong> (Firebase and Google Cloud) hosts the Afterword app, its sign-in and its database of notes and saved papers${appSearch ? ", and runs the search service those phrases pass through" : ""}.</li>
-${signupAnalytics ? "<li><strong>PostHog</strong> receives the records described under “Product analytics”: what happened and a few counts, under a random account ID. Never your email address, the words of your notes or searches, or which papers.</li>\n" : ""}<li><strong>Resend</strong> sends the weekly emails.</li>
+${posthogGets.length ? `<li><strong>PostHog</strong> receives ${posthogGets.join(", and ")}.</li>\n` : ""}<li><strong>Resend</strong> sends the weekly emails.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
 

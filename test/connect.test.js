@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CONNECT_PATH, FIRST_MESSAGES, claudeCodeCommand, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
+import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, FIRST_MESSAGES, claudeCodeCommand, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
 import { accountMcpUrl, claudeInstallUrl, cursorConfig, cursorInstallUrl, grokBuildCommand, renderAccountPage } from "../src/accountPages.js";
 import { ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { escapeHtml } from "../src/site.js";
@@ -45,6 +45,36 @@ describe("/connect", () => {
     }
     expect(html).not.toMatch(FREE);
     expect(connectUrl()).toBe(`https://afterword.fyi${CONNECT_PATH}`);
+  });
+
+  it("is indexable: canonical, a plain-words description and share tags, no noindex", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    expect(html).not.toContain('name="robots"');
+    expect(html).not.toContain("noindex");
+    expect(html).toContain('<link rel="canonical" href="https://afterword.fyi/connect">');
+    expect(html).toContain(`<meta name="description" content="${CONNECT_DESCRIPTION}">`);
+    expect(CONNECT_DESCRIPTION.length).toBeGreaterThanOrEqual(120);
+    expect(CONNECT_DESCRIPTION.length).toBeLessThanOrEqual(160);
+    for (const assistant of ["Claude", "ChatGPT", "Cursor", "Grok"]) expect(CONNECT_DESCRIPTION).toContain(assistant);
+    expect(CONNECT_DESCRIPTION).not.toMatch(FREE);
+    expect(html).toContain('<meta property="og:type" content="website">');
+    expect(html).toContain('<meta property="og:site_name" content="Afterword">');
+    expect(html).toContain('<meta property="og:url" content="https://afterword.fyi/connect">');
+    expect(html).toContain(`<meta property="og:title" content="${CONNECT_TITLE}">`);
+    expect(html).toContain(`<meta property="og:description" content="${CONNECT_DESCRIPTION}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary">');
+    expect(html).toContain(`<meta name="twitter:title" content="${CONNECT_TITLE}">`);
+    expect(html).toContain(`<meta name="twitter:description" content="${CONNECT_DESCRIPTION}">`);
+    // The title and heading are unchanged.
+    expect(html).toContain(`<title>${CONNECT_TITLE}</title>`);
+    expect(CONNECT_TITLE).toBe("Connect your AI assistant to Afterword");
+  });
+
+  it("names the production page as canonical even when rendered for another address", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>", pageUrl: "https://preview.example.test/connect" });
+    expect(html).toContain('<link rel="canonical" href="https://afterword.fyi/connect">');
+    expect(html).toContain('<meta property="og:url" content="https://afterword.fyi/connect">');
+    expect(html).not.toMatch(/(href|content)="https:\/\/preview\.example\.test/);
   });
 
   it("has a copy-ready prompt for each assistant, each naming the server address", () => {

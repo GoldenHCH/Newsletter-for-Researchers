@@ -2,16 +2,25 @@ import QRCode from "qrcode";
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorConfig, cursorInstallUrl, grokBuildCommand } from "./accountPages.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
+import { socialTags } from "./indexPage.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
 // Afterword to Claude, ChatGPT, Cursor or Grok, for anyone, with or without a
 // paper of their own. Claude and ChatGPT take serverUrl (/mcp); Cursor and
 // Grok take accountUrl (/account/mcp, see accountMcpUrl in
 // src/accountPages.js). The QR code points back to this page, so it can be
-// shown on a screen or printed. Follows DESIGN.md (The Index Card).
+// shown on a screen or printed. Follows DESIGN.md (The Index Card). The page is
+// indexable (listed in the sitemap): it has real content, and "add X to
+// Claude" is something people search for.
 
 export const CONNECT_PATH = "/connect";
 export const connectUrl = (origin = PRODUCTION_ORIGIN) => `${origin}${CONNECT_PATH}`;
+
+export const CONNECT_TITLE = "Connect your AI assistant to Afterword";
+// The search-result snippet and the share card. 120 to 160 characters, so a
+// results page shows all of it.
+export const CONNECT_DESCRIPTION =
+  "Add Afterword to Claude, ChatGPT, Cursor or Grok so your AI assistant can find recent research papers for what you’re working on.";
 
 // The QR code as inline SVG in the page's ink colour.
 export function connectQrSvg(url = connectUrl()) {
@@ -73,8 +82,10 @@ ${copyable("command-grok-build", grokBuildCommand(accountUrl), "Copy the command
 </section>`;
 }
 
-export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl() }) {
-  const body = `<h1 class="title">Connect your AI assistant to Afterword</h1>
+// analytics: the PostHog <script> from src/webAnalytics.js, which only a
+// production build passes. Empty by default, so tests and previews send nothing.
+export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "" }) {
+  const body = `<h1 class="title">${CONNECT_TITLE}</h1>
 <p class="meta">Tell your AI assistant what you’re working on or stuck on. Afterword finds recent research papers that bear on it, and your assistant explains how each one helps.</p>
 <section class="subscribe connect" aria-labelledby="add-heading">
 <h2 id="add-heading">Add Afterword to your assistant</h2>
@@ -97,5 +108,8 @@ ${promptsSection(serverUrl, accountUrl)}
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
 <p class="meta">${escapeHtml(pageUrl.replace(/^https:\/\//, ""))}</p>
 </section>`;
-  return layout({ title: "Connect your AI assistant to Afterword", body, footer, script: "/copy.js" });
+  // The canonical URL and og:url name the production page even when pageUrl
+  // is something else, so a preview never competes with afterword.fyi.
+  const head = `<link rel="canonical" href="${connectUrl()}">\n<meta name="description" content="${escapeHtml(CONNECT_DESCRIPTION)}">\n${socialTags(connectUrl(), CONNECT_TITLE, CONNECT_DESCRIPTION)}${analytics ? `\n${analytics}` : ""}`;
+  return layout({ title: CONNECT_TITLE, body, footer, script: "/copy.js", head, indexable: true });
 }
