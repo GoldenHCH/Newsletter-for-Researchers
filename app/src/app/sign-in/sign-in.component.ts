@@ -1,29 +1,19 @@
+import { DOCUMENT } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
 import { first } from 'rxjs';
 
 import { AuthService } from '../core/services/auth.service';
 import { AlertBannerComponent } from '../shared/components/alert-banner/alert-banner.component';
-import { ignoredSignInErrorCodes, signInCopy, signInSampleEntries, signInSteps } from './sign-in.constants';
+import { ignoredSignInErrorCodes, serverReturn, signInCopy, signInSampleEntries, signInSteps } from './sign-in.constants';
+import { claimAutoContinue, emailCodeUrl, serverReturnUrl } from './sign-in.helper';
 
 @Component({
   selector: 'aw-sign-in',
   standalone: true,
-  imports: [
-    AlertBannerComponent,
-    FormsModule,
-    MatButtonModule,
-    MatFormFieldModule,
-    MatIconModule,
-    MatInputModule,
-    MatProgressSpinnerModule,
-  ],
+  imports: [AlertBannerComponent, MatButtonModule, MatProgressSpinnerModule],
   templateUrl: './sign-in.component.html',
   styleUrl: './sign-in.component.scss',
 })
@@ -31,53 +21,97 @@ export class SignInComponent implements OnInit {
   private readonly _authService = inject(AuthService);
   private readonly _router = inject(Router);
   private readonly _route = inject(ActivatedRoute);
+  private readonly _document = inject(DOCUMENT);
 
   public readonly copy = signInCopy;
   public readonly steps = signInSteps;
   public readonly sampleEntries = signInSampleEntries;
-  public isDemoOpen = false;
   public isSigningIn = false;
   public errorMessage = '';
-  public demoEmail: string = signInCopy.DEMO_EMAIL;
-  public demoPassword = '';
+  public serverReturnUrl: string | null = null;
+  public emailCodeUrl: string | null = null;
 
   public ngOnInit(): void {
+    const origin = this._document.location.origin;
+    this.serverReturnUrl = serverReturnUrl(this._route.snapshot.queryParamMap.get('returnUrl'), origin);
+    this.emailCodeUrl = this.serverReturnUrl ? emailCodeUrl(this.serverReturnUrl, origin) : null;
+
+    const params = this._route.snapshot.queryParamMap;
+
     this._authService.user$.pipe(first()).subscribe((user) => {
-      if (user) {
-        void this._router.navigateByUrl(this._returnUrl());
+      if (!user) {
+        return;
       }
+
+      if (params.get(serverReturn.SIGN_OUT_PARAM) === '1') {
+        void this._signOut();
+
+        return;
+      }
+
+      if (this.serverReturnUrl) {
+        const isRetry = params.get(serverReturn.RETRY_PARAM) === '1';
+
+        if (!isRetry && claimAutoContinue(this._sessionStorage(), Date.now())) {
+          void this._continue(null);
+        }
+
+        return;
+      }
+
+      void this._router.navigateByUrl(this._returnUrl());
     });
   }
 
-  public onToggleDemo(): void {
-    this.isDemoOpen = !this.isDemoOpen;
-    this.errorMessage = '';
-  }
-
   public async onGoogleSignIn(): Promise<void> {
-    await this._run(() => this._authService.signInWithGoogle());
+    await this._continue(() => this._authService.signInWithGoogle());
   }
 
-  public async onDemoSignIn(): Promise<void> {
-    await this._run(() => this._authService.signInWithDemo(this.demoEmail.trim(), this.demoPassword));
-  }
-
-  private async _run(signIn: () => Promise<void>): Promise<void> {
+  private async _continue(signIn: (() => Promise<void>) | null): Promise<void> {
     if (this.isSigningIn) {
       return;
     }
 
     this.isSigningIn = true;
     this.errorMessage = '';
+    let isLeaving = false;
 
     try {
-      await signIn();
+      if (signIn) {
+        await signIn();
+      }
+
+      if (this.serverReturnUrl) {
+        await this._authService.startServerSession();
+        isLeaving = true;
+        this._document.location.assign(this.serverReturnUrl);
+
+        return;
+      }
+
       await this._router.navigateByUrl(this._returnUrl());
     } catch (error) {
       console.error('Sign-in failed', error);
       this.errorMessage = this._messageFor(error);
     } finally {
-      this.isSigningIn = false;
+      this.isSigningIn = isLeaving;
+    }
+  }
+
+  private async _signOut(): Promise<void> {
+    try {
+      await this._authService.signOut();
+    } catch (error) {
+      console.error('Sign-out failed', error);
+      this.errorMessage = signInCopy.ERROR_GENERIC;
+    }
+  }
+
+  private _sessionStorage(): Storage | null {
+    try {
+      return this._document.defaultView?.sessionStorage ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -88,15 +122,15 @@ export class SignInComponent implements OnInit {
       return '';
     }
 
-    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-      return signInCopy.ERROR_CREDENTIALS;
+    if (code === serverReturn.UNVERIFIED_EMAIL) {
+      return signInCopy.ERROR_UNVERIFIED_EMAIL;
     }
 
-    if (code === 'auth/network-request-failed') {
+    if (code === serverReturn.NETWORK_ERROR) {
       return signInCopy.ERROR_NETWORK;
     }
 
-    return signInCopy.ERROR_GENERIC;
+    return this.serverReturnUrl ? signInCopy.ERROR_CONNECT : signInCopy.ERROR_GENERIC;
   }
 
   private _returnUrl(): string {

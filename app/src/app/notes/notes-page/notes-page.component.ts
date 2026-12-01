@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { RouterLink } from '@angular/router';
 
 import { AlertBannerComponent } from '../../shared/components/alert-banner/alert-banner.component';
@@ -13,7 +14,10 @@ import { SkeletonListComponent } from '../../shared/components/skeleton-list/ske
 import { formatShortDate } from '../../shared/helpers/date.helper';
 import { LoadingService } from '../../shared/services/loading.service';
 import { DescribePanelComponent } from '../describe-panel/describe-panel.component';
-import { noteSourceDisplay, notesCopy } from '../notes.constants';
+import { notesCopy } from '../notes.constants';
+import { noteSourceDisplayFor } from '../notes.helper';
+import { IDailySyncState } from '../notes.interfaces';
+import { DailySyncService } from '../services/daily-sync.service';
 import { NotesService } from '../services/notes.service';
 
 type INote = Afterword.Firestore.Note.INote;
@@ -29,6 +33,7 @@ type INote = Afterword.Firestore.Note.INote;
     MatCardModule,
     MatIconModule,
     MatProgressSpinnerModule,
+    MatSlideToggleModule,
     RouterLink,
     ScreenToolbarComponent,
     SkeletonListComponent,
@@ -38,11 +43,12 @@ type INote = Afterword.Firestore.Note.INote;
 })
 export class NotesPageComponent {
   private readonly _notesService = inject(NotesService);
+  private readonly _dailySyncService = inject(DailySyncService);
   private readonly _loadingService = inject(LoadingService);
   private _isLoadingShown = false;
 
   public readonly copy = notesCopy;
-  public readonly sourceDisplay = noteSourceDisplay;
+  public readonly sourceDisplayFor = noteSourceDisplayFor;
   public readonly formatDate = formatShortDate;
   public notes: INote[] = [];
   public hasLoaded = false;
@@ -50,6 +56,16 @@ export class NotesPageComponent {
   public actionError = '';
   public isDescribeOpen = false;
   public resolvingNoteIds = new Set<string>();
+  public dailySync: IDailySyncState | null = null;
+  public isSavingDailySync = false;
+
+  public get isDailySyncShown(): boolean {
+    return !!this.dailySync && (this.dailySync.hasDailySyncNotes || this.dailySync.hasSettings);
+  }
+
+  public get isDailySyncPaused(): boolean {
+    return this.dailySync?.isPaused === true;
+  }
 
   public get subtitle(): string {
     if (!this.hasLoaded || this.loadError || this.notes.length === 0) {
@@ -80,6 +96,35 @@ export class NotesPageComponent {
         this._hideLoading();
       },
     });
+
+    this._dailySyncService.state$.pipe(takeUntilDestroyed()).subscribe({
+      next: (state) => {
+        this.dailySync = state;
+      },
+      error: (error) => {
+        console.error('Failed to load daily sync', error);
+        this.dailySync = null;
+      },
+    });
+  }
+
+  public async onDailySyncChange(change: MatSlideToggleChange): Promise<void> {
+    if (this.isSavingDailySync) {
+      return;
+    }
+
+    this.actionError = '';
+    this.isSavingDailySync = true;
+
+    try {
+      await this._dailySyncService.setPaused(!change.checked);
+    } catch (error) {
+      console.error('Failed to change daily sync', error);
+      this.actionError = notesCopy.DAILY_SYNC_ERROR;
+      change.source.checked = !change.checked;
+    } finally {
+      this.isSavingDailySync = false;
+    }
   }
 
   public onOpenDescribe(): void {

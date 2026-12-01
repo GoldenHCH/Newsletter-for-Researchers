@@ -16,15 +16,19 @@ const unescape = (text) => text?.replaceAll("&quot;", '"').replaceAll("&#39;", "
 const block = (html, id) => unescape(html.match(new RegExp(`id="${id}">([^<]*)<`))?.[1]);
 // The guides list, as both /connect and the account page render it.
 const guidesOf = (html) => html.slice(html.indexOf('<ul class="guides">'), html.indexOf("</ul>", html.indexOf('<ul class="guides">')));
+// The guides one by one. The first five carry an id (GUIDE_IDS) so /welcome can link to /connect#cursor and so on.
+const GUIDE_IDS = ["claude", "claude-code", "chatgpt", "cursor", "grok"];
+const itemsOf = (html) => guidesOf(html).split(/<li(?: id="[^"]*")?>/).slice(1);
 const FREE = /\b(free|gratis)\b|免费/i;
 
 describe("/connect", () => {
   it("shows the server address, the guides, sign-in in plain words and a QR code back to the page", async () => {
     const qrSvg = await connectQrSvg();
     const html = renderConnectPage({ qrSvg });
-    expect(html).toContain("<title>Use Afterword in Claude, ChatGPT, Cursor or Grok</title>");
-    expect(html).toContain('<h1 class="title">Find papers from inside Claude, ChatGPT, Cursor or Grok</h1>');
-    expect(html).toContain("with or without a paper");
+    expect(html).toContain("<title>Connect your AI assistant to Afterword</title>");
+    expect(html).toContain('<h1 class="title">Connect your AI assistant to Afterword</h1>');
+    // The page is for anyone, not just SIGDOC attendees: no event name anywhere on it.
+    expect(html).not.toContain("SIGDOC");
     expect(html).toContain('<p class="server"><code id="address">https://afterword.fyi/mcp</code></p>');
     expect(html).toContain("Customize → Connectors → Add custom connector");
     expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/mcp</code>');
@@ -34,6 +38,11 @@ describe("/connect", () => {
     expect(html).toContain('<a href="/privacy">privacy page</a>');
     expect(html).toContain('aria-label="QR code for https://afterword.fyi/connect"');
     expect(html).toMatch(/<div class="qr-code"[^>]*><svg[^>]*viewBox=/);
+    // The five main guides are linkable (/connect#cursor); the page uses each id once.
+    for (const id of GUIDE_IDS) {
+      expect(html).toContain(`<li id="${id}"><strong>`);
+      expect(html.match(new RegExp(`id="${id}"`, "g"))).toHaveLength(1);
+    }
     expect(html).not.toMatch(FREE);
     expect(connectUrl()).toBe(`https://afterword.fyi${CONNECT_PATH}`);
   });
@@ -79,7 +88,7 @@ describe("/connect", () => {
       expect(block(html, id)).not.toContain(SERVER);
     }
     // Each guide names its own address, and only Claude's and Claude Code's name /mcp.
-    const items = guidesOf(html).split("<li>").slice(1);
+    const items = itemsOf(html);
     const [claude, claudeCode, chatgpt, cursor, grok, grokBot, grokBuild] = items;
     expect(items).toHaveLength(7);
     expect(claude).toContain("connectorUrl=https%3A%2F%2Fafterword.fyi%2Fmcp");
@@ -164,7 +173,7 @@ describe("/connect", () => {
     expect(block(html, "command-grok-build")).toBe(grokBuildCommand(odd));
     expect(block(html, "config-cursor")).toBe(cursorConfig(odd));
     // The guides show it escaped once too: Grok, Grok Bot and Grok Build, and the Cursor snippet.
-    const [, , , cursor, grok, grokBot, grokBuild] = guidesOf(html).split("<li>").slice(1);
+    const [, , , cursor, grok, grokBot, grokBuild] = itemsOf(html);
     expect(grok).toContain(`paste <code>${escaped}</code>`);
     expect(grokBot).toContain(`paste <code>${escaped}</code>`);
     expect(grokBuild).toContain(`<code class="cmd">grok mcp add afterword ${escaped}</code>`);
@@ -214,7 +223,7 @@ describe("/connect", () => {
     const connect = guidesOf(renderConnectPage({ qrSvg: "<svg></svg>" }));
     expect(connect).toBe(guidesOf(account));
     // All seven guides, in order, on both pages.
-    const names = [...connect.matchAll(/<li><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+    const names = [...connect.matchAll(/<li(?: id="[^"]*")?><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
     expect(names).toEqual(["Claude", "Claude Code:", "ChatGPT", "Cursor:", "Grok", "Grok Bot", "Grok Build"]);
     expect(account).toContain('<p class="server"><code>https://afterword.fyi/mcp</code></p>');
     // The lead-in says the same as /connect: the box is for Claude or ChatGPT.

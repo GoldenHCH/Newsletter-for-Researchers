@@ -71,10 +71,17 @@ describe("the landing page at /about", () => {
     expect(html).toContain("claude.ai/customize/connectors?modal=add-custom-connector");
   });
 
+  it("sends the header's Sign in to the app's Google sign-in, not the email account page", () => {
+    const html = renderIndexPage();
+    expect(html).toContain('<nav class="nav" aria-label="Site"><a href="/connect">Connect</a><a href="/sign-in">Sign in</a></nav>');
+    expect(html).not.toContain('<a href="/account">Sign in</a>');
+  });
+
   it("keeps the footer links and the copy rules", () => {
     const html = renderIndexPage();
     expect(html).toContain('<a href="/privacy">Privacy</a>');
-    expect(html).toContain('<a href="/account">');
+    // "Your account" is the newsletter account page and stays at /account.
+    expect(html).toContain('<a href="/account">Your account</a>');
     expect(ownCopy(html)).not.toMatch(/\bfree\b|AI-powered|effortless|supercharge/i);
   });
 

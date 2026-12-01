@@ -17,65 +17,15 @@
           <aw-alert-banner [message]="errorMessage" (dismissed)="errorMessage = ''"></aw-alert-banner>
         }
 
-        @if (!isDemoOpen) {
-          <button mat-flat-button class="primary-action" type="button" [disabled]="isSigningIn" (click)="onGoogleSignIn()">
-            @if (isSigningIn) {
-              <mat-spinner diameter="20"></mat-spinner>
-            } @else {
-              {{ copy.GOOGLE }}
-            }
-          </button>
-          <button mat-stroked-button class="secondary-action" type="button" [disabled]="isSigningIn" (click)="onToggleDemo()">
-            {{ copy.DEMO }}
-          </button>
-          <p class="demo-hint">{{ copy.DEMO_HINT }}</p>
-        } @else {
-          <form class="demo-form" #demoForm="ngForm" novalidate (ngSubmit)="demoForm.valid && onDemoSignIn()">
-            <mat-form-field appearance="outline">
-              <mat-label>Email</mat-label>
-              <input
-                matInput
-                type="email"
-                name="email"
-                autocomplete="username"
-                required
-                email
-                #emailField="ngModel"
-                [(ngModel)]="demoEmail"
-              />
-              @if (emailField.hasError('required')) {
-                <mat-error>Enter your email.</mat-error>
-              } @else if (emailField.hasError('email')) {
-                <mat-error>Enter a valid email address.</mat-error>
-              }
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Password</mat-label>
-              <input
-                matInput
-                type="password"
-                name="password"
-                autocomplete="current-password"
-                required
-                #passwordField="ngModel"
-                [(ngModel)]="demoPassword"
-              />
-              @if (passwordField.hasError('required')) {
-                <mat-error>Enter your password.</mat-error>
-              }
-            </mat-form-field>
-            <p class="password-hint">{{ copy.PASSWORD_HINT }}</p>
-            <button mat-flat-button class="primary-action" type="submit" [disabled]="demoForm.invalid || isSigningIn">
-              @if (isSigningIn) {
-                <mat-spinner diameter="20"></mat-spinner>
-              } @else {
-                {{ copy.DEMO_SUBMIT }}
-              }
-            </button>
-            <button mat-button class="secondary-action" type="button" [disabled]="isSigningIn" (click)="onToggleDemo()">
-              Back
-            </button>
-          </form>
+        <button mat-flat-button class="primary-action" type="button" [disabled]="isSigningIn" (click)="onGoogleSignIn()">
+          @if (isSigningIn) {
+            <mat-spinner diameter="20"></mat-spinner>
+          } @else {
+            {{ copy.GOOGLE }}
+          }
+        </button>
+        @if (emailCodeUrl) {
+          <a mat-stroked-button class="secondary-action" [href]="emailCodeUrl">{{ copy.EMAIL_CODE }}</a>
         }
       </div>
     </main>

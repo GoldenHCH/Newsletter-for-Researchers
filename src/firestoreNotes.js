@@ -1,6 +1,7 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { hash } from "./accounts.js";
-import { NOTES_COLLECTION, NOTE_SOURCE_MCP } from "./contract.js";
+import { NOTES_COLLECTION, NOTE_SOURCE_DAILY_SYNC, NOTE_SOURCE_MCP } from "./contract.js";
+import { createFirebaseUserFor, createResolver } from "./identity.js";
 import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 
 // The connector's notes in the Afterword app's Firestore: what the reader's
@@ -8,12 +9,13 @@ import { NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 // app's Notes page and weekly briefing read. It is the only note store
 // (src/notes.js defaultNoteStore); the Neon work_items table is retired.
 //
-// Every method takes the Neon Auth user id that the access token gives;
-// uidFor maps it to the reader's Firebase uid (by email, see createUidFor).
-// Pausing stays in Neon (accounts.work_paused), next to the rest of the
-// account.
+// Every method takes the user id that the access token or session gives: the
+// reader's Firebase uid since src/identity.js resolves it, or a Neon Auth id
+// from before. uidFor (the resolver) turns either into the uid. Pausing stays
+// in Neon (accounts.work_paused), next to the rest of the account.
 //
-// Documents carry exactly the app's INote fields, with source "mcp". The app
+// Documents carry exactly the app's INote fields, with source "mcp", or
+// "daily_sync" when the reader's scheduled sync task saved them. The app
 // shows a note until the reader resolves or deletes it. Both caps hold: the
 // open notes are counted in Firestore, the day's saves in Neon (see record).
 //
@@ -33,7 +35,9 @@ export function toDoc(uid, note, now = Timestamp.now()) {
   for (const field of ["detail", "angle"]) if (note[field]) doc[field] = note[field];
   doc.keywords = (note.keywords ?? []).filter(Boolean);
   if (note.project) doc.project = note.project;
-  return { ...doc, status: "open", source: NOTE_SOURCE_MCP, createdAt: now };
+  // "daily_sync" when the reader's daily task saved it (api/mcp.js), else "mcp".
+  const source = note.source === NOTE_SOURCE_DAILY_SYNC ? NOTE_SOURCE_DAILY_SYNC : NOTE_SOURCE_MCP;
+  return { ...doc, status: "open", source, createdAt: now };
 }
 
 // A document as src/work.js's contextText and focusAngles read an item.
@@ -52,38 +56,11 @@ export const toItem = (snap) => {
   };
 };
 
-// Neon user id → Firebase uid, by the reader's email. The email comes from
-// Neon Auth (as src/accounts.js sessionUser joins it); a reader with no
-// Firebase user yet gets one, verified, since Neon Auth already checked the
-// address with a code. An existing Firebase user is adopted only if its email
-// is verified: an unverified one may have been registered by someone else
-// with that address. Looked up on every call, not cached, so a changed email
-// or a re-linked Firebase user takes effect at once.
-export const UNVERIFIED = "this email has an unverified Afterword app account";
-export function createUidFor({ auth, sql }) {
-  return async function uidFor(userId) {
-    const [row] = await sql`select email from neon_auth."user" where id = ${userId}`;
-    if (!row?.email) throw new Error("no Neon Auth user for this account");
-    let user;
-    try {
-      user = await auth.getUserByEmail(row.email);
-      if (user.emailVerified !== true) throw new Error(UNVERIFIED);
-    } catch (err) {
-      if (err?.code !== "auth/user-not-found") throw err;
-      try {
-        user = await auth.createUser({ email: row.email, emailVerified: true });
-      } catch (again) {
-        // Another call made it first.
-        if (again?.code !== "auth/email-already-exists") throw again;
-        user = await auth.getUserByEmail(row.email);
-        if (user.emailVerified !== true) throw new Error(UNVERIFIED);
-      }
-    }
-    return user.uid;
-  };
-}
+// Neon user id → Firebase uid by the reader's email now lives in
+// src/identity.js, next to the resolver that uses it.
+export { UNVERIFIED, createUidFor } from "./identity.js";
 
-export function createFirestoreNoteStore({ firestore, auth, sql, uidFor = createUidFor({ auth, sql }) }) {
+export function createFirestoreNoteStore({ firestore, auth, sql, uidFor = createResolver({ sql, firebaseUserFor: createFirebaseUserFor({ auth, sql }) }) }) {
   const notes = () => firestore.collection(NOTES);
   // The reader's own note's snapshot, or null.
   const own = async (uid, id) => {

@@ -13,7 +13,7 @@ declare namespace Afterword.Firestore {
   namespace Note {
     type NoteKind = 'working_on' | 'stuck' | 'question';
     type NoteStatus = 'open' | 'resolved';
-    type NoteSource = 'mcp' | 'app';
+    type NoteSource = 'mcp' | 'app' | 'daily_sync';
 
     interface INote {
       id?: string;
@@ -102,6 +102,26 @@ declare namespace Afterword.Firestore {
       error?: string;
       warning?: string;
       sections: IBriefingSection[];
+    }
+  }
+
+  namespace Onboarding {
+    type FirstBriefingStatus = Briefing.BriefingStatus | 'skipped';
+
+    interface IFirstBriefing {
+      status: FirstBriefingStatus;
+      noteId: string;
+      startedAt: Timestamp;
+      briefingId?: string;
+      finishedAt?: Timestamp;
+      warning?: string;
+      error?: string;
+    }
+
+    interface IOnboarding {
+      id?: string;
+      userId: string;
+      firstBriefing: IFirstBriefing;
     }
   }
 

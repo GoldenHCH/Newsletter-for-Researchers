@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import https from "node:https";
 import { neon } from "@neondatabase/serverless";
 import papersData from "../papers.json" with { type: "json" };
+import { defaultResolver } from "./identity.js";
 import { publicPapers } from "./publicAuthors.js";
 
 // Reader accounts (plan doc "Reader accounts at launch", 2026-10-19).
@@ -10,6 +11,10 @@ import { publicPapers } from "./publicAuthors.js";
 // checked against neon_auth.session on each request. Our own tables
 // (db/migrations/002_accounts.sql) hold follows, the unsubscribe token, the
 // optional "working on" answer and the code-send log.
+//
+// Since migration 011 those rows are keyed by the reader's Firebase uid
+// (src/identity.js): a Neon session's user id is resolved to the uid before
+// it is used, and new rows are written only under the uid.
 
 // Eng A2 (D7 = A), applied to code sends.
 export const LIMITS = { perAddress: 2, perIp: 5 };
@@ -164,7 +169,10 @@ export function neonAuth({ baseUrl = process.env.NEON_AUTH_URL, post = postJson 
 
 // --- Postgres ---
 
-export function createStore(sql) {
+// resolveUid: any incoming user id → the reader's Firebase uid
+// (src/identity.js). defaultStore wires the real one; without it ids pass
+// through unchanged.
+export function createStore(sql, { resolveUid = async (id) => id } = {}) {
   return {
     // Logs this code request and says whether it's over a limit. Requests
     // count against the IP; only emails actually sent count against the address.
@@ -186,30 +194,60 @@ export function createStore(sql) {
       await sql`update send_log set sent = true where id = ${id}`;
     },
 
+    // Codes typed for the directory reviewer's address (src/reviewer.js), in
+    // send_log under a hash of their own, so they never count as emails sent.
+    // Rows older than a day are purged by logCodeRequest.
+    //
+    // An attempt adds its own row first and counts second, as two statements
+    // on purpose. Counting first and logging afterwards let a parallel burst
+    // all read the same low count and all get a guess. This way the k-th
+    // attempt to be written sees at least k rows, so no more than the cap
+    // ever see a count within it. One statement doing both would count from
+    // a snapshot taken before its own insert and bring the gap back.
+    // count: this key's rows in the last day, this attempt's own included.
+    async reserveCodeAttempt({ key, ip }) {
+      const [row] = await sql`insert into send_log (email_hash, ip_hash) values (${hash(key)}, ${hash(ip)}) returning id`;
+      const [seen] = await sql`
+        select count(*)::int as n from send_log
+        where email_hash = ${hash(key)} and ts > now() - interval '1 day'`;
+      return { id: row.id, count: seen.n };
+    },
+
+    // Takes an attempt's row back: one that was refused over the cap, or one
+    // that carried the right code. A wrong code's row stays as the record.
+    async releaseCodeAttempt(id) {
+      await sql`delete from send_log where id = ${id}`;
+    },
+
     // Creates the account row if needed and follows the papers. Following
     // again after an unsubscribe is a new request, so it turns emails back on.
     // created: this call made the account row (api/verify.js credits an invite then).
-    async follow(userId, dois, isAuthor) {
+    // email: the address the code went to, kept for the weekly send (a uid
+    // has no neon_auth."user" row to read it from).
+    async follow(id, dois, isAuthor, email = null) {
+      const userId = await resolveUid(id);
       const made = await sql`
-        insert into accounts (user_id, unsubscribe_token) values (${userId}, ${newUnsubscribeToken()})
+        insert into accounts (user_id, unsubscribe_token, email) values (${userId}, ${newUnsubscribeToken()}, ${email})
         on conflict (user_id) do nothing returning user_id`;
       const created = made.length > 0;
+      if (!created && email) await sql`update accounts set email = ${email} where user_id = ${userId} and email is null`;
       if (!dois.length) return { created };
       await sql`update accounts set unsubscribed_at = null where user_id = ${userId}`;
       await sql`
         insert into follows (user_id, doi, is_author)
-        select ${userId}::uuid, doi, ${isAuthor} from unnest(${dois}::text[]) as doi
+        select ${userId}::text, doi, ${isAuthor} from unnest(${dois}::text[]) as doi
         on conflict (user_id, doi) do update set is_author = follows.is_author or excluded.is_author`;
       return { created };
     },
 
+    // The Neon session's reader, as { user_id: their Firebase uid, email }.
     async sessionUser(token) {
       if (!token) return null;
       const [row] = await sql`
         select s."userId" as user_id, u.email
         from neon_auth.session s join neon_auth."user" u on u.id = s."userId"
         where s.token = ${token} and s."expiresAt" > now()`;
-      return row ?? null;
+      return row ? { user_id: await resolveUid(String(row.user_id)), email: row.email } : null;
     },
 
     async endSession(token) {
@@ -234,28 +272,34 @@ export function createStore(sql) {
     // at least one paper. Follows come most recent first. working_on comes back
     // raw: scripts/send.js passes every row through prepareReader
     // (src/send.js), which drops an answer that may not be used.
+    // A row still keyed by a Neon id takes its address from Neon Auth, where
+    // it must be verified; a uid row takes accounts.email, which is written
+    // only from a verified address (a code sign-in, or migrate-on-touch).
     async sendReaders() {
       return sql`
-        select a.user_id as id, u.email, a.unsubscribe_token,
+        select a.user_id as id, coalesce(u.email, a.email) as email, a.unsubscribe_token,
           a.working_on, a.working_on_saved_at, a.working_on_cleared_at,
           json_agg(json_build_object('doi', f.doi, 'is_author', f.is_author, 'created_at', f.created_at) order by f.created_at desc) as follows
         from accounts a
-        join neon_auth."user" u on u.id = a.user_id
+        left join neon_auth."user" u on u.id::text = a.user_id
         join follows f on f.user_id = a.user_id
-        where u."emailVerified" = true and a.unsubscribed_at is null
-        group by a.user_id, u.email
+        where (case when u.id is null then a.email is not null else u."emailVerified" = true end) and a.unsubscribed_at is null
+        group by a.user_id, u.email, a.email
         order by min(f.created_at)`;
     },
 
+    // The token in an unsubscribe link: the account's own, or the one its
+    // legacy row had before a merge (src/identity.js migrateUser), so links
+    // in emails already sent keep working.
     async tokenExists(token) {
-      const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token}`;
+      const [row] = await sql`select 1 as ok from accounts where unsubscribe_token = ${token} or legacy_unsubscribe_token = ${token}`;
       return Boolean(row);
     },
 
     async unsubscribe(token) {
       const [row] = await sql`
         update accounts set unsubscribed_at = coalesce(unsubscribed_at, now())
-        where unsubscribe_token = ${token} returning user_id`;
+        where unsubscribe_token = ${token} or legacy_unsubscribe_token = ${token} returning user_id`;
       return Boolean(row);
     },
 
@@ -264,7 +308,8 @@ export function createStore(sql) {
     // One request per account. A reader who only left an email for later (no
     // doi) can still ask for a page afterwards; any other second request does
     // nothing and returns null.
-    async createPageRequest(userId, { doi = null, authorId = null, pageId = newPageId() } = {}) {
+    async createPageRequest(id, { doi = null, authorId = null, pageId = newPageId() } = {}) {
+      const userId = await resolveUid(id);
       const [row] = await sql`
         insert into page_requests (user_id, doi, openalex_author_id, page_id)
         values (${userId}, ${doi}, ${authorId}, ${pageId})
@@ -282,11 +327,14 @@ export function createStore(sql) {
       return row ?? null;
     },
 
-    // For the builder's commands: a request with the reader's address.
+    // For the builder's commands: a request with the reader's address, from
+    // Neon Auth for a row still keyed by a Neon id, else from accounts.email.
     async requestById(id) {
       const [row] = await sql`
-        select r.id, r.doi, r.openalex_author_id, r.status, r.page_id, r.created_at, u.email
-        from page_requests r join neon_auth."user" u on u.id = r.user_id
+        select r.id, r.doi, r.openalex_author_id, r.status, r.page_id, r.created_at, coalesce(u.email, a.email) as email
+        from page_requests r
+        left join neon_auth."user" u on u.id::text = r.user_id
+        left join accounts a on a.user_id = r.user_id
         where r.id = ${id}`;
       return row ?? null;
     },
@@ -300,7 +348,7 @@ export function createStore(sql) {
 
 export function defaultStore(env = process.env) {
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  return createStore(neon(env.DATABASE_URL));
+  return createStore(neon(env.DATABASE_URL), { resolveUid: defaultResolver(env) });
 }
 
 // --- HTTP helpers shared by the api/ routes ---

@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { defaultResolver } from "./identity.js";
 import { KINDS, redact } from "./work.js";
 
 // The notes a reader's AI assistant saves through the connector (api/mcp.js
@@ -68,23 +69,9 @@ const neonSql = (env) => {
   return neon(env.DATABASE_URL);
 };
 
-// Neon user id → Firebase uid (src/firestoreNotes.js createUidFor), for the
-// Firestore notes and for search_library. Set up once per instance; each
-// call still looks the uid up afresh.
-let uidFor = null;
-export function defaultUidFor(env = process.env) {
-  return async (userId) => {
-    uidFor ??= (async () => {
-      const [{ getFirebase }, { createUidFor }] = await Promise.all([import("./firebase.js"), import("./firestoreNotes.js")]);
-      const { auth } = await getFirebase(env);
-      return createUidFor({ auth, sql: neonSql(env) });
-    })().catch((err) => {
-      uidFor = null;
-      throw err;
-    });
-    return (await uidFor)(userId);
-  };
-}
+// Any user id → Firebase uid (src/identity.js), for the Firestore notes and
+// for search_library: a uid as it is, a Neon id by email (moving its rows).
+export const defaultUidFor = (env = process.env) => defaultResolver(env);
 
 // The Firestore note store. Pausing and the day's save count stay in Neon
 // (accounts.work_paused, mcp_calls), so both settings are needed.

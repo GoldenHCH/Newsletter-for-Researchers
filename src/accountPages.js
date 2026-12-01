@@ -24,6 +24,19 @@ ${emailStep({ mode: "signin" })}
   return layout({ title: "Sign in · Afterword", body, footer, script: FOLLOW_SCRIPT });
 }
 
+// For a reader whose email matches an Afterword app account that was never
+// verified (src/identity.js UnverifiedEmailError). We don't join the two: the
+// app account may be someone else's. Shown by /account and the connector's
+// sign-in; the email-code steps say the same in short (src/followForm.js).
+export const UNVERIFIED_SUBJECT = "My Afterword account won’t open";
+export function renderUnverifiedPage() {
+  const mail = `<a href="mailto:${CONTACT}?subject=${encodeURIComponent(UNVERIFIED_SUBJECT)}">${CONTACT}</a>`;
+  const body = `<h1 class="notice">We can’t open your account yet.</h1>
+<p>Someone made an Afterword app account with your email address and never confirmed the address. It may not have been you, so we won’t join it to your account.</p>
+<p class="next">Write to ${mail} from this address and we’ll sort it out, usually within a day.</p>`;
+  return layout({ title: "Can’t open your account · Afterword", body, footer });
+}
+
 // Where a page made on request stands, for the account page (OPEN_SIGNUP on).
 function requestNote(request, email) {
   if (!request) return "";
@@ -49,8 +62,9 @@ const shortDate = (value) => SHORT_DATE.format(new Date(value));
 const action = (name, fields, label, aria = label) =>
   `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
 
-// The app that saved a note, or holds a connection, as /account names it.
-function appLabel({ kind, client_id, client_name, redirect_uris }) {
+// The app that saved a note, or holds a connection, as /account names it
+// (and GET /api/connection, for the app's /welcome pill).
+export function appLabel({ kind, client_id, client_name, redirect_uris }) {
   if (!client_id) return "an app that is no longer registered";
   if (kind === "cimd") return `${client_name} (${new URL(client_id).hostname})`;
   const redirect = redirect_uris?.[0] ?? "";
@@ -87,11 +101,11 @@ export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl)) 
   const url = escapeHtml(serverUrl);
   const own = escapeHtml(accountUrl);
   return `<ul class="guides">
-<li><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
-<li><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
-<li><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-<li><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
-<li><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
+<li id="claude"><strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, then paste the address. Or <a href="${escapeHtml(claudeInstallUrl(serverUrl))}">open that form with it filled in</a>.</li>
+<li id="claude-code"><strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${url}</code> In the desktop app’s Code tab, if a save says Afterword needs sign-in, save a note once from a claude.ai chat, or run <code>/mcp</code> in the CLI.</li>
+<li id="chatgpt"><strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
+<li id="cursor"><strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
+<li id="grok"><strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.</li>
 <li><strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code></li>
 </ul>`;
@@ -230,9 +244,20 @@ export function renderUnsubscribePage({ state, token = "" }) {
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export const PRIVACY_UPDATED = "20 November 2026";
+export const PRIVACY_UPDATED = "1 December 2026";
 
-export function renderPrivacyPage({ openSignup = false, connectorRerank = false } = {}) {
+// appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
+// through the app's searchPapers function (Paperclip, then OpenAlex if it
+// fails) and nothing is re-ranked by OpenAI. The app, PostHog and the other
+// processors are described whatever the settings: this is the page for
+// afterword.fyi, where all of them run.
+export function renderPrivacyPage({ openSignup = false, connectorRerank = false, appSearch = false } = {}) {
+  const assistantSearch = appSearch
+    ? "your assistant writes a short search phrase for each request. That phrase goes to Afterword’s search service, which runs on Google Cloud, and from there to Paperclip, a search index of research papers. If Paperclip can’t answer, the same phrase goes to OpenAlex instead"
+    : `up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}`;
+  const noteSearch = appSearch
+    ? "that note’s search phrase takes the same route"
+    : `up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}`;
   const body = `<h1 class="title">Privacy and cookies</h1>
 <p class="meta">Updated ${PRIVACY_UPDATED}</p>
 <section class="prose">
@@ -243,8 +268,8 @@ export function renderPrivacyPage({ openSignup = false, connectorRerank = false 
 <p>Every page starts from public records: a published paper (for almost every page, one in the SIGDOC 2026 proceedings, with its title, authors and abstract) and the author’s recent papers on OpenAlex. We find those papers through the author ID OpenAlex lists on that paper, not by searching for a name. Papers to read next come from OpenAlex and arXiv.</p>
 <p>A language model writes the text. OpenAI’s models shortlist the closest papers, then choose three and write the reason, the summary and the next step, or write three study ideas. They read public titles and abstracts and, for some authors, the limitations and future-work sections of their papers. When they pick your weekly ideas, they also read the papers you follow and your answer to “What are you working on now?”. They never see your email address.</p>
 <p>To find recent papers for those ideas, up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.</p>
-<p>If you use Afterword in Claude or ChatGPT, up to ten words of each request your assistant sends go to OpenAlex as a search${connectorRerank ? ", and the whole request goes to OpenAI to sort the results" : ""}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
-<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, up to ten of its words go to OpenAlex${connectorRerank ? " and the note’s text goes to OpenAI to sort the results" : ""}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
+<p>If you use Afterword in Claude or ChatGPT, ${assistantSearch}. We don’t keep the request. To limit use and count returning users, we keep only the time and a one-way hash of where it came from, for 15 days: the IP address and, from ChatGPT, also the anonymous user ID ChatGPT sends, or your account if you’ve connected it. Each note your assistant saves is logged the same way, with your account’s hash, to limit saves a day.</p>
+<p id="assistant">You can also connect your AI assistant to your Afterword account. Then, while it helps you, it can save short notes about what you’re working on, where you’re stuck and questions you have open. Your assistant writes each note itself: no chat text is sent to us, and your assistant never sees your email address. Notes are used only to find papers for you: in your own searches now, and in your own weekly briefing once it uses them. They are never shown to anyone else or on any public page. When your assistant searches on one of your notes, ${noteSearch}. Before a note is saved, anything that looks like a password, key or email address is removed from it.</p>
 <p>Before a page is published, a program checks it:</p>
 <ul>
 <li>every quote must appear word for word in the abstract or section it is credited to;</li>
@@ -305,11 +330,11 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <h2>Processors</h2>
 <ul>
 <li><strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.</li>
-<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
+<li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank && !appSearch ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
 <li><strong>Google (Firebase)</strong> runs the Afterword app: Google sign-in, the app’s database (your notes, library and briefings) and the code that finds papers and writes briefings. Google Fonts serves the app’s fonts.</li>
 <li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, never your email address.</li>
-<li><strong>Paperclip</strong> receives the search phrases made from your notes, never your email address.</li>
+<li><strong>Paperclip</strong> receives the search phrases made from your notes${appSearch ? " and from your assistant’s searches" : ""}, never your email address.</li>
 <li><strong>PostHog</strong> records session replays and counts new accounts, as described above.</li>
 <li><strong>Resend</strong> sends the weekly emails and app briefings.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
