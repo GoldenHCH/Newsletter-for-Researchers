@@ -176,6 +176,8 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .consent{margin-top:24px}
 .connect .guides{color:var(--text)}
 .connect-buttons{margin-top:24px;max-width:340px}
+.connect-buttons .app{margin-top:24px;font:600 19px/25px var(--serif)}
+.connect-buttons>.app:first-child{margin-top:0}
 .connect-buttons .button,.connect-buttons .button:visited{display:flex;width:100%;margin-top:12px}
 .connect-buttons .button.ghost,.connect-buttons .button.ghost:visited{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
 .connect-buttons .button.ghost:hover{background:var(--surface)}
