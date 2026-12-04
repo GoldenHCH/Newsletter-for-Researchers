@@ -2,7 +2,7 @@ import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "
 import { ProtocolError, ProtocolErrorCode, Server, createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import { clientIp, hash, send } from "../src/accounts.js";
 import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
-import { background, connectorToolEvent, trackLater } from "../src/analytics.js";
+import { background, connectorToolEvent, trackLater, vetCardBuiltEvent, vetPaperCalledEvent } from "../src/analytics.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
 import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
@@ -680,7 +680,7 @@ async function obtainPaper({ id, version }, { store, vet, deadline, pollMs, slee
 
 const EMAILED = new Set(["seeded", "weekly_email"]);
 
-// event: (name, properties) => void, one PostHog event for this reader.
+// event: (built) => void, sends one event made by a src/analytics.js builder.
 async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, waitMs, pollMs, sleep, event }) {
   const started = Date.now();
   const input = args?.paper;
@@ -712,18 +712,18 @@ async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, wait
   if (held) {
     // A card the reader already holds: back at once, outside the daily cap.
     const how = await originOf(held);
-    event("vet_paper_called", { origin: how });
+    event(vetPaperCalledEvent({ userId: uid, origin: how }));
     return { ...reply(stored, held.relevance, held.token), meta: { props: { origin: how, held: true, stored: true } } };
   }
   if ((await store.vetsToday(uid)) >= VETS_PER_DAY) return { ...toolError(vetLimited()), meta: { outcome: "limited" } };
 
   const how = await originOf(null);
-  event("vet_paper_called", { origin: how });
+  event(vetPaperCalledEvent({ userId: uid, origin: how }));
   const props = { origin: how, held: false, stored: Boolean(stored) };
   const got = stored ? { paper: stored } : await obtainPaper(parsed, { store, vet, deadline: started + waitMs, pollMs, sleep });
   if (got.reading) return { ...text(stillReading(arxivLabel(parsed))), meta: { outcome: "still_reading", props } };
   if (!got.paper) {
-    event("vet_card_built", { source: "connector", shown: false, reason: got.reason });
+    event(vetCardBuiltEvent({ userId: uid, source: "connector", shown: false, reason: got.reason }));
     const outcome = VET_DOWN.has(got.reason) ? "unavailable" : "tool_error";
     return { ...toolError(vetFailure(got.reason, arxivLabel(parsed))), meta: { outcome, props: { ...props, reason: got.reason } } };
   }
@@ -746,7 +746,7 @@ async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, wait
     // The chat still gets the card, without its page link.
     console.error(`[mcp] vet_paper: saving the card failed (${err.code ?? err.name})`);
   }
-  event("vet_card_built", { source: "connector", shown: true });
+  event(vetCardBuiltEvent({ userId: uid, source: "connector", shown: true }));
   return { ...reply(paper, relevance, card?.token), meta: { props: { ...props, has_relevance: Boolean(relevance) } } };
 }
 
@@ -854,11 +854,12 @@ export function createServer({
       return result;
     }
     if (params.name === VET_PAPER.name) {
-      // vet_paper's own events go under the reader's Firebase uid, once it is known.
+      // vet_paper's own events go under the reader's Firebase uid, once it is
+      // known; a builder gives null without one, and null is not sent.
       let uid = null;
-      const event = (name, properties) => {
+      const event = (built) => {
         try {
-          if (uid) analytics({ distinctId: uid, event: name, properties });
+          if (uid && built) analytics(built);
         } catch (err) {
           console.error(`[mcp] analytics: ${err.message}`);
         }

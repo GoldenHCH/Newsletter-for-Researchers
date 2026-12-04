@@ -52,6 +52,80 @@ export function connectorToolEvent({ userId, tool, outcome, client = null, assis
   return userId ? { distinctId: userId, event: "connector_tool_called", properties } : anonymousEvent("connector_tool_called", properties);
 }
 
+// The vet card's events (docs/designs/vet-card.md, "Events"). Each builder
+// takes only the fields its event carries, checks every value against its
+// list, and gives null for a missing reader or a value off the list, so an
+// event is never sent with anything else in it: no paper text, quotes, note
+// text, report text, arXiv ids or addresses. track() sends nothing for null.
+//   origin  how a vet_paper call found its paper: "direct", "search" (in the
+//           reader's find_papers results in the last day) or "card" (a paper
+//           the reader was emailed a card for).
+//   source  how the card came about: "connector" (vet_paper), "seeded" and
+//           "weekly_email" (scripts/vet-send.js emails), "whatsapp" (built by
+//           the script for Golden to paste).
+//   reason  why a vet ended without a card: src/vet.js's reasons, plus
+//           "no_version" when arXiv didn't say which version it served.
+export const VET_ORIGINS = Object.freeze(["direct", "search", "card"]);
+export const VET_SOURCES = Object.freeze(["connector", "seeded", "weekly_email", "whatsapp"]);
+export const VET_EMAILED_SOURCES = Object.freeze(["seeded", "weekly_email"]);
+export const VET_REASONS = Object.freeze([
+  "bad_id",
+  "no_html",
+  "withdrawn",
+  "no_version",
+  "fetch_failed",
+  "no_key",
+  "model_timeout",
+  "model_overloaded",
+  "model_refused",
+  "model_error",
+  "bad_output",
+  "too_few_quotes",
+]);
+
+const oneOf = (list, value) => typeof value === "string" && list.includes(value);
+const readerId = (userId) => (typeof userId === "string" && userId ? userId : null);
+const vetEvent = (userId, event, properties) => (readerId(userId) ? { distinctId: userId, event, properties } : null);
+
+// The reader called vet_paper with an arXiv paper (before the daily cap
+// check for a new card, so a capped call still counts).
+export function vetPaperCalledEvent({ userId, origin } = {}) {
+  if (!oneOf(VET_ORIGINS, origin)) return null;
+  return vetEvent(userId, "vet_paper_called", { origin });
+}
+
+// A vet ended: shown true with a card, false with the reason there is none.
+export function vetCardBuiltEvent({ userId, source, shown, reason } = {}) {
+  if (!oneOf(VET_SOURCES, source) || typeof shown !== "boolean") return null;
+  if (shown) return vetEvent(userId, "vet_card_built", { source, shown });
+  if (!oneOf(VET_REASONS, reason)) return null;
+  return vetEvent(userId, "vet_card_built", { source, shown, reason });
+}
+
+// Resend accepted a card email. Only the two emailed sources.
+export function vetCardEmailedEvent({ userId, source } = {}) {
+  if (!oneOf(VET_EMAILED_SOURCES, source)) return null;
+  return vetEvent(userId, "vet_card_emailed", { source });
+}
+
+// The card page loaded in a browser (its own script's same-site post).
+export function vetCardOpenedEvent({ userId, source } = {}) {
+  if (!oneOf(VET_SOURCES, source)) return null;
+  return vetEvent(userId, "vet_card_opened", { source });
+}
+
+// A "Something on this card is wrong" report was stored.
+export function vetCardWrongReportedEvent({ userId, source } = {}) {
+  if (!oneOf(VET_SOURCES, source)) return null;
+  return vetEvent(userId, "vet_card_wrong_reported", { source });
+}
+
+// The reader turned off card emails from a card's stop link.
+export function vetCardEmailStoppedEvent({ userId, source } = {}) {
+  if (!oneOf(VET_SOURCES, source)) return null;
+  return vetEvent(userId, "vet_card_email_stopped", { source });
+}
+
 // Send one event and flush it. Use this for any new server-side event:
 // track({ distinctId: userId, event: "thing_done", properties: { ... } }).
 export async function track(event, { client = posthogClient(), timeoutMs = FLUSH_TIMEOUT_MS } = {}) {
