@@ -79,10 +79,10 @@ import {
 // card (docs/designs/vet-card.md, src/vetPage.js, src/vetStore.js). The token
 // is the recipient's link; an unknown token and a removed card get the same
 // 404 page.
-//   GET  /card/<t>         the card. The relevance line shows (the token is
-//                          the recipient's); a signed-in owner (__session) is
-//                          checked too, for the page's own rule.
-//   POST /card/<t>/wrong   text, 1 to 2000 characters (400 with the form open
+//   GET  /card/<t>         the card. The relevance line shows: the token is
+//                          the recipient's, so no session is checked (that
+//                          would cost a network call per view).
+//   POST /card/<t>/wrong   text, 1 to 2000 characters after CRLF → LF (400 with the form open
 //                          otherwise). Stored first (at most 5 per link, then
 //                          429), then card emails pause ("wrong_report") and a
 //                          notice goes to VET_REPORT_TO (hello@ by default)
@@ -93,6 +93,8 @@ import {
 //                          Counted (vet_card_opened) only for a same-site post
 //                          and a live card, so a link scanner's GET counts nothing.
 //   GET  /card/<t>/stop    asks; POST opts the card's reader out of card emails.
+//                          Works for a removed card too (the tombstone keeps
+//                          whose it was), though its page is the 404 page.
 // Every POST must come from this site (src/accounts.js sameOriginPost):
 // wrong and stop answer 403 otherwise.
 //
@@ -299,6 +301,8 @@ export function createHandler({
       console.error(`[card] ${err.message}`);
       return page(503, renderUnavailablePage());
     }
+    // A removed card's link can still stop card emails; nothing else.
+    if (act === "stop" && found?.removed && found.uid) found = { card: { uid: found.uid, source: found.source } };
     if (!found?.card) return gone();
     const { card, paper } = found;
 
@@ -315,7 +319,10 @@ export function createHandler({
     }
 
     if (act === "wrong") {
-      const raw = readBody(req).text;
+      // Browsers send a textarea's line breaks as CRLF; counted as LF, so
+      // the length check matches the form's maxlength.
+      const sent = readBody(req).text;
+      const raw = typeof sent === "string" ? sent.replace(/\r\n?/g, "\n") : undefined;
       const text = typeof raw === "string" ? raw.trim() : "";
       if (!text || text.length > MAX_REPORT) {
         const error = text ? `Keep it to ${MAX_REPORT} characters (this is ${text.length}).` : "Say what’s wrong before sending.";
@@ -346,18 +353,9 @@ export function createHandler({
       return page(200, renderReportThanksPage());
     }
 
-    // The page. The token is the recipient's, so the relevance line shows;
-    // the owner check covers the page's other rule and never blocks the page.
-    let isOwner = false;
-    const cookie = readCookie(req, FIREBASE_SESSION_COOKIE);
-    if (cookie) {
-      try {
-        isOwner = (await firebaseSession().user(cookie))?.user_id === card.uid;
-      } catch (err) {
-        console.error(`[card] owner check: ${err.message}`);
-      }
-    }
-    return page(200, renderCardPage({ paper, card, isOwner, token }));
+    // The page. The token is the recipient's, so the relevance line shows
+    // without a session check.
+    return page(200, renderCardPage({ paper, card, token }));
   }
 
   return async function handler(req, res) {

@@ -14,7 +14,7 @@
 //
 // Shapes and reasons are fixed by "Build contract" in docs/designs/vet-card.md.
 
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { withTimeout } from "./connector.js";
 
 // The model the live briefing already uses (functions/src/brief/brief.constants.ts).
@@ -22,6 +22,15 @@ export const VET_MODEL = "claude-sonnet-5-5";
 // The whole model call, retries included. A vet over a full paper is slower
 // than anything else the connector does; see E3 in docs/designs/vet-card.md.
 export const MODEL_TIMEOUT_MS = 60_000;
+// The whole of vetPaper, fetch and retry included. api/mcp.js runs with a 90 s
+// maxDuration (vercel.json), and 20 s fetch + retry + 60 s model would be
+// about 102 s, so every step gets only what is left of this: the fetches
+// stop in time to leave the model MIN_MODEL_MS, and the model call is cut to
+// the rest. Running out is fetch_failed or model_timeout.
+export const VET_DEADLINE_MS = 75_000;
+export const MIN_MODEL_MS = 15_000;
+// Too little time left for a fetch attempt (or a retry) to be worth starting.
+const MIN_FETCH_MS = 2_000;
 
 // What the model may read. Roughly 30k tokens; most papers fit with room to
 // spare (the three fixtures are 40k to 90k characters before this cap).
@@ -31,6 +40,10 @@ const MIN_TEXT_CHARS = 1_000;
 const FETCH_TIMEOUT_MS = 20_000;
 const RETRY_DELAY_MS = 2_000;
 const MAX_RETRY_DELAY_MS = 10_000;
+// An arXiv HTML page is a few hundred KB; past this it isn't read further.
+export const MAX_PAGE_BYTES = 3 * 1024 * 1024;
+// The page title as it reaches the model and the card.
+const TITLE_MAX = 300;
 const USER_AGENT = "Afterword/1.0 (+https://afterword.fyi; reads one paper when a reader asks)";
 // On a policy decline the API reruns the request on a fallback model inside
 // the same call (server-side fallback, beta). Set to null to turn it off.
@@ -50,6 +63,8 @@ const CAPS = {
   steps: 4,
   quotesMax: 4,
   quotesMin: 2,
+  // A quote shorter than this many words proves nothing about the paper.
+  quoteWordsMin: 6,
   // Proposals beyond the kept four still get a chance if earlier ones fail the check.
   quotesProposedMax: 6,
   relevance: 240,
@@ -131,7 +146,10 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 // Fetches arxiv.org/html/<id>[v<n>] for an id from parseArxivId.
 // → { ok: true, html, version } or { ok: false, reason }.
-export async function fetchPaper({ id, version } = {}, { fetchImpl = fetch, sleep = sleepFor } = {}) {
+// deadline (epoch ms) bounds the whole fetch, retry and body included: each
+// attempt's timeout shrinks to what is left, and a retry that can't fit is
+// skipped. Past it the answer is fetch_failed.
+export async function fetchPaper({ id, version } = {}, { fetchImpl = fetch, sleep = sleepFor, deadline = Infinity } = {}) {
   const parsed = parseArxivId(typeof id === "string" ? id : "");
   if (!parsed || (version != null && !(Number.isSafeInteger(version) && version >= 1))) {
     return { ok: false, reason: "bad_id" };
@@ -139,14 +157,17 @@ export async function fetchPaper({ id, version } = {}, { fetchImpl = fetch, slee
   const wanted = version ?? parsed.version;
   const url = `https://arxiv.org/html/${parsed.id}${wanted ? `v${wanted}` : ""}`;
 
+  const left = () => deadline - Date.now();
   let res;
+  let controller;
   for (let attempt = 0; attempt < 2; attempt++) {
     res = null;
-    const controller = new AbortController();
+    if (left() < MIN_FETCH_MS) break;
+    controller = new AbortController();
     try {
       res = await withTimeout(
         fetchImpl(url, { headers: { "User-Agent": USER_AGENT, Accept: "text/html" }, redirect: "follow", signal: controller.signal }),
-        FETCH_TIMEOUT_MS,
+        Math.min(FETCH_TIMEOUT_MS, left()),
         "arXiv fetch",
       );
     } catch {
@@ -155,17 +176,31 @@ export async function fetchPaper({ id, version } = {}, { fetchImpl = fetch, slee
     // Retry once on 429, 5xx or a network failure; anything else is final.
     const retryable = !res || res.status === 429 || res.status >= 500;
     if (!retryable || attempt === 1) break;
-    await sleep(retryDelay(res));
+    const delay = retryDelay(res);
+    if (left() - delay < MIN_FETCH_MS) break;
+    await sleep(delay);
   }
 
   if (!res) return { ok: false, reason: "fetch_failed" };
+  // Redirects are followed, so the page must still have come from arXiv.
+  // (A real fetch always sets res.url; an empty one was never redirected.)
+  if (res.url && !fromArxiv(res.url)) {
+    controller.abort();
+    return { ok: false, reason: "fetch_failed" };
+  }
   if (res.status === 404 || res.status === 410) return { ok: false, reason: "no_html" };
   if (!res.ok) return { ok: false, reason: "fetch_failed" };
 
   let html;
   try {
-    html = await res.text();
+    html = await withTimeout(readBody(res, MAX_PAGE_BYTES), Math.max(0, Math.min(FETCH_TIMEOUT_MS, left())), "arXiv body");
   } catch {
+    controller.abort();
+    return { ok: false, reason: "fetch_failed" };
+  }
+  // Over MAX_PAGE_BYTES: not read further, and no card.
+  if (html === null) {
+    controller.abort();
     return { ok: false, reason: "fetch_failed" };
   }
   if (isWithdrawn(html)) return { ok: false, reason: "withdrawn" };
@@ -175,6 +210,37 @@ export async function fetchPaper({ id, version } = {}, { fetchImpl = fetch, slee
   // The page's watermark says which version it is: "arXiv:1706.03762v7 [cs.CL] ...".
   const shown = html.match(new RegExp(`arXiv:${escapeRegex(parsed.id)}v(\\d+)`));
   return { ok: true, html, version: wanted ?? (shown ? Number(shown[1]) : null) };
+}
+
+const fromArxiv = (url) => {
+  try {
+    return new URL(url).hostname === "arxiv.org";
+  } catch {
+    return false;
+  }
+};
+
+// The response body as text, or null once it passes maxBytes (the rest is
+// never downloaded).
+async function readBody(res, maxBytes) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    return Buffer.byteLength(text) > maxBytes ? null : text;
+  }
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function retryDelay(res) {
@@ -247,11 +313,14 @@ function decodeEntities(s) {
 }
 
 // Math becomes its TeX source (LaTeXML keeps it in alttext); MathML would
-// otherwise strip to a run of glued symbols.
+// otherwise strip to a run of glued symbols. The alttext stays entity-encoded
+// here: decoding it now would turn "k&lt;n" into "k<n", and the tag strip
+// that follows would eat everything from that "<" to the next ">". The
+// decodeEntities after the strip decodes it.
 function mathToTex(html) {
   return html.replace(/<math\b([^>]*)>[\s\S]*?<\/math>/gi, (_, attrs) => {
     const alt = attrs.match(/\balttext="([^"]*)"/i);
-    return alt ? decodeEntities(alt[1]) : "";
+    return alt ? alt[1] : "";
   });
 }
 
@@ -262,13 +331,19 @@ function inlineNotes(html) {
     const text = content
       .replace(/<sup\b[^>]*class="[^"]*\bltx_note_mark\b[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, "")
       .replace(/<span\b[^>]*class="[^"]*\bltx_tag_note\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, "");
-    const plain = inlineText(text);
+    const plain = stripTags(text);
     return plain ? ` [Footnote: ${plain}] ` : "";
   });
 }
 
+// Tags out, entities still encoded: for text that goes back into HTML that
+// is stripped and decoded later (a decoded "<" would read as a tag).
+function stripTags(html) {
+  return html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+}
+
 function inlineText(html) {
-  return decodeEntities(html.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+  return decodeEntities(stripTags(html)).replace(/\s+/g, " ").trim();
 }
 
 // Innermost tables first: one nested in another table becomes its cells' text
@@ -298,7 +373,7 @@ function htmlToText(html) {
   s = mathToTex(s);
   s = inlineNotes(s);
   s = s.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, __, inner) => {
-    const heading = inlineText(inner);
+    const heading = stripTags(inner);
     return heading ? `\n\n## ${heading}\n\n` : "\n";
   });
   // Tables: one row per line, cells separated by " | ". A table inside a cell
@@ -332,7 +407,7 @@ export function extractText(html) {
   const titleMatch =
     s.match(/<h1\b[^>]*class="[^"]*\bltx_title_document\b[^"]*"[^>]*>([\s\S]*?)<\/h1>/i) ||
     s.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? inlineText(mathToTex(replaceElements(titleMatch[1], "span", /\bltx_note\b/, () => ""))) : "";
+  const title = titleMatch ? cap(inlineText(mathToTex(replaceElements(titleMatch[1], "span", /\bltx_note\b/, () => ""))), TITLE_MAX) : "";
 
   s = s.replace(/<!--[\s\S]*?-->/g, "");
   for (const tag of ["script", "style", "noscript", "template", "svg", "button"]) {
@@ -399,12 +474,20 @@ function normalizeQuote(s) {
   return normalize(s).replace(/^["']+|["']+$/g, "").trim();
 }
 
-// The card with every quote that isn't in the text dropped.
+// The card with every quote that isn't in the text dropped, along with
+// quotes under CAPS.quoteWordsMin words and repeats: a quote identical to an
+// earlier one, or one containing it or contained in it (after normalizing),
+// counts once, so the same passage twice can't meet the two-quote minimum.
 export function checkQuotes(card, text) {
   const haystack = normalize(text);
+  const kept = [];
   const quotes = (card?.quotes ?? []).filter((q) => {
     const needle = normalizeQuote(q?.text);
-    return needle.length >= 12 && haystack.includes(needle);
+    if (needle.split(" ").filter((w) => /[\p{L}\p{N}]/u.test(w)).length < CAPS.quoteWordsMin) return false;
+    if (!haystack.includes(needle)) return false;
+    if (kept.some((k) => k.includes(needle) || needle.includes(k))) return false;
+    kept.push(needle);
+    return true;
   });
   return { ...card, quotes };
 }
@@ -491,9 +574,10 @@ const RELEVANCE_SCHEMA = {
   properties: { line: { type: "string" } },
 };
 
-// A block delimiter the data can't close early.
-function fence(text, tag) {
-  return String(text ?? "").replace(new RegExp(`<(\\s*/?\\s*)${tag}`, "gi"), `‹$1${tag}`);
+// A block delimiter the data can't close early. Several tags may be given,
+// for a message with more than one block.
+function fence(text, ...tags) {
+  return tags.reduce((s, tag) => s.replace(new RegExp(`<(\\s*/?\\s*)${tag}`, "gi"), `‹$1${tag}`), String(text ?? ""));
 }
 
 function clientFor({ model, env }) {
@@ -525,7 +609,7 @@ async function callModel(client, { system, user, schema, maxTokens, effort, time
 function modelFailure(err) {
   const status = err?.status;
   const type = err?.error?.error?.type ?? err?.error?.type;
-  if (err?.code === "TIMEOUT" || err?.name === "APIConnectionTimeoutError" || status === 408) return "model_timeout";
+  if (err?.code === "TIMEOUT" || err instanceof APIConnectionTimeoutError || status === 408) return "model_timeout";
   if (status === 529 || type === "overloaded_error" || status === 503 || status === 429) return "model_overloaded";
   return "model_error";
 }
@@ -597,17 +681,21 @@ const seconds = (start) => Math.round((Date.now() - start) / 100) / 10;
 // Vets one paper. → { ok: true, paper } or { ok: false, reason }.
 // Failures after the model call also carry usage and seconds (for the cost report),
 // and too_few_quotes carries checks.
+// deadlineMs bounds the whole run (see VET_DEADLINE_MS); timeoutMs caps the
+// model call within it.
 export async function vetPaper(
   { id, version } = {},
-  { fetchImpl = fetch, model, env = process.env, timeoutMs = MODEL_TIMEOUT_MS, sleep = sleepFor } = {},
+  { fetchImpl = fetch, model, env = process.env, timeoutMs = MODEL_TIMEOUT_MS, deadlineMs = VET_DEADLINE_MS, sleep = sleepFor } = {},
 ) {
   const start = Date.now();
+  const deadline = start + deadlineMs;
   const parsed = parseArxivId(typeof id === "string" ? id : "");
   if (!parsed) return { ok: false, reason: "bad_id" };
   const client = clientFor({ model, env });
   if (!client) return { ok: false, reason: "no_key" };
 
-  const fetched = await fetchPaper({ id: parsed.id, version: version ?? parsed.version }, { fetchImpl, sleep });
+  // The fetch stops in time to leave the model its minimum.
+  const fetched = await fetchPaper({ id: parsed.id, version: version ?? parsed.version }, { fetchImpl, sleep, deadline: deadline - MIN_MODEL_MS });
   if (!fetched.ok) return { ok: false, reason: fetched.reason, seconds: seconds(start) };
   const { title, text, headings, truncated } = extractText(fetched.html);
   if (text.length < MIN_TEXT_CHARS) return { ok: false, reason: "no_html", seconds: seconds(start) };
@@ -617,9 +705,13 @@ export async function vetPaper(
     : "";
   const user = `<paper arxiv="${parsed.id}" title="${fence(title, "paper").replace(/"/g, "'")}">\n${fence(text, "paper")}\n</paper>\n\nWrite the card for the paper above.${cutNote}`;
 
+  // Too little left for a model call to finish: not started.
+  const leftMs = deadline - Date.now();
+  if (leftMs < MIN_MODEL_MS) return { ok: false, reason: "model_timeout", seconds: seconds(start) };
+  const modelMs = Math.min(timeoutMs, leftMs);
   let response;
   try {
-    response = await callModel(client, { system: SYSTEM_PROMPT, user, schema: CARD_SCHEMA, maxTokens: 16_000, effort: "medium", timeoutMs });
+    response = await callModel(client, { system: SYSTEM_PROMPT, user, schema: CARD_SCHEMA, maxTokens: 16_000, effort: "medium", timeoutMs: modelMs });
   } catch (err) {
     return { ok: false, reason: modelFailure(err), seconds: seconds(start) };
   }
@@ -644,7 +736,10 @@ export async function vetPaper(
     ok: true,
     paper: {
       arxivId: parsed.id,
-      version: fetched.version,
+      // A page with no version watermark, fetched without a version, is
+      // taken as v1, so every stored paper has a whole-number version
+      // (src/vetStore.js keys papers and cards by it).
+      version: fetched.version ?? 1,
       title: title || parsed.id,
       claim: card.claim,
       experiment: card.experiment,
@@ -680,7 +775,7 @@ export async function relevanceLine(paper, notes, { model, env = process.env, ti
     })
     .join("\n\n");
   const card = [`Title: ${paper?.title ?? ""}`, `Claim: ${paper?.claim ?? ""}`, `Experiment: ${paper?.experiment ?? ""}`].join("\n");
-  const user = `<paper>\n${fence(card, "paper")}\n</paper>\n\n<notes>\n${fence(noteText, "notes")}\n</notes>\n\nWrite the line.`;
+  const user = `<paper>\n${fence(card, "paper", "notes")}\n</paper>\n\n<notes>\n${fence(noteText, "paper", "notes")}\n</notes>\n\nWrite the line.`;
 
   let response;
   try {

@@ -116,10 +116,12 @@ export async function runVetSend(opts, deps) {
       const stored = await store.getPaper(c.id, c.version);
       if (stored) return opts.dryRun ? { dry: c, stored: true } : { paper: stored };
       if (opts.dryRun) return { dry: c, stored: false };
-      let vetted = await deps.vet({ id: c.id, version: c.version });
-      // A card can't be stored without a version; vetPaper gives null when
-      // arXiv's page doesn't say which one it is.
-      if (vetted.ok && vetted.paper.version == null) vetted = { ok: false, reason: "no_version" };
+      // vetPaper always gives a whole-number version (v1 when arXiv's page
+      // doesn't say), so the paper can be stored as it comes. A reason that
+      // means the service, not the paper (no_key, model_*, bad_output) stops
+      // this reader as "failed: <reason>" (rerun later), like fetch_failed's
+      // skip: it never falls through to the next paper.
+      const vetted = await deps.vet({ id: c.id, version: c.version });
       if (!vetted.ok) {
         built(uid, source, false, vetted.reason);
         if (FALLTHROUGH.has(vetted.reason)) {

@@ -84,12 +84,12 @@ describe("GET /card/<token>", () => {
     expect(analytics).not.toHaveBeenCalled();
   });
 
-  it("checks a signed-in owner without letting a failed check block the page", async () => {
+  it("checks no session: the token alone shows the relevance line", async () => {
     const { token, run, firebaseSession } = await setup({ session: { user_id: ANN } });
-    expect((await run({ token, cookie: "__session=abc" })).statusCode).toBe(200);
-    expect(firebaseSession.user).toHaveBeenCalledWith("abc");
-    firebaseSession.user.mockRejectedValueOnce(new Error("firebase down"));
-    expect((await run({ token, cookie: "__session=abc" })).statusCode).toBe(200);
+    const res = await run({ token, cookie: "__session=abc" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("Fits your drift problem.");
+    expect(firebaseSession.user).not.toHaveBeenCalled();
   });
 
   it("gives an unknown token, a malformed one and a removed card the same 404 page", async () => {
@@ -116,6 +116,16 @@ describe("POST /card/<token>/wrong", () => {
     expect(res.body).toContain('aria-invalid="true"');
     expect(firestore.rows("vetReports").size).toBe(0);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("counts a CRLF line break as one character", async () => {
+    const { token, run, firestore } = await setup();
+    // 1000 lines of one character: 1999 characters with LF, 2998 with CRLF.
+    const text = Array.from({ length: 1000 }, () => "x").join("\r\n");
+    const res = await run(post(token, text));
+    expect(res.statusCode).toBe(200);
+    const [report] = [...firestore.rows("vetReports").values()];
+    expect(report.text).toBe(Array.from({ length: 1000 }, () => "x").join("\n"));
   });
 
   it("refuses a report over 2000 characters, keeping the text", async () => {
@@ -258,5 +268,23 @@ describe("/card/<token>/stop", () => {
   it("gives an unknown token the 404 page", async () => {
     const { run } = await setup();
     expect((await run({ token: "n".repeat(32), act: "stop" })).statusCode).toBe(404);
+  });
+
+  it("still works for a removed card, whose page stays the 404 page", async () => {
+    const { token, run, store, analytics } = await setup();
+    await store.removeCard(ANN, "2410.05229", 2);
+    const ask = await run({ token, act: "stop" });
+    expect(ask.statusCode).toBe(200);
+    expect(ask.body).toContain(`action="/card/${token}/stop"`);
+    const res = await run({ method: "POST", token, act: "stop", headers: SAME });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("No more card emails.");
+    expect(await store.isOptedOut(ANN)).toBe(true);
+    expect(events(analytics)).toEqual([{ distinctId: ANN, event: "vet_card_email_stopped", properties: { source: "weekly_email" } }]);
+    const page = await run({ token });
+    expect(page.statusCode).toBe(404);
+    expect(page.body).toContain("There’s no card at this address.");
+    // Only stop: a report on a removed card is still refused.
+    expect((await run({ method: "POST", token, act: "wrong", body: { text: "x" }, headers: SAME })).statusCode).toBe(404);
   });
 });
