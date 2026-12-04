@@ -407,7 +407,9 @@ export function extractText(html) {
   const titleMatch =
     s.match(/<h1\b[^>]*class="[^"]*\bltx_title_document\b[^"]*"[^>]*>([\s\S]*?)<\/h1>/i) ||
     s.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? cap(inlineText(mathToTex(replaceElements(titleMatch[1], "span", /\bltx_note\b/, () => ""))), TITLE_MAX) : "";
+  // Notes leave the title: footnotes (ltx_note) and \thanks{} notes, which
+  // arXiv puts in their own ltx_pubnotes block ("Thanks: We thank ...").
+  const title = titleMatch ? cap(inlineText(mathToTex(replaceElements(titleMatch[1], "span", /\bltx_(?:note|pubnotes)\b/, () => ""))), TITLE_MAX) : "";
 
   s = s.replace(/<!--[\s\S]*?-->/g, "");
   for (const tag of ["script", "style", "noscript", "template", "svg", "button"]) {

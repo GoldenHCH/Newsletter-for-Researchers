@@ -232,6 +232,21 @@ describe("extractText", () => {
     }
   });
 
+  // arXiv 2603.09051: a \thanks{} note on the title reached a card in the
+  // production test as "... Manipulation Thanks: We thank the original ...".
+  it("leaves the \\thanks note and footnotes out of the title", () => {
+    const html = `<h1 class="ltx_title ltx_title_document">Cutting the Cord: System Architecture for Low-Cost, GPU-Accelerated Bimanual Mobile Manipulation
+<br class="ltx_break">
+<span class="ltx_pubnotes"><span class="ltx_pubnotes_content"><span class="ltx_pubnote ltx_role_thanks"><span class="ltx_note_name">Thanks: </span>We thank the original developers for creating Xlerobot, which enabled this study.</span></span></span></h1>
+<article class="ltx_document"><p>x</p></article>`;
+    const result = extractText(html);
+    expect(result.title).toBe("Cutting the Cord: System Architecture for Low-Cost, GPU-Accelerated Bimanual Mobile Manipulation");
+    expect(result.text).not.toContain("We thank");
+
+    const footnoted = `<h1 class="ltx_title ltx_title_document">Gated Widgets<span class="ltx_note ltx_role_footnote"><sup class="ltx_note_mark">1</sup><span class="ltx_note_outer"><span class="ltx_note_content">Work done at X.</span></span></span></h1><article class="ltx_document"><p>x</p></article>`;
+    expect(extractText(footnoted).title).toBe("Gated Widgets");
+  });
+
   it("keeps tables as rows of cells, with their captions", () => {
     const attention = extractText(ATTENTION).text;
     expect(attention).toContain("Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations");
