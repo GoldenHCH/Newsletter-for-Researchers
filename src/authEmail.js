@@ -61,7 +61,10 @@ export function codeEmail({ code, expiresAt, now = Date.now() }) {
   return { subject, text, html };
 }
 
-export async function sendWithResend({ to, subject, text, html, idempotencyKey }, { env = process.env, fetchImpl = fetch } = {}) {
+// headers (optional): extra email headers, such as List-Unsubscribe for the
+// card email (src/vetEmail.js). Left out of the request when not given, so
+// the sign-in code and the other callers send exactly what they did before.
+export async function sendWithResend({ to, subject, text, html, idempotencyKey, headers }, { env = process.env, fetchImpl = fetch } = {}) {
   if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
   const res = await fetchImpl("https://api.resend.com/emails", {
     method: "POST",
@@ -70,7 +73,14 @@ export async function sendWithResend({ to, subject, text, html, idempotencyKey }
       "Content-Type": "application/json",
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     },
-    body: JSON.stringify({ from: env.EMAIL_FROM || "Afterword <codes@afterword.fyi>", to: [to], subject, text, html }),
+    body: JSON.stringify({
+      from: env.EMAIL_FROM || "Afterword <codes@afterword.fyi>",
+      to: [to],
+      subject,
+      text,
+      html,
+      ...(headers && Object.keys(headers).length ? { headers } : {}),
+    }),
     signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 200)}`);
