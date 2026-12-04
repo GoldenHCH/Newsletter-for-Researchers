@@ -1,6 +1,6 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
 import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
-import { anonymousEvent, trackLater } from "../src/analytics.js";
+import { anonymousEvent, trackLater, vetCardEmailStoppedEvent, vetCardOpenedEvent, vetCardWrongReportedEvent } from "../src/analytics.js";
 import { sendWithResend } from "../src/authEmail.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
 import { isUnverified } from "../src/identity.js";
@@ -278,7 +278,7 @@ export function createHandler({
       if (req.method === "POST" && sameOriginPost(req) && isToken(token)) {
         try {
           const found = await vet().cardByToken(token);
-          if (found?.card) readerEvent(found.card.uid, "vet_card_opened", { source: found.card.source });
+          if (found?.card) report(vetCardOpenedEvent({ userId: found.card.uid, source: found.card.source }));
         } catch (err) {
           console.error(`[card] open: ${err.message}`);
         }
@@ -314,7 +314,7 @@ export function createHandler({
         console.error(`[card] stop: ${err.message}`);
         return page(503, renderStopConfirmPage(token));
       }
-      readerEvent(card.uid, "vet_card_email_stopped", { source: card.source });
+      report(vetCardEmailStoppedEvent({ userId: card.uid, source: card.source }));
       return page(200, renderStoppedPage());
     }
 
@@ -336,7 +336,7 @@ export function createHandler({
         return page(503, renderCardPage({ paper, card, token, report: { error: "We couldn’t save that. Try again in a minute.", text } }));
       }
       if (saved.limited) return page(429, renderReportLimitPage());
-      readerEvent(card.uid, "vet_card_wrong_reported", { source: card.source });
+      report(vetCardWrongReportedEvent({ userId: card.uid, source: card.source }));
       // The report is stored; from here a failure is logged, never shown.
       let paused = true;
       try {

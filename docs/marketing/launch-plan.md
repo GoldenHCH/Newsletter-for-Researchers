@@ -30,14 +30,21 @@ Show HN and Product Hunt each work once. Spending them before people come back w
 - **If 10 to 24:** launch on Jan 19 and keep going.
 - **If under 10:** don't launch. Fix onboarding first.
 
+The gate read is the vet card's full read (`docs/designs/vet-card.md`, "Dates (CEO-3)"), so it moves with that plan: if a weekly card email doesn't go out, the read moves a week for each one missed, and the story date and Show HN date below move with it. Card opens that arrive by Fri Dec 18 are added before any launch decision.
+
 | By | Binary goal |
 |---|---|
-| **Fri Dec 4** (A+ this week) | Claude Connectors Directory submission sent |
+| Thu Dec 3 | Vet card wave 1 live; WhatsApp asks sent to Lacy, Sean and Naataanii |
+| **Fri Dec 4** (A+ this week) | Claude Connectors Directory submission sent, with `vet_paper` listed |
 | Fri Dec 4 | MCP Registry `server.json` published with `mcp-publisher` (DNS-verified on afterword.fyi) |
+| Mon Dec 7 | First weekly card email |
+| Tue Dec 8 | Preliminary read: how many of the three answered, and whether any sent a second link |
 | Fri Dec 11 | ChatGPT app submitted |
 | Fri Dec 11 | 10 in-person installs with AI researchers about to build something |
 | Fri Dec 11 | Interviews done with Lacy, Naataanii and 2 people who never came back (`docs/discovery/interview-leads-2026-11-28.md`) |
-| Tue Dec 15 | Gate read: repeat callers, counted by source |
+| Mon Dec 14 | Second weekly card email |
+| Tue Dec 15 | Gate read (the vet card's full read): repeat callers, counted by source |
+| Fri Dec 18 | Card opens that arrived by today added to the read, before any launch decision |
 | Fri Dec 18 | 2 or 3 written "it found the paper" stories, each with the researcher's OK to use their name or not |
 
 **Fixes before submitting to the Claude directory** (`claude-directory-submission.md`):

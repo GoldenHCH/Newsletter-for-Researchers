@@ -16,6 +16,7 @@ import {
   totalsLine,
   vettablePapers,
 } from "../src/vetEmail.js";
+import { vetCardBuiltEvent, vetCardEmailedEvent } from "../src/analytics.js";
 import { cardText, parseArxivId } from "../src/vet.js";
 
 // The card email script (docs/designs/vet-card.md, wave 1 item 5). Golden
@@ -101,8 +102,7 @@ export async function runVetSend(opts, deps) {
   const results = [];
   const events = [];
   const emit = (event) => events.push(Promise.resolve().then(() => track(event)).catch(() => {}));
-  const built = (uid, source, shown, reason) =>
-    emit({ distinctId: uid, event: "vet_card_built", properties: { source, shown, ...(reason ? { reason } : {}) } });
+  const built = (uid, source, shown, reason) => emit(vetCardBuiltEvent({ userId: uid, source, shown, reason }));
   const report = (uid, paper, result) => {
     results.push({ uid, paper, result });
     log(resultLine({ uid, paper, result }));
@@ -157,7 +157,7 @@ export async function runVetSend(opts, deps) {
       return `failed: send: ${String(err?.message ?? err).slice(0, 160)} (rerun to retry)`;
     }
     await store.markEmailed(uid, day, paper.arxivId);
-    emit({ distinctId: uid, event: "vet_card_emailed", properties: { source } });
+    emit(vetCardEmailedEvent({ userId: uid, source }));
     return "sent";
   }
 
