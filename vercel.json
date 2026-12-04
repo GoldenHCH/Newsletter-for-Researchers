@@ -4,6 +4,11 @@
   "buildCommand": "npm run build",
   "outputDirectory": "public",
   "cleanUrls": true,
+  "functions": {
+    "api/mcp.js": {
+      "maxDuration": 90
+    }
+  },
   "rewrites": [
     {
       "source": "/c/:slug",

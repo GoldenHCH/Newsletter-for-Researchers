@@ -172,18 +172,22 @@ export async function findPapers(about, { fetchJson = fetchOpenAlex, embed = def
 
 // source names where the papers came from: OpenAlex here, "Afterword" when
 // find_papers goes through the app's searchPapers (src/afterwordApi.js).
-export function formatPapers(papers, source = "OpenAlex") {
+// vetLine: (paper) => one more line for that paper, or null. api/mcp.js uses
+// it to mark the arXiv papers vet_paper can read.
+export function formatPapers(papers, source = "OpenAlex", { vetLine = () => null } = {}) {
   if (!papers.length) {
     return "No papers from the last three years matched these words. Try naming the method, the setting or the outcome instead.";
   }
-  const items = papers.map((p, i) =>
-    [
+  const items = papers.map((p, i) => {
+    const vet = vetLine(p);
+    return [
       `${i + 1}. ${p.title}`,
       `   ${[p.authors, p.year].filter(Boolean).join(" · ")}`,
       `   ${p.url}`,
       `   ${p.abstract ? firstWords(p.abstract) : `No abstract on ${source}.`}`,
-    ].join("\n"),
-  );
+      ...(vet ? [`   ${vet}`] : []),
+    ].join("\n");
+  });
   const count = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
   return `${count} from ${source}, published in the last three years:\n\n${items.join("\n\n")}`;
 }
