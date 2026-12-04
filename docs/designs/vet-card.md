@@ -1081,7 +1081,7 @@ Builder default, not yet a decision: the model name. E2 chose the provider only.
 - `fetchPaper({ id, version }, { fetchImpl })` → `{ ok: true, html, version }` or `{ ok: false, reason }`.
 - `extractText(html)` → `{ title, text, headings: string[], truncated: boolean }`.
 - `checkQuotes(card, text)` → card with unfound quotes dropped; `checkReadingPath(card, headings)` → card with `readingPath` null when any step names an unknown section.
-- `vetPaper({ id, version }, { fetchImpl, model, env })` → `{ ok: true, paper }` or `{ ok: false, reason }`. `paper`: `{ arxivId, version, title, claim, experiment, quotes: [{ text, section }], notFound: string[], readingPath: [{ section, why }] | null, truncated, model, usage: { inputTokens, outputTokens }, seconds }`. Reasons: `bad_id`, `no_html`, `withdrawn`, `fetch_failed`, `no_key`, `model_timeout`, `model_overloaded`, `model_refused`, `bad_output`, `too_few_quotes`.
+- `vetPaper({ id, version }, { fetchImpl, model, env })` → `{ ok: true, paper }` or `{ ok: false, reason }`. `paper`: `{ arxivId, version, title, claim, experiment, quotes: [{ text, section }], notFound: string[], readingPath: [{ section, why }] | null, truncated, model, usage: { inputTokens, outputTokens }, seconds }`. Reasons: `bad_id`, `no_html`, `withdrawn`, `no_version`, `fetch_failed`, `no_key`, `model_timeout`, `model_overloaded`, `model_refused`, `model_error`, `bad_output`, `too_few_quotes`.
 - `relevanceLine(paper, notes, { model, env })` → `{ ok: true, line }` or `{ ok: false, reason }`; one short call, at most 240 characters; `{ ok: true, line: null }` when the reader has no notes.
 - `cardText(paper, { relevance, url })` → the plain-text card for chat and WhatsApp.
 - `VET_MODEL`, `MODEL_TIMEOUT_MS`.
