@@ -1102,3 +1102,23 @@ Builder default, not yet a decision: the model name. E2 chose the provider only.
 **Events.** Lanes B, C and D send events inline with `trackLater({ distinctId: uid, event, properties })` using the names and properties in the Events table above. Lane E moves them into named builders in `src/analytics.js`, writes the rows in `docs/analytics/events.md` and the tests.
 
 **Sources and origins.** `source`: `connector`, `seeded`, `weekly_email`, `whatsapp`. `origin`: `card` when the call names a paper that reader already holds a card for from an email; else `search` when `inRecentSearch`; else `direct`.
+
+### Step 4: the 10-paper run (T1), 2026-12-03 evening (file dated 12-04 UTC)
+
+`node scripts/vet-check.js`, model `claude-sonnet-5-5`, code as merged after lanes A to D (before the review fixes). Full results: `test/fixtures/vet/check-2026-12-04.json`.
+
+| Measure | Result |
+|---|---|
+| Papers yielding a card with 2 or more surviving quotes | 10 of 10 (stop rule: fewer than 7) |
+| Quote survival | 40 of 40 proposed quotes found in the paper's text |
+| Reading path kept (every step names a real heading) | 10 of 10 |
+| Seconds per vet | median 7.2, max 7.7 |
+| Input tokens per paper | 12,074 to 45,009 (mean about 21,400) |
+| Output tokens per paper | 832 to 1,075 |
+| Cost per card | mean $0.053, range $0.034 to $0.100, at $2 and $10 per million input and output tokens. Those two prices are constants in the script and were not checked against the current price list |
+| Fallback model used | never; all 10 answered by `claude-sonnet-5-5` |
+
+- A vet takes about 7 seconds, not the 15 to 45 estimated, so open question 1 (a vet slower than an assistant will wait) is unlikely to bite. The stored-result and "still reading" handling stays as built.
+- Papers: 1706.03762, 2410.05229, 2501.00001 (the three probed in the eng review) and 7 from the Nov 30 briefings. All ML or adjacent, like the arXiv share itself.
+- What this does not show: whether the claim, experiment and "not found" lines are right. One card (1706.03762) was read by hand and held up, including a real 41.0 vs 41.8 BLEU inconsistency it flagged. The other nine were not read.
+- The relevance line (the second, per-reader call) was not part of this run.
