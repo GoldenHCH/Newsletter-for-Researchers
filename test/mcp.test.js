@@ -480,13 +480,13 @@ const okLog = () => {
 const identity = (over = {}) => ({ tool: "find_papers", caller: IP, ip: IP, assistant: null, callerLimit: CALLS_PER_HOUR, ipLimit: CALLS_PER_HOUR, ...over });
 
 describe("/mcp", () => {
-  it("lists find_papers: read-only, no sign-in, `about` of 3 to 500 characters or a note's item_id", async () => {
+  it("lists find_papers: read-only, open-world, no sign-in, `about` of 3 to 500 characters or a note's item_id", async () => {
     const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {});
     expect(status).toBe(200);
     expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "vet_paper", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
     const [tool] = body.result.tools;
     expect(tool.name).toBe("find_papers");
-    expect(tool.annotations).toEqual({ readOnlyHint: true });
+    expect(tool.annotations).toEqual({ readOnlyHint: true, openWorldHint: true });
     expect(tool.securitySchemes).toEqual([{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }]);
     expect(tool._meta).toEqual({ securitySchemes: [{ type: "noauth" }, { type: "oauth2", scopes: ["work"] }] });
     expect(tool.inputSchema).toMatchObject({ type: "object", properties: { about: { type: "string", minLength: 3, maxLength: 500 }, item_id: { type: "string", minLength: 1, maxLength: 128 } } });

@@ -186,6 +186,7 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .more{margin-top:32px;font-size:15px;line-height:22px}
 .more summary{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
 .more summary:hover{text-decoration-thickness:2px}
+.trouble p{margin-top:8px}
 .more .server{margin-top:8px;padding:8px 12px;border:1px solid var(--ruling);border-radius:3px}
 .phone-only{display:none}
 @media (hover:none) and (pointer:coarse){.desktop-only{display:none}.phone-only{display:block}}
