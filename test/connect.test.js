@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, claudeCodeCommand, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
+import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, SYNC_FROM_CHATS, SYNC_RULES, SYNC_TASK_NAME, claudeCodeCommand, claudeSetupPrompt, claudeSetupUrl, grokSetupPrompt, grokSetupUrl, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
 import { accountMcpUrl, claudeInstallUrl, cursorConfig, cursorInstallUrl, grokBuildCommand, renderAccountPage } from "../src/accountPages.js";
 import { ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { escapeHtml } from "../src/site.js";
@@ -34,12 +35,19 @@ describe("/connect", () => {
     expect(html).toContain('<h1 class="title">Connect your AI assistant to Afterword</h1>');
     expect(html).not.toContain("SIGDOC");
     const labels = [...buttonsOf(html).matchAll(/class="button[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels).toEqual(["Add to Claude", "Add to Grok", "Add to Cursor", "Copy for Claude Code"]);
+    expect(labels).toEqual([
+      "1. Add Afterword to Claude",
+      "2. Turn on the daily sync",
+      "1. Add Afterword to Grok",
+      "2. Turn on the daily sync",
+      "Add to Cursor",
+      "Copy for Claude Code",
+    ]);
     // One primary button; the rest are the quieter ghost style (DESIGN.md: one primary per surface).
     expect(html.match(/class="button"/g)).toHaveLength(1);
     // Everything above the fold: the visible words outside the folded section stay short.
     const shown = (html.slice(html.indexOf("<h1"), html.indexOf('<details class="more">')).replace(/<[^>]+>/g, " ").match(/[\p{L}’]+/gu) ?? []).length;
-    expect(shown).toBeLessThanOrEqual(60);
+    expect(shown).toBeLessThanOrEqual(90);
     expect(html).not.toMatch(FREE);
     expect(connectUrl()).toBe(`https://afterword.fyi${CONNECT_PATH}`);
   });
@@ -47,7 +55,7 @@ describe("/connect", () => {
   it("opens claude.ai's prefilled form, which the Claude phone app also handles", () => {
     expect(claudeInstallUrl(ACCOUNT)).toBe(INSTALL.replaceAll("&amp;", "&"));
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    expect(html).toContain(`<a class="button" id="claude" href="${INSTALL}" data-track="claude">Add to Claude</a>`);
+    expect(html).toContain(`<a class="button" id="claude" href="${INSTALL}" data-track="claude">1. Add Afterword to Claude</a>`);
     expect(new URL(attr(html, "claude", "href")).searchParams.get("connectorUrl")).toBe(ACCOUNT);
   });
 
@@ -57,7 +65,7 @@ describe("/connect", () => {
     expect(attr(html, "grok", "target")).toBe("_blank");
     expect(attr(html, "grok", "data-copy-text")).toBe(ACCOUNT);
     expect(attr(html, "grok", "data-note")).toBe("grok-note");
-    expect(html).toContain('id="grok-note">Copies the address. In Grok choose New Connector → Custom and paste it.</p>');
+    expect(html).toContain('id="grok-note">Copies the address. Choose New Connector → Custom and paste it.</p>');
   });
 
   it("puts Cursor and Claude Code in a computer-only group, with one line for phones instead", () => {
@@ -89,7 +97,7 @@ describe("/connect", () => {
   it("names each button's app for the connect_clicked event", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
     const tracked = [...html.matchAll(/data-track="([^"]+)"/g)].map((m) => m[1]);
-    expect(tracked).toEqual(["claude", "grok", "cursor", "claude_code"]);
+    expect(tracked).toEqual(["claude", "claude_sync", "grok", "grok_sync", "cursor", "claude_code"]);
   });
 
   it("folds ChatGPT, the other apps and the address under one link", () => {
@@ -173,6 +181,50 @@ describe("/connect", () => {
     expect(account).toContain("Paste this address where your assistant adds connectors, then sign in to Afterword.");
     expect(account).toContain(`<a href="${escapeHtml(CURSOR_LINK)}">Add Afterword to Cursor</a>`);
     expect(account).not.toMatch(FREE);
+  });
+
+  it("turns on the daily sync: a new Claude chat with the setup message typed in", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    const href = attr(html, "claude-sync", "href");
+    const url = new URL(href);
+    expect(`${url.origin}${url.pathname}`).toBe("https://claude.ai/new");
+    expect(url.searchParams.get("q")).toBe(claudeSetupPrompt());
+    expect(href).toBe(claudeSetupUrl());
+    expect(attr(html, "claude-sync", "target")).toBe("_blank");
+    const prompt = claudeSetupPrompt();
+    expect(prompt).toContain(`called "${SYNC_TASK_NAME}"`);
+    expect(prompt).toContain("runs every day at 6 pm");
+    expect(prompt).toContain(`"${SYNC_FROM_CHATS} ${SYNC_RULES}"`);
+    // Works for people with notes already, and stops cleanly when the connector isn't there yet.
+    expect(prompt).toContain("Read my open Afterword notes.");
+    expect(prompt).toContain("If you don't have the Afterword connector, tell me to add it at https://afterword.fyi/connect and stop.");
+    expect(prompt).toContain("If you can't create scheduled tasks here, tell me and stop after step 1.");
+    expect(prompt).not.toMatch(FREE);
+  });
+
+  it("turns on the daily sync in Grok as an Automation that mentions @Afterword", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    const url = new URL(attr(html, "grok-sync", "href"));
+    expect(`${url.origin}${url.pathname}`).toBe("https://grok.com/");
+    expect(url.searchParams.get("q")).toBe(grokSetupPrompt());
+    expect(grokSetupPrompt()).toMatch(/^@Afterword /);
+    expect(grokSetupPrompt()).toContain(`"@Afterword ${SYNC_FROM_CHATS} ${SYNC_RULES}"`);
+    expect(grokSetupUrl()).toBe(attr(html, "grok-sync", "href"));
+  });
+
+  it("puts each app's add button before its sync button", () => {
+    const html = buttonsOf(renderConnectPage({ qrSvg: "<svg></svg>" }));
+    expect(html.indexOf('id="claude"')).toBeLessThan(html.indexOf('id="claude-sync"'));
+    expect(html.indexOf('id="grok"')).toBeLessThan(html.indexOf('id="grok-sync"'));
+    expect(html.indexOf('id="claude-sync"')).toBeLessThan(html.indexOf('id="grok"'));
+  });
+
+  it("gives the daily sync the same instructions as the app's /welcome prompts", () => {
+    const constants = readFileSync(new URL("../app/src/app/welcome/welcome.constants.ts", import.meta.url), "utf8");
+    const value = (key) => constants.match(new RegExp(`${key}:\\s*\n?\\s*(["'])((?:(?!\\1).)*)\\1`))?.[2];
+    expect(value("SYNC_FROM_CHATS")).toBe(SYNC_FROM_CHATS);
+    expect(value("SYNC_RULES").replaceAll("\\'", "'")).toBe(SYNC_RULES);
+    expect(value("TASK_NAME")).toBe(`"${SYNC_TASK_NAME}"`);
   });
 });
 
