@@ -1122,3 +1122,11 @@ Builder default, not yet a decision: the model name. E2 chose the provider only.
 - Papers: 1706.03762, 2410.05229, 2501.00001 (the three probed in the eng review) and 7 from the Nov 30 briefings. All ML or adjacent, like the arXiv share itself.
 - What this does not show: whether the claim, experiment and "not found" lines are right. One card (1706.03762) was read by hand and held up, including a real 41.0 vs 41.8 BLEU inconsistency it flagged. The other nine were not read.
 - The relevance line (the second, per-reader call) was not part of this run.
+
+**Rerun on the final code (after the review fixes), same 10 papers:** 10 of 10 cards, 40 of 40 quotes found, 10 of 10 reading paths kept; median 7.6 s, max 9.5 s; 12,148 to 35,481 input tokens; mean cost $0.050 (range $0.034 to $0.080) at the same unchecked prices. `test/fixtures/vet/check-2026-12-04.json` now holds this run. Input tokens are a little lower than the first run because the fixed extraction no longer mangles math containing `<` and the stricter quote rule (6 words, no repeats) changed nothing here.
+
+### Review fixes merged (branch `orch/vet-fixes`)
+
+Two reviews (lanes A and B) and lane C's notes led to one fix run, merged before lane E: math containing `<` no longer deletes text; the card store no longer loads firebase-admin on every `/api/account` cold start; quotes need 6 words and repeats count once; one 75 s deadline covers a whole vet (under the 90 s function limit); a page with no version watermark is version 1; failed vets count toward the daily cap (`noteAttempt`, stored on `vetSearches/<uid>`); `claimReading` returns an owner string and `releaseReading(id, version, owner)` drops only that owner's marker; the stop link works on a removed card (`cardByToken` returns `{ removed: true, uid, source }`); report text is CRLF-normalized; relevance is cut to 240 characters.
+
+A second fix run exists unmerged on `orch/vet-f-fixes` (started by a duplicate of the orchestrating session). It overlaps the merged one and adds three things not in this branch: failures remembered for 6 hours in a new `vetFailures` collection, a one-click `List-Unsubscribe-Post` (the stop POST then skips the same-origin check), and `maxDuration` 120 with a 90 s wait. Not merged because the two edit the same lines; pick from it later if wanted.
