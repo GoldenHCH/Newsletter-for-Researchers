@@ -22,8 +22,12 @@ export const SITE_NAME = "Afterword";
 
 // Open Graph and Twitter tags, so a pasted link shows a title and description
 // instead of a bare URL. /about uses the headline and description; /connect
-// (src/connectPage.js) passes its own. There is no og:image yet, so the card is
-// the small "summary" kind.
+// (src/connectPage.js) and /privacy (src/accountPages.js) pass their own.
+// Every page shares one image, public/og.png (1200×630, the headline on an
+// index card), so the card is the large kind. Re-render it with
+// `node scripts/og-image.js` when the headline changes.
+export const OG_IMAGE = `${PRODUCTION_ORIGIN}/og.png`;
+export const OG_IMAGE_ALT = `${SITE_NAME}: ${HEADLINE}`;
 export const socialTags = (url, title = HEADLINE, description = DESCRIPTION) =>
   [
     ["property", "og:type", "website"],
@@ -31,9 +35,14 @@ export const socialTags = (url, title = HEADLINE, description = DESCRIPTION) =>
     ["property", "og:url", url],
     ["property", "og:title", title],
     ["property", "og:description", description],
-    ["name", "twitter:card", "summary"],
+    ["property", "og:image", OG_IMAGE],
+    ["property", "og:image:width", "1200"],
+    ["property", "og:image:height", "630"],
+    ["property", "og:image:alt", OG_IMAGE_ALT],
+    ["name", "twitter:card", "summary_large_image"],
     ["name", "twitter:title", title],
     ["name", "twitter:description", description],
+    ["name", "twitter:image", OG_IMAGE],
   ]
     .map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`)
     .join("\n");

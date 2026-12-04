@@ -17,7 +17,9 @@ describe("the landing page at /about", () => {
     expect(html).toContain('<meta property="og:url" content="https://afterword.fyi/about">');
     expect(html).toContain(`<meta property="og:title" content="${HEADLINE}">`);
     expect(html).toContain(`<meta property="og:description" content="${DESCRIPTION}">`);
-    expect(html).toContain('<meta name="twitter:card" content="summary">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain('<meta property="og:image" content="https://afterword.fyi/og.png">');
+    expect(html).toContain('<meta name="twitter:image" content="https://afterword.fyi/og.png">');
     expect(html).toContain(`<h1 class="display">${HEADLINE}</h1>`);
     expect(html).not.toContain("data-find");
     expect(html).not.toContain("/find.js");

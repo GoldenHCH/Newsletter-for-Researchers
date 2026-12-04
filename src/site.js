@@ -228,6 +228,7 @@ export function layout({ title, body, footer = "", script = "", head = "", index
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${indexable ? "" : `<meta name="robots" content="noindex">\n`}${head ? `${head}\n` : ""}<title>${escapeHtml(title)}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" href="${FONT_PATH}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 <script src="${REPLAY_SCRIPT}" defer></script>

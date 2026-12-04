@@ -5,6 +5,7 @@ import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
+import { socialTags } from "./indexPage.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
 // form), /unsubscribe and /privacy. All follow DESIGN.md (The Index Card).
@@ -246,6 +247,13 @@ export function renderUnsubscribePage({ state, token = "" }) {
   return layout({ title: "Unsubscribe · Afterword", body: bodies[state], footer });
 }
 
+// /privacy is indexable and in the sitemap (scripts/build-site.js): people
+// check it before they connect an assistant, and its canonical names the
+// production page even when built on a preview.
+export const PRIVACY_TITLE = "Privacy and cookies · Afterword";
+export const PRIVACY_DESCRIPTION =
+  "What Afterword keeps about you, which services see your requests, which cookies it sets, and how to see or delete your notes.";
+
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
@@ -409,5 +417,7 @@ ${
 <h2>Changes to this page</h2>
 <p>The date at the top changes whenever this page does. If a change affects how we use data you have already given us, we will email you before it takes effect.</p>
 </section>`;
-  return layout({ title: "Privacy and cookies · Afterword", body, footer: "" });
+  const url = `${PRODUCTION_ORIGIN}/privacy`;
+  const head = `<link rel="canonical" href="${url}">\n<meta name="description" content="${escapeHtml(PRIVACY_DESCRIPTION)}">\n${socialTags(url, PRIVACY_TITLE, PRIVACY_DESCRIPTION)}`;
+  return layout({ title: PRIVACY_TITLE, body, footer: "", head, indexable: true });
 }
