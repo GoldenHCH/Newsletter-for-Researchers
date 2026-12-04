@@ -42,6 +42,22 @@
       "destination": "/api/account?invite=:code"
     },
     {
+      "source": "/card/:token",
+      "destination": "/api/account?card=:token"
+    },
+    {
+      "source": "/card/:token/wrong",
+      "destination": "/api/account?card=:token&act=wrong"
+    },
+    {
+      "source": "/card/:token/open",
+      "destination": "/api/account?card=:token&act=open"
+    },
+    {
+      "source": "/card/:token/stop",
+      "destination": "/api/account?card=:token&act=stop"
+    },
+    {
       "source": "/unsubscribe",
       "destination": "/api/unsubscribe"
     },
@@ -115,6 +131,13 @@
       "headers": [
         { "key": "Content-Type", "value": "application/json" },
         { "key": "Access-Control-Allow-Origin", "value": "*" }
+      ]
+    },
+    {
+      "source": "/card/(.*)",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Robots-Tag", "value": "noindex" }
       ]
     },
     {

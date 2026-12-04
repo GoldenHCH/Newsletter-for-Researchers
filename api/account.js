@@ -1,12 +1,26 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
 import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
 import { anonymousEvent, trackLater } from "../src/analytics.js";
+import { sendWithResend } from "../src/authEmail.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
 import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
+import { escapeHtml } from "../src/site.js";
 import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
+import { defaultVetStore, isToken } from "../src/vetStore.js";
+import {
+  MAX_REPORT,
+  renderCardPage,
+  renderRefusedPage,
+  renderRemovedCardPage,
+  renderReportLimitPage,
+  renderReportThanksPage,
+  renderStopConfirmPage,
+  renderStoppedPage,
+  renderUnavailablePage,
+} from "../src/vetPage.js";
 
 // /account (vercel.json rewrite). GET: the signed-in view (followed papers,
 // the next briefing date, the connector card and what the reader's assistant
@@ -60,15 +74,45 @@ import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
 // A reader whose email matches an unverified app account (src/identity.js
 // UnverifiedEmailError) gets a page saying so (409), not a 503.
 //
+// /card/<token> and /card/<token>/(wrong|open|stop) (vercel.json rewrites
+// them to ?card=<token>&act=…; here for the same 12-function reason): the vet
+// card (docs/designs/vet-card.md, src/vetPage.js, src/vetStore.js). The token
+// is the recipient's link; an unknown token and a removed card get the same
+// 404 page.
+//   GET  /card/<t>         the card. The relevance line shows (the token is
+//                          the recipient's); a signed-in owner (__session) is
+//                          checked too, for the page's own rule.
+//   POST /card/<t>/wrong   text, 1 to 2000 characters (400 with the form open
+//                          otherwise). Stored first (at most 5 per link, then
+//                          429), then card emails pause ("wrong_report") and a
+//                          notice goes to VET_REPORT_TO (hello@ by default)
+//                          from cards@ with the paper, the token and the text.
+//                          A notice or pause that fails is logged; the report
+//                          stays stored. Then a thank-you page.
+//   POST /card/<t>/open    the page's own script, once per load → 204 always.
+//                          Counted (vet_card_opened) only for a same-site post
+//                          and a live card, so a link scanner's GET counts nothing.
+//   GET  /card/<t>/stop    asks; POST opts the card's reader out of card emails.
+// Every POST must come from this site (src/accounts.js sameOriginPost):
+// wrong and stop answer 403 otherwise.
+//
 // PostHog (docs/analytics/events.md), keyed by the reader's uid and sent
 // without waiting: account_viewed (counts only), note_deleted,
 // note_saving_changed and connector_disconnected for the connector controls.
-// An invite link opened sends invite_link_opened with no reader. The
+// An invite link opened sends invite_link_opened with no reader. The card
+// routes send vet_card_opened, vet_card_wrong_reported and
+// vet_card_email_stopped, keyed by the card's reader, with the card's source
+// only: no paper, quote, note or report text. The
 // session and connection routes send nothing: the app polls /api/connection.
 
 const CONNECTOR_ACTIONS = new Set(["delete_note", "pause", "disconnect"]);
+const CARD_ACTS = new Set(["wrong", "open", "stop"]);
+export const CARD_SENDER = "Afterword cards <cards@afterword.fyi>";
+
 // The signed-in page carries delete and disconnect buttons, so no other site may frame it.
 const NO_FRAME = { "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" };
+// The card pages carry the reader's token: no framing, and no Referer to arxiv.org.
+const CARD_HEADERS = { ...NO_FRAME, "Referrer-Policy": "no-referrer" };
 
 export function createHandler({
   store = () => defaultStore(),
@@ -79,6 +123,8 @@ export function createHandler({
   now = () => new Date(),
   env = process.env,
   analytics = trackLater,
+  vet = () => defaultVetStore(env),
+  notify = (message) => sendWithResend(message, { env: { ...env, EMAIL_FROM: CARD_SENDER } }),
 } = {}) {
   const report = (event) => {
     try {
@@ -192,9 +238,132 @@ export function createHandler({
     }
   }
 
+
+  // A wrong report's same-day notice to Golden: which paper, which link, what
+  // the reader wrote, and whether card emails paused.
+  function reportNotice({ card, token, text, reportId, paused }) {
+    const paper = `${card.arxivId}v${card.version}`;
+    const lines = [
+      `A reader says something on a vet card is wrong.`,
+      ``,
+      `Paper: ${paper} (https://arxiv.org/abs/${paper})`,
+      `Card token: ${token}`,
+      `Source: ${card.source}`,
+      `Card emails: ${paused ? "paused until you clear vetEmail/_paused" : "NOT paused (the pause failed; see the logs)"}`,
+      ``,
+      `Report:`,
+      text,
+    ];
+    const body = lines.join("\n");
+    return {
+      to: env.VET_REPORT_TO || "hello@afterword.fyi",
+      subject: `Vet card reported wrong: ${paper}`,
+      text: body,
+      html: `<pre style="white-space:pre-wrap;font:14px/20px ui-monospace,Menlo,monospace">${escapeHtml(body)}</pre>`,
+      idempotencyKey: `vet-report-${reportId}`,
+    };
+  }
+
+  async function cardRoute(req, res) {
+    const token = String(req.query.card ?? "");
+    const act = req.query.act;
+    const page = (status, html) => send(res, status, { html, headers: CARD_HEADERS });
+    const gone = () => page(404, renderRemovedCardPage());
+    if (act !== undefined && !CARD_ACTS.has(act)) return gone();
+
+    if (act === "open") {
+      // 204 whatever happens: the page's script doesn't wait on this.
+      if (req.method === "POST" && sameOriginPost(req) && isToken(token)) {
+        try {
+          const found = await vet().cardByToken(token);
+          if (found?.card) readerEvent(found.card.uid, "vet_card_opened", { source: found.card.source });
+        } catch (err) {
+          console.error(`[card] open: ${err.message}`);
+        }
+      }
+      return send(res, req.method === "POST" ? 204 : 405, { html: "", headers: req.method === "POST" ? {} : { Allow: "POST" } });
+    }
+
+    const allowed = act === "wrong" ? ["POST"] : act === "stop" ? ["GET", "POST"] : ["GET"];
+    if (!allowed.includes(req.method)) {
+      if (act === "wrong" && req.method === "GET" && isToken(token)) return redirect(res, `/card/${token}`);
+      return send(res, 405, { html: "", headers: { Allow: allowed.join(", ") } });
+    }
+    if (req.method === "POST" && !sameOriginPost(req)) return page(403, renderRefusedPage());
+    if (!isToken(token)) return gone();
+
+    let found;
+    try {
+      found = await vet().cardByToken(token);
+    } catch (err) {
+      console.error(`[card] ${err.message}`);
+      return page(503, renderUnavailablePage());
+    }
+    if (!found?.card) return gone();
+    const { card, paper } = found;
+
+    if (act === "stop") {
+      if (req.method === "GET") return page(200, renderStopConfirmPage(token));
+      try {
+        await vet().optOut(card.uid);
+      } catch (err) {
+        console.error(`[card] stop: ${err.message}`);
+        return page(503, renderStopConfirmPage(token));
+      }
+      readerEvent(card.uid, "vet_card_email_stopped", { source: card.source });
+      return page(200, renderStoppedPage());
+    }
+
+    if (act === "wrong") {
+      const raw = readBody(req).text;
+      const text = typeof raw === "string" ? raw.trim() : "";
+      if (!text || text.length > MAX_REPORT) {
+        const error = text ? `Keep it to ${MAX_REPORT} characters (this is ${text.length}).` : "Say what’s wrong before sending.";
+        return page(400, renderCardPage({ paper, card, token, report: { error, text: typeof raw === "string" ? raw : "" } }));
+      }
+      let saved;
+      try {
+        saved = await vet().saveReport({ token, text });
+      } catch (err) {
+        console.error(`[card] report not stored: ${err.message}`);
+        return page(503, renderCardPage({ paper, card, token, report: { error: "We couldn’t save that. Try again in a minute.", text } }));
+      }
+      if (saved.limited) return page(429, renderReportLimitPage());
+      readerEvent(card.uid, "vet_card_wrong_reported", { source: card.source });
+      // The report is stored; from here a failure is logged, never shown.
+      let paused = true;
+      try {
+        await vet().pauseEmails("wrong_report");
+      } catch (err) {
+        paused = false;
+        console.error(`[card] pause emails: ${err.message}`);
+      }
+      try {
+        await notify(reportNotice({ card, token, text, reportId: saved.id, paused }));
+      } catch (err) {
+        console.error(`[card] report ${saved.id} stored, notice failed: ${err.message}`);
+      }
+      return page(200, renderReportThanksPage());
+    }
+
+    // The page. The token is the recipient's, so the relevance line shows;
+    // the owner check covers the page's other rule and never blocks the page.
+    let isOwner = false;
+    const cookie = readCookie(req, FIREBASE_SESSION_COOKIE);
+    if (cookie) {
+      try {
+        isOwner = (await firebaseSession().user(cookie))?.user_id === card.uid;
+      } catch (err) {
+        console.error(`[card] owner check: ${err.message}`);
+      }
+    }
+    return page(200, renderCardPage({ paper, card, isOwner, token }));
+  }
+
   return async function handler(req, res) {
     if (req.query?.session !== undefined) return session(req, res);
     if (req.query?.connection !== undefined) return connection(req, res);
+    if (req.query?.card !== undefined) return cardRoute(req, res);
     const code = req.method === "GET" ? req.query?.invite : undefined;
     if (code !== undefined) {
       report(anonymousEvent("invite_link_opened", { valid: isCode(code) }));
