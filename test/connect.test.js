@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, SYNC_FROM_CHATS, SYNC_RULES, SYNC_TASK_NAME, claudeCodeCommand, claudeSetupPrompt, claudeSetupUrl, grokSetupPrompt, grokSetupUrl, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
+import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, SYNC_FROM_CHATS, SYNC_RULES, SYNC_TASK_NAME, TROUBLE_ID, claudeCodeCommand, claudeSetupPrompt, claudeSetupUrl, grokSetupPrompt, grokSetupUrl, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
 import { accountMcpUrl, claudeInstallUrl, cursorConfig, cursorInstallUrl, grokBuildCommand, renderAccountPage } from "../src/accountPages.js";
 import { ownCopy, renderIndexPage } from "../src/indexPage.js";
-import { escapeHtml } from "../src/site.js";
+import { CALLS_PER_HOUR } from "../src/connector.js";
+import { CONTACT, escapeHtml } from "../src/site.js";
+import { VETS_PER_DAY } from "../src/vet.js";
 
 const SERVER = "https://afterword.fyi/mcp";
 // Cursor and Grok add the same connector at its second address.
@@ -111,6 +113,21 @@ describe("/connect", () => {
     expect(more).toContain(`<code class="cmd">grok mcp add afterword ${ACCOUNT}</code>`);
     expect(more).toContain("Each app asks you to sign in to Afterword when you add it");
     expect(more).toContain('<a href="/account">your account page</a>');
+  });
+
+  it("folds a troubleshooting section after the guides, with the limits the tools enforce", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    const start = html.indexOf(`<details class="more trouble" id="${TROUBLE_ID}">`);
+    expect(start).toBeGreaterThan(html.indexOf('<details class="more">'));
+    const trouble = html.slice(start, html.indexOf("</details>", start));
+    expect(trouble).toContain("<summary>Trouble connecting?</summary>");
+    expect(trouble).toContain("Customize → Connectors");
+    expect(trouble).toContain(`${CALLS_PER_HOUR} paper searches an hour and ${VETS_PER_DAY} new paper vets a day`);
+    expect(trouble).toContain('Turn off Daily sync on <a href="/notes">your Notes page</a>');
+    expect(trouble).toContain(`delete the “${SYNC_TASK_NAME}” task`);
+    expect(trouble).toContain('Pause saving on <a href="/account">your account page</a>');
+    expect(trouble).toContain(`<a href="mailto:${CONTACT}">${CONTACT}</a>`);
+    expect(trouble).not.toMatch(FREE);
   });
 
   it("uses each id once, so /connect#cursor lands on the button and #chatgpt on its guide", () => {

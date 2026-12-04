@@ -12,7 +12,7 @@ import { createOAuthHandler } from "../src/oauthServer.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
 import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
-import { MIN_MODEL_MS, VET_DEADLINE_MS, cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
+import { MIN_MODEL_MS, VETS_PER_DAY, VET_DEADLINE_MS, cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
 import { defaultVetStore } from "../src/vetStore.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
@@ -167,7 +167,9 @@ export const FIND_PAPERS = {
       },
     },
   },
-  annotations: { readOnlyHint: true },
+  // openWorldHint: the search phrase goes to Paperclip or OpenAlex, outside
+  // services (the Claude directory's review checks this hint).
+  annotations: { readOnlyHint: true, openWorldHint: true },
   // Works signed out; with the account connected it can also search a saved note.
   ...schemes([...NOAUTH, ...OAUTH]),
 };
@@ -290,8 +292,9 @@ export const SEARCH_LIBRARY = {
 // and doesn't count against VETS_PER_DAY. READING_TTL_MS is how long another
 // call treats a paper as being read before it may start the vet itself (a
 // vet that died). The tool waits WAIT_MS for a vet, checking every POLL_MS
-// when another call is the one reading.
-export const VETS_PER_DAY = 10;
+// when another call is the one reading. VETS_PER_DAY lives in src/vet.js so
+// /connect can quote it without loading this server.
+export { VETS_PER_DAY };
 export const READING_TTL_MS = 120_000;
 export const WAIT_MS = 50_000;
 export const POLL_MS = 2_000;

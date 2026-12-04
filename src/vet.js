@@ -17,6 +17,10 @@
 import Anthropic, { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { withTimeout } from "./connector.js";
 
+// How many new papers one account can vet a day (vet_paper in api/mcp.js;
+// /connect quotes it). A card the reader already holds doesn't count.
+export const VETS_PER_DAY = 10;
+
 // The model the live briefing already uses (functions/src/brief/brief.constants.ts).
 export const VET_MODEL = "claude-sonnet-5-5";
 // The whole model call, retries included. A vet over a full paper is slower

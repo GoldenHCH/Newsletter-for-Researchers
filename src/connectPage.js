@@ -1,7 +1,9 @@
 import QRCode from "qrcode";
 import { CONTACT, escapeHtml, layout } from "./site.js";
 import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorInstallUrl } from "./accountPages.js";
+import { CALLS_PER_HOUR } from "./connector.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
+import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
@@ -108,6 +110,24 @@ function buttons(accountUrl, pageUrl) {
 </div>`;
 }
 
+// "Trouble connecting?", folded like the guides: what to do when the code
+// doesn't arrive, the tools don't show up, a limit is hit or the person wants
+// the daily sync off. The Claude Connectors Directory asks a listing's
+// documentation to say how to troubleshoot (policy 3C); the listing points
+// here. The limits come from the code that enforces them.
+export const TROUBLE_ID = "trouble";
+function troubleshooting() {
+  return `<details class="more trouble" id="${TROUBLE_ID}">
+<summary>Trouble connecting?</summary>
+<p><strong>No code by email?</strong> Check your spam folder. Codes expire after a few minutes, so ask for a new one if it’s late.</p>
+<p><strong>Your assistant can’t see Afterword’s tools?</strong> In Claude, open Customize → Connectors and check Afterword is connected and turned on for the chat. If it asks you to sign in, choose Connect and sign in again.</p>
+<p><strong>A tool says you’ve hit a limit?</strong> Each account gets ${CALLS_PER_HOUR} paper searches an hour and ${VETS_PER_DAY} new paper vets a day. The tool says when to try again.</p>
+<p><strong>Daily sync not saving?</strong> In Claude it’s a scheduled task, which needs a paid plan. Allow Afterword’s tools when Claude asks: if they’re set to “Always ask”, the task can’t save.</p>
+<p><strong>Want the daily sync off?</strong> Turn off Daily sync on <a href="/notes">your Notes page</a>, or delete the “${SYNC_TASK_NAME}” task in your assistant. Pause saving on <a href="/account">your account page</a> stops every app from saving notes, and Disconnect there removes an app.</p>
+<p><strong>Still stuck?</strong> Write to <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
+</details>`;
+}
+
 // analytics: the PostHog <script> from src/webAnalytics.js, which only a
 // production build passes. Empty by default, so tests and previews send nothing.
 export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "" }) {
@@ -121,6 +141,7 @@ ${buttons(accountUrl, connectUrl(new URL(serverUrl).origin))}
 ${connectGuides(serverUrl, accountUrl, { omitIds: ["claude", "claude-code", "cursor", "grok"] })}
 <p class="note">Each app asks you to sign in to Afterword when you add it: we email you a 6-digit code. See or delete your notes on <a href="/account">your account page</a>.</p>
 </details>
+${troubleshooting()}
 <section class="qr desktop-only" aria-labelledby="qr-heading">
 <h2 id="qr-heading">On your phone?</h2>
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>
