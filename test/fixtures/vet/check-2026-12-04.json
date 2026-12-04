@@ -1,0 +1,678 @@
+{
+  "ranAt": "2026-12-04T01:07:04.455Z",
+  "model": "claude-sonnet-5-5",
+  "prices": {
+    "inputUsdPerM": 2,
+    "outputUsdPerM": 10
+  },
+  "totals": {
+    "papers": 10,
+    "cards": 10,
+    "needed": 7,
+    "quoteSurvival": 1,
+    "medianSeconds": 7.550000000000001,
+    "maxSeconds": 9.5,
+    "meanCostUsd": 0.050486600000000006
+  },
+  "results": [
+    {
+      "input": "1706.03762",
+      "ok": true,
+      "paper": {
+        "arxivId": "1706.03762",
+        "version": 7,
+        "title": "Attention Is All You Need",
+        "claim": "A network built only on attention, the Transformer with no recurrence or convolution, translates better than recurrent and convolutional models at a lower training cost, and it also transfers to English constituency parsing.",
+        "experiment": "Trained on WMT 2014 EN-DE (4.5M pairs) and EN-FR (36M pairs). Big model: 28.4 BLEU on EN-DE, over 2 above prior best including ensembles, and 41.8 on EN-FR (Table 2) in 3.5 days on 8 P100s. Also an ablation on newstest2013 and WSJ parsing (91.3 F1 WSJ-only).",
+        "quotes": [
+          {
+            "text": "On the WMT 2014 English-to-German translation task, the big transformer model (Transformer (big) in Table 2) outperforms the best previously reported models (including ensembles) by more than 2.0 BLEU, establishing a new state-of-the-art BLEU score of 28.4.",
+            "section": "6.1 Machine Translation"
+          },
+          {
+            "text": "On the WMT 2014 English-to-French translation task, our big model achieves a BLEU score of 41.0, outperforming all of the previously published single models, at less than 1/4 the training cost of the previous state-of-the-art model.",
+            "section": "6.1 Machine Translation"
+          },
+          {
+            "text": "While single-head attention is 0.9 BLEU worse than the best setting, quality also drops off with too many heads.",
+            "section": "6.2 Model Variations"
+          },
+          {
+            "text": "We estimate the number of floating point operations used to train a model by multiplying the training time, the number of GPUs used, and an estimate of the sustained single-precision floating-point capacity of each GPU",
+            "section": "6.1 Machine Translation"
+          }
+        ],
+        "notFound": [
+          "Variance across random seeds or confidence intervals; results look like single runs, so BLEU gaps in Table 3 are not tested for significance.",
+          "EN-FR BLEU is 41.8 in the abstract and Table 2 but 41.0 in the Section 6.1 text, and the paper does not reconcile them.",
+          "No ablation of the warmup learning-rate schedule, label smoothing, or checkpoint averaging.",
+          "No limitations section; the quadratic cost of self-attention on long sequences is only noted in Table 1 and left to future work."
+        ],
+        "readingPath": [
+          {
+            "section": "6.1 Machine Translation",
+            "why": "Check Table 2 BLEU and FLOP estimates against baselines, and the 41.8 vs 41.0 mismatch for EN-FR."
+          },
+          {
+            "section": "6.2 Model Variations",
+            "why": "Table 3 ablations on dev set: heads, key size, model size, dropout, positional encoding; note single runs."
+          },
+          {
+            "section": "3.2.2 Multi-Head Attention",
+            "why": "The core design: h=8 heads, d_k=64, cost similar to single-head attention."
+          },
+          {
+            "section": "6.3 English Constituency Parsing",
+            "why": "Table 4 generalization claim: 91.3 F1 WSJ-only versus the generative RNNG at 93.3."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 12148,
+          "outputTokens": 1002
+        },
+        "seconds": 8,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 8
+    },
+    {
+      "input": "2410.05229",
+      "ok": true,
+      "paper": {
+        "arxivId": "2410.05229",
+        "version": 2,
+        "title": "GSM-Symbolic: Understanding the Limitations of Mathematical Reasoning in Large Language Models",
+        "claim": "LLM accuracy on grade-school math is fragile: it varies across instantiations of the same question, falls as clauses are added, and drops sharply when an irrelevant clause is added. The authors read this as pattern matching, not formal reasoning.",
+        "experiment": "GSM-Symbolic: 100 GSM8K templates, 50 samples each, 8-shot CoT, 25 models. Most models score below their GSM8K accuracy. GSM-NoOp adds an irrelevant clause; Phi-3-mini drops over 65%, o1-preview drops from 92.7 to 77.4. A later t-test rebuttal is discussed.",
+        "quotes": [
+          {
+            "text": "Fig. 2 shows the empirical distribution of the performance of models on GSM-Symbolic computed on these 50 datasets.",
+            "section": "4.1 How Reliable Are the Current GSM8K Results?"
+          },
+          {
+            "text": "As shown in Fig. 6, the trend of the evolution of the performance distribution is very consistent across all models: as the difficulty increases, the performance decreases and the variance increases.",
+            "section": "4.3 How Does Question Difficulty Affect Performance Distribution?"
+          },
+          {
+            "text": "Consequently, as shown in Fig. 8(a), there is a catastrophic performance decline across all tested models, with the Phi-3-mini model experiencing over a 65% drop, and even stronger models such as o1-preview showing significant declines.",
+            "section": "4.4 Can LLMs Really Understand Mathematical Concepts?"
+          },
+          {
+            "text": "Thus, if one disagrees with our assumptions and accepts the assumptions of Ivanova et al. (2025), our results would likewise be statistically non-significant, as those authors have shown.",
+            "section": "A.3 Additional Results on GSM-Symbolic Performance Distributions"
+          }
+        ],
+        "notFound": [
+          "No contamination test (e.g. n-gram overlap or training-data check) to back the contamination explanation; it is offered only as one possible cause.",
+          "Only 100 templates are used, and the set of 25 models is not described by a clear selection rule in the main text.",
+          "No test that separates pattern matching from other causes of the NoOp drop, such as instruction ambiguity or a human baseline.",
+          "Greedy decoding is used for most models, so run-to-run variance for one fixed question is not reported; o1 models are non-deterministic."
+        ],
+        "readingPath": [
+          {
+            "section": "4.1 How Reliable Are the Current GSM8K Results?",
+            "why": "Core claim: spread across 50 sets and GSM8K falling to the right of the distribution (21 of 25 models)."
+          },
+          {
+            "section": "4.4 Can LLMs Really Understand Mathematical Concepts?",
+            "why": "GSM-NoOp construction, the headline drop, and the few-shot NoOp-Symb and NoOp-NoOp checks."
+          },
+          {
+            "section": "A.3 Additional Results on GSM-Symbolic Performance Distributions",
+            "why": "One-sample t-test, its assumptions, and the concession that a two-sample test could make results non-significant."
+          },
+          {
+            "section": "Appendix B Discussion on Statistical Analysis",
+            "why": "The authors' reply to the statistical critique and the degenerate-distribution argument, which is not a formal test."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 21332,
+          "outputTokens": 1070
+        },
+        "seconds": 7.7,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 7.7
+    },
+    {
+      "input": "2501.00001",
+      "ok": true,
+      "paper": {
+        "arxivId": "2501.00001",
+        "version": 1,
+        "title": "Mathematical modelling of flow and adsorption in a gas chromatograph",
+        "claim": "With negligible diffusion and no competition between analytes, GC column transport reduces to one Laplace-transform integral shared by all components, so each analyte needs only two fitted parameters (ka, kd). It matches the full numerics and BTEX data.",
+        "experiment": "Laplace solution (variable velocity) compared to a finite-difference solution of the full PDEs, then fitted to one BTEX chromatogram (20 ppb, Nasreddine et al.) for five analytes. Fit R-squared is 0.94-0.97 for four analytes and 0.86 for benzene.",
+        "quotes": [
+          {
+            "text": "In the absence of competition between compounds this multi-component model effectively reduces to a set of identical single component equations.",
+            "section": "2.1 Constant velocity model"
+          },
+          {
+            "text": "These two sets of results clearly demonstrate the accuracy of the Laplace solution, in comparison to the numerical one.",
+            "section": "4.1 Verification"
+          },
+          {
+            "text": "In reality the velocity increases by a factor of 4 due to the pressure drop from 4 to 1 bar.",
+            "section": "4.1 Verification"
+          },
+          {
+            "text": "As shown in Figure 4, the agreement between the analytical solution, equation (51), and the experimental data is very good.",
+            "section": "4.2 Comparison with experiment"
+          }
+        ],
+        "notFound": [
+          "Timing or speedup numbers backing the claim of being significantly faster than the full numerical solution or the coupled-fit approach",
+          "Fit of the competitive model of Rodríguez et al. to the same data, as a direct accuracy comparison",
+          "Validation on more than one experimental chromatogram, or on other concentrations, temperatures, or analytes",
+          "Uncertainty on the fitted ka, kd, or numerical convergence checks (grid, time step) for the finite-difference scheme"
+        ],
+        "readingPath": [
+          {
+            "section": "2.1 Constant velocity model",
+            "why": "Shows the no-competition assumption and the scaling that makes all components copies of one equation."
+          },
+          {
+            "section": "3.1.2 Solution for the variable velocity model",
+            "why": "Closed-form integral (49)/(51) used for all fits."
+          },
+          {
+            "section": "4.1 Verification",
+            "why": "Figure 2 compares Laplace and numerical chromatograms; check that diffusion neglect (Pe^-1 about 0.003-0.015) holds."
+          },
+          {
+            "section": "4.2 Comparison with experiment",
+            "why": "Table 3 R-squared and SSE, the baseline handling, the skipped overlap region, and peak tailing."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 30047,
+          "outputTokens": 825
+        },
+        "seconds": 6.8,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 6.8
+    },
+    {
+      "input": "2606.16093",
+      "ok": true,
+      "paper": {
+        "arxivId": "2606.16093",
+        "version": 1,
+        "title": "Long-Context Modeling via GSS-Transformer Hybrid Architecture with Learnable Mixing",
+        "claim": "Running GSS, grouped-query attention and FFN as parallel branches with learned scalar mixing gives Transformer-level perplexity with higher throughput and lower memory at long context.",
+        "experiment": "WikiText-103 at 90M/125M/180M, 5 seeds: PHA-125M gets 16.51 PPL vs Hedgehog 16.70; PHA-180M gets 16.42 vs attention-only 16.32 with 23.9% higher throughput at 8192 tokens. OpenWebText 125M: 19.72 PPL.",
+        "quotes": [
+          {
+            "text": "At the same time, the small gap between the full model and Attention-Only (16.42 vs. 16.32) suggests an important nuance: at this scale, Attention alone is sufficient for near-optimal perplexity.",
+            "section": "5.3 Ablation Studies"
+          },
+          {
+            "text": "Table 8 shows that the gap widens with sequence length: at 8192 tokens, PHA is 23.9% faster, while also using 22.0% less memory.",
+            "section": "5.3 Ablation Studies"
+          },
+          {
+            "text": "Table 6 shows that the parallel design performs slightly better despite being smaller: PHA-180M achieves lower SWA perplexity (16.42 vs. 16.46) with 5.3M fewer parameters, while matching the sequential model in best-checkpoint perplexity.",
+            "section": "5.3 Ablation Studies"
+          },
+          {
+            "text": "Our model, by contrast, was trained for a single epoch with a batch size of 24, seeing approximately 12 billion tokens in total, roughly 23% of the baseline token budget.",
+            "section": "5.2 OpenWebText Experiments"
+          }
+        ],
+        "notFound": [
+          "Seed variance for the sequential and attention-only ablation baselines; only the full PHA rows report mean ± std.",
+          "Attention-only baseline on OpenWebText trained under the same budget as PHA; baselines come from H3 with 4x more tokens.",
+          "Any long-context or recall task (needle-in-a-haystack, long-range benchmark) despite the long-context framing; evaluation is at 1024 tokens.",
+          "Efficiency measurement details (hardware, batch size, implementation); no throughput numbers for 16384 tokens."
+        ],
+        "readingPath": [
+          {
+            "section": "5.3 Ablation Studies",
+            "why": "Tables 6-8: parallel vs sequential gap is 0.04 PPL, attention-only is better in PPL, efficiency gains are the real argument."
+          },
+          {
+            "section": "5.1 WikiText-103 Experiments",
+            "why": "Tables 2-4: check comparability of baselines (tokenizer, context length, params) and the seed std values."
+          },
+          {
+            "section": "5.2 OpenWebText Experiments",
+            "why": "Table 5: baseline numbers copied from H3 paper with a different token budget and batch size, so comparison is not matched."
+          },
+          {
+            "section": "4.3 Training Protocol",
+            "why": "SWA over top-5 checkpoints chosen by validation PPL; see how this affects reported numbers vs best-checkpoint."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 14168,
+          "outputTokens": 1006
+        },
+        "seconds": 7.8,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 7.8
+    },
+    {
+      "input": "2410.18572",
+      "ok": true,
+      "paper": {
+        "arxivId": "2410.18572",
+        "version": 1,
+        "title": "Taipan: Efficient and Expressive State Space Language Models with Selective Attention",
+        "claim": "Taipan inserts Selective Attention Layers into Mamba-2, so a learned gate sends only a budgeted fraction of tokens through sliding-window attention. The paper says this beats Mamba-2 and Jamba on recall tasks and extrapolates to 1M tokens at low latency.",
+        "experiment": "Models of 190M, 450M and 1.3B parameters were trained from scratch and compared with Transformer++, Mamba-2 and Jamba on zero-shot tasks, SWDE/FDA/SQuAD recall tasks, and perplexity up to 1M tokens. At 1.3B, zero-shot average is 53.3 vs 51.7 (Mamba), and recall average is 52.7 vs 37.4.",
+        "quotes": [
+          {
+            "text": "SALs are inserted after every K Mamba-2 blocks, creating a hybrid structure that combines Mamba-2’s efficiency with Transformer-style attention for effective sequence representation.",
+            "section": "3 Taipan Model"
+          },
+          {
+            "text": "For Taipan-specific implementation, we use a hybrid ratio of 6:1, inserting a Selective Attention Layer (SAL) after every 6 Mamba-2 Blocks.",
+            "section": "4.1 Experimental Setup"
+          },
+          {
+            "text": "In perplexity evaluations across context lengths from 1K to 1M tokens (Figure 1a), Taipan yields the lowest perplexity, particularly excelling beyond the training context length.",
+            "section": "4.4 Long-Context Extrapolation"
+          },
+          {
+            "text": "As illustrated in Figure 5, Taipan achieves optimal performance with a Capacity C=0.15.",
+            "section": "5.1 Effect of Attention Budget Capacity"
+          }
+        ],
+        "notFound": [
+          "Variance, seeds or confidence intervals for any result; the zero-shot gains are often under one point at 190M",
+          "Ablation removing the gate or feature refinement (Eq. 5), e.g. random token selection vs learned selection",
+          "Numeric latency and memory figures; efficiency claims rest on Figure 1b only",
+          "Analysis of which tokens the gate selects, and the 190M model is trained on Cosmopedia only, unlike the others"
+        ],
+        "readingPath": [
+          {
+            "section": "3.1 Selective Attention Layers",
+            "why": "Gate, Gumbel-Softmax selection and the refinement mix in Eq. 5; this is the only new component."
+          },
+          {
+            "section": "4.3 In-Context Recall-Intensive Performance",
+            "why": "Recall table: Taipan vs Mamba, Jamba and Transformer++ at 450M and 1.3B; Transformer++ still wins."
+          },
+          {
+            "section": "4.4 Long-Context Extrapolation",
+            "why": "Check the 1M-token perplexity and latency claims; these are shown in Figure 1 with no numbers."
+          },
+          {
+            "section": "5.1 Effect of Attention Budget Capacity",
+            "why": "Only ablation on C, using two tasks and 24k steps; it does not test the gate itself."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 15850,
+          "outputTokens": 994
+        },
+        "seconds": 7.4,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 7.4
+    },
+    {
+      "input": "2609.36588",
+      "ok": true,
+      "paper": {
+        "arxivId": "2609.36588",
+        "version": 1,
+        "title": "Cooperative Multi-Agent Vision-Language-Action Models via Reinforced Fine Tuning",
+        "claim": "A three-stage reinforced fine-tuning pipeline (init-aware data collection, per-agent credit-filtered offline tuning, online latent-space RL with DSRL) improves cooperative multi-agent VLAs over a supervised CHORUS baseline.",
+        "experiment": "11 tasks (RoboTwin, RoboFactory, two real Franka arms) with pi0 and pi0.5 on CHORUS checkpoints. Average gains: +23.1% RoboTwin, +16.4% RoboFactory, +44% real. Ablation on 4 hard tasks: DSRL 69.0 vs Flow-Noise 61.5, Flow-SDE 60.1.",
+        "quotes": [
+          {
+            "text": "As for environments, our method improves an average of +23.1\\% on bimanual RoboTwin tasks and +16.4\\% on RoboFactory with 3-4 agents.",
+            "section": "5.1 Simulation Results"
+          },
+          {
+            "text": "As shown in Table. 2, DSRL achieves the highest success rate, outperforming Flow-Noise by +7.5% and Flow-SDE by 8.9% on average.",
+            "section": "5.2 Ablations"
+          },
+          {
+            "text": "As shown in Table 1, adding human demonstrations provides better coverage, resulting in +5.7% success rate on average.",
+            "section": "5.2 Ablations"
+          },
+          {
+            "text": "We find flow-based noise can occasionally crash during training, while our DSRL improves performance in a stable way.",
+            "section": "5.2 Ablations"
+          }
+        ],
+        "notFound": [
+          "No variance, confidence intervals or multiple seeds; gains from 100 simulation and 50 real rollouts per task are reported as single numbers.",
+          "No ablation of the credit filter against filtering on joint advantage or unfiltered offline RL; only agent-wise advantage visualizations in Fig. 4.",
+          "Human demonstration counts used for zero-success initializations are not reported, so the claimed reduced human cost is not quantified.",
+          "Online RL tested against only Flow-SDE and Flow-Noise; no comparison with other offline RL or multi-agent RL methods."
+        ],
+        "readingPath": [
+          {
+            "section": "5.2 Ablations",
+            "why": "Tables 1 and 2 hold the stage and online-RL comparisons on the hard tasks; check the gains against small sample sizes."
+          },
+          {
+            "section": "5.1 Simulation Results",
+            "why": "Headline averages by stage, backbone and environment (Fig. 2); per-task numbers are only in the figure."
+          },
+          {
+            "section": "4.2 Offline Credit-Filtered Tuning",
+            "why": "Advantage estimation and filter; Proposition 4.1 rests on strong assumptions about critic accuracy."
+          },
+          {
+            "section": "Appendix C Implementation Details",
+            "why": "Threshold keeps about 5% of data, the real-world online stage is offline DSRL with 50 rollouts, and Flow-SDE/Flow-Noise hyperparameters."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 21441,
+          "outputTokens": 975
+        },
+        "seconds": 6.6,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 6.6
+    },
+    {
+      "input": "2605.25477",
+      "ok": true,
+      "paper": {
+        "arxivId": "2605.25477",
+        "version": 2,
+        "title": "EXPO-FT: Sample-Efficient Reinforcement Learning Finetuning for Vision-Language-Action Models",
+        "claim": "EXPO-FT, which finetunes a pi_0.5 VLA with the EXPO algorithm extended to action chunks plus human interventions, reaches 30/30 success on eight real-robot tasks in about 19.1 minutes of online data on average, beating the baselines compared.",
+        "experiment": "Eight real-world manipulation tasks, 30 evaluation trials each, compared with SFT, HG-DAgger, DSRL and HIL-SERL. EXPO-FT gets 30/30 on every task. HG-DAgger averages 22.1/30 and SFT 20.5/30. DSRL (19/30) and HIL-SERL (5.5/30) were run on only four tasks.",
+        "quotes": [
+          {
+            "text": "Our system achieves perfect task performance (30/30 successes) across all evaluated tasks within an average of 19.1 minutes of online robot data, outperforming both prior RL-from-scratch and VLA finetuning approaches.",
+            "section": "Abstract"
+          },
+          {
+            "text": "HIL-SERL (M) denotes HIL-SERL trained with additional samples, as the standard training budget is insufficient for it to begin learning on Cube Pick and Pool Shot.",
+            "section": "5.4 Experiment results"
+          },
+          {
+            "text": "For each task, we report the success rate across 30 evaluation trials and the total amount of online data used for learning.",
+            "section": "5.1 Experiment details"
+          },
+          {
+            "text": "Both ablations eventually converge to 30/30, but require substantially more online steps to do so.",
+            "section": "Human intervention."
+          }
+        ],
+        "notFound": [
+          "Confidence intervals, multiple seeds or repeated runs; each result is a single 30-trial count.",
+          "Online data (minutes) for DSRL and HIL-SERL, although the text says Table 2 reports it for all methods.",
+          "DSRL and HIL-SERL results on the four string light, candy scoop tasks; Table 1 covers only four tasks.",
+          "Ablation numbers in text; results appear only in Figure 6 with no table or statistics."
+        ],
+        "readingPath": [
+          {
+            "section": "5.4 Experiment results",
+            "why": "Tables 1 and 2 give the 30-trial success counts and online minutes; check which baselines cover which tasks."
+          },
+          {
+            "section": "5.3 Comparisons",
+            "why": "See how baselines differ in intervention access and pretrained VLA use, which affects fairness."
+          },
+          {
+            "section": "Appendix D Detailed Training Setting",
+            "why": "Check baseline implementation details, e.g. DSRL on a frozen VLA and HIL-SERL update ratios."
+          },
+          {
+            "section": "Appendix B Additional Experiment Results",
+            "why": "Ablations on interventions, freezing the VLA and pretrained initialization, on two tasks only."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 19294,
+          "outputTokens": 898
+        },
+        "seconds": 6.6,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 6.6
+    },
+    {
+      "input": "2606.31846",
+      "ok": true,
+      "paper": {
+        "arxivId": "2606.31846",
+        "version": 1,
+        "title": "Z-1: Efficient Reinforcement Learning for Vision-Language-Action Models",
+        "claim": "Task-wise GRPO post-training of a pi_0.5 VLA, using only public RoboCasa demonstrations for SFT, raises average success on 24 RoboCasa tasks from 67.4% to 80.6%, slightly above the best published baseline (X-WAM, 79.2%).",
+        "experiment": "Per-scene SFT on 1,199 public demos, then per-task GRPO with shared-prefix rollouts, prefix trees, reward decay and selective VLM joint training. Evaluated on 24 RoboCasa tasks: 67.4% to 80.6% (+13.2 points); +1.4 over X-WAM, which was not rerun.",
+        "quotes": [
+          {
+            "text": "Compared with its Z-1 SFT initialization, Z-1 RL improves the average success rate from 67.4\\% to 80.6\\%, corresponding to a gain of 13.2 percentage points.",
+            "section": "4.2 Main Results"
+          },
+          {
+            "text": "We compare against the numbers reported in the corresponding papers and interpret the comparison as a reference to published RoboCasa performance rather than a fully controlled reproduction study.",
+            "section": "4.1.4 Baselines and Comparisons"
+          },
+          {
+            "text": "For Z-1 SFT, we use 4 evaluation seeds and run 12 evaluation rollouts for each seed, resulting in 48 rollouts per task. For Z-1 RL, we use 8 evaluation seeds and run 8 evaluation rollouts for each seed, resulting in 64 rollouts per task.",
+            "section": "C.5 Evaluation Protocol Details"
+          },
+          {
+            "text": "For each task, the module configuration is fixed before the final evaluation.",
+            "section": "4.1.2 RL implementation"
+          }
+        ],
+        "notFound": [
+          "Confidence intervals or per-seed variance for success rates; with 48 and 64 rollouts per task, the 1.4-point margin over X-WAM is within plausible noise.",
+          "Table of which modules were enabled for each of the 24 tasks and how many RL steps or samples each used.",
+          "Ablations over multiple tasks or seeds; each module is shown on one task in a single training run.",
+          "A plain GRPO-only RL baseline over all 24 tasks, so the gain from the proposed modules cannot be separated from RL itself."
+        ],
+        "readingPath": [
+          {
+            "section": "4.2 Main Results",
+            "why": "Headline numbers and the margin over X-WAM; note the stove category where Z-1 trails."
+          },
+          {
+            "section": "Appendix B Full Task-wise Results",
+            "why": "Per-task SFT vs RL vs baselines; several tasks are unchanged, and a few gains are large (TurnOnSinkFaucet 29.2 to 98.4)."
+          },
+          {
+            "section": "C.5 Evaluation Protocol Details",
+            "why": "Rollout counts differ between SFT (48) and RL (64); check how noisy the reported rates are."
+          },
+          {
+            "section": "4.3.1 Effect of Shared Prefix and Prefix Tree",
+            "why": "Single-task ablation with no reported seeds; judge how much it supports the module claims."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 19877,
+          "outputTokens": 1014
+        },
+        "seconds": 7.7,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 7.7
+    },
+    {
+      "input": "2512.20352",
+      "ok": true,
+      "paper": {
+        "arxivId": "2512.20352",
+        "version": 2,
+        "title": "Multi-LLM Thematic Analysis with Dual Reliability Metrics: Combining Cohen’s Kappa and Semantic Similarity for Qualitative Research Validation",
+        "claim": "Running an LLM six times with different seeds and scoring inter-run agreement with Cohen's kappa and embedding cosine similarity gives a reliability measure for LLM thematic analysis. All three models reach kappa above 0.80.",
+        "experiment": "One ketamine art therapy interview transcript (28,377 characters), six seeded runs each of Gemini 2.5 Pro, GPT-4o and Claude 3.5 Sonnet at T=0.7. Gemini scored kappa 0.907 and cosine 95.3%, GPT-4o 0.853 and 92.6%, Claude 0.842 and 92.1%.",
+        "quotes": [
+          {
+            "text": "Cosine similarity correlates strongly with kappa (Pearson r=0.97), validating semantic embeddings as effective reliability measures.",
+            "section": "4.2 Model Comparison Results"
+          },
+          {
+            "text": "For thematic analysis, we compute theme presence/absence across runs, calculating pairwise kappa for all run pairs.",
+            "section": "3.2 Dual Reliability Metrics"
+          },
+          {
+            "text": "However, high internal consistency does not automatically guarantee external validity (accuracy against human ground-truth).",
+            "section": "5.2 Comparison with Existing Approaches"
+          },
+          {
+            "text": "Our empirical evaluation uses one interview transcript (ketamine art therapy).",
+            "section": "5.4 Limitations"
+          }
+        ],
+        "notFound": [
+          "Human-coder baseline on this transcript; no check that consensus themes match human-coded themes.",
+          "Confidence intervals or tests for the differences between models; each model has only one transcript and six runs.",
+          "How theme presence/absence was matched across runs before computing kappa, and how Pearson r=0.97 was computed from three models.",
+          "Support for the 98%+ JSON parsing success rate and the cost figures in Table 3 and the Conclusion."
+        ],
+        "readingPath": [
+          {
+            "section": "3.2 Dual Reliability Metrics",
+            "why": "See how kappa is computed from theme presence/absence and how cosine uses MiniLM embeddings."
+          },
+          {
+            "section": "4.2 Model Comparison Results",
+            "why": "Table 1 numbers, kappa ranges, and the r=0.97 claim from three data points."
+          },
+          {
+            "section": "5.2 Comparison with Existing Approaches",
+            "why": "Authors concede consistency is not validity and no human baseline exists."
+          },
+          {
+            "section": "5.4 Limitations",
+            "why": "Single transcript, prompt dependency, bias caveats."
+          }
+        ],
+        "truncated": false,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 15270,
+          "outputTokens": 816
+        },
+        "seconds": 9.5,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 9.5
+    },
+    {
+      "input": "2611.27691",
+      "ok": true,
+      "paper": {
+        "arxivId": "2611.27691",
+        "version": 1,
+        "title": "To Own or Not to Own? Endogenous Ownership in Peer-to-Peer Sharing of Private Autonomous Vehicles",
+        "claim": "In a stationary equilibrium model with endogenous ownership, sharing private AVs can raise or lower vehicle ownership, depending on density, AV cost, travel synchronization and platform terms. Platform revenue terms and fleet-restricting regulation do not reliably cut ownership.",
+        "experiment": "Numerical case studies on calibrated US travel and cost data (Beta-distributed usage, density and AV premium grids) compare active equilibria with the no-trade benchmark. Example: 12-hour window, λ=20, C_AV=10, ownership falls from 34.40% to 22.88%.",
+        "quotes": [
+          {
+            "text": "Investment ownership therefore need not increase total ownership, because improved access can lead more former owners to give up their vehicle.",
+            "section": "4.3.3 Comparison between active and no trade equilibrium"
+          },
+          {
+            "text": "While 23.96% of the population give up ownership, investment owners account for only 12.44%, so ownership falls by 11.52%.",
+            "section": "5.2 Case Study I: Does Sharing Reduce the Number of Vehicles?"
+          },
+          {
+            "text": "The revenue-maximizing terms do not reduce ownership in any of our experiments, and they increase it when AVsare expensive.",
+            "section": "5.4 Case Study III: Does Platform Revenue Align with Fewer Vehicles?"
+          },
+          {
+            "text": "A listing cap can lower ownership only where investment owners are present and their supply can be replaced by the spare time of high-use owners.",
+            "section": "5.5 Case Study IV: Can Regulation Reduce Ownership?"
+          }
+        ],
+        "notFound": [
+          "No validation of the model against observed data on peer-to-peer or robotaxi markets; calibration relies on a single average travel figure and assumed parameters.",
+          "No sensitivity analysis of the Poisson matching approximation or the fixed-speed, fixed-trip-duration assumptions.",
+          "No equilibrium selection rule when several active equilibria coexist; ranges are shown without a selection criterion."
+        ],
+        "readingPath": [
+          {
+            "section": "4.2 Population partition",
+            "why": "Theorem 4.1 gives the four ownership partitions that all later results rely on."
+          },
+          {
+            "section": "4.3.3 Comparison between active and no trade equilibrium",
+            "why": "Shows when ownership rises or falls versus no trade, including equation (19) and the two-interval case."
+          },
+          {
+            "section": "5.1 Calibration and Computational Protocol",
+            "why": "Check parameter sources, the Beta usage fit and the operating-window device that drives results."
+          },
+          {
+            "section": "5.2 Case Study I: Does Sharing Reduce the Number of Vehicles?",
+            "why": "Headline ownership-change results, the 12-hour example and the fixed-ownership comparison in Table 3."
+          }
+        ],
+        "truncated": true,
+        "model": "claude-sonnet-5-5",
+        "usage": {
+          "inputTokens": 35481,
+          "outputTokens": 905
+        },
+        "seconds": 6.8,
+        "checks": {
+          "quotesProposed": 4,
+          "quotesKept": 4,
+          "readingPathKept": true
+        }
+      },
+      "seconds": 6.8
+    }
+  ]
+}

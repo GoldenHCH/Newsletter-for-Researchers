@@ -257,7 +257,7 @@ export const PRIVACY_DESCRIPTION =
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export const PRIVACY_UPDATED = "1 December 2026";
+export const PRIVACY_UPDATED = "3 December 2026";
 
 // appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
 // through the app's searchPapers function (Paperclip, then OpenAlex if it
@@ -322,6 +322,13 @@ ${
 </ul>
 <p>To find papers for a note, a short search phrase made from it goes to Paperclip, a search index of research papers, or to OpenAlex. When you type about your work, Anthropic’s Claude turns what you wrote into a note. When it writes a briefing, Claude reads your notes and the papers it found, and writes why each paper fits. Claude never sees your email address. Briefings are emailed to you.</p>
 
+<h2 id="cards">Paper cards</h2>
+<p>You can ask your connected assistant to vet an arXiv paper, and we may email you a card for a paper in your weekly briefing. A card gives the paper’s main claim, the experiment behind it, a few quotes from the paper and a reading path, plus one line on how it bears on your work.</p>
+<p>To write a card, the paper’s full text from arXiv and your saved notes are sent to Anthropic’s Claude. Claude never sees your email address. A program then checks every quote word for word against the paper and drops any it can’t find.</p>
+<p>Cards are stored in the Afterword app’s database. The part about the paper is stored once for each version of the paper and shared by everyone who gets a card for it. The line on your work is stored only with your own card. Each card has its own page at a long random link that can’t be guessed; anyone you give that link to can open it, and the page is not listed or indexed. When a vet follows one of your searches, we keep the arXiv IDs from that search for a day, to count where vets start.</p>
+<p>Every card has a “Something on this card is wrong” link. What you write there is stored with the card’s link and emailed to Afterword, so Golden can read it the same day.</p>
+<p>Card emails have their own stop link, separate from the weekly email’s unsubscribe link. Card pages are never recorded by session replay, even if you chose <strong>Allow</strong> on the banner.</p>
+
 <h2>What an account stores</h2>
 <p>When you tap “Get next week’s” and type the code we email you, Afterword creates an account. It stores:</p>
 <ul>
@@ -349,7 +356,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <p>You can delete these cookies in your browser’s settings at any time. If you block them, you can still read every public page, but you can’t stay signed in.</p>
 
 <h2 id="recordings">Session recordings</h2>
-<p>If you allow it on the banner, every page of afterword.fyi and the Afterword app loads PostHog, an analytics service, in your browser. It records your visits as session replays: what the page showed, where you moved, clicked and scrolled, the pages you went to, and errors and load times, so we can watch where Afterword is confusing or broken. What you type into form fields, such as your email address, sign-in code or a note, is hidden before it leaves your browser, but other text on the page, such as your note and paper titles, is recorded. PostHog also receives your IP address and browser, and works out a rough location from the IP address. Recordings are kept for 30 days. If you choose <strong>No thanks</strong>, no recording is made and PostHog is not loaded for it.</p>
+<p>If you allow it on the banner, every page of afterword.fyi (except paper card pages) and the Afterword app loads PostHog, an analytics service, in your browser. It records your visits as session replays: what the page showed, where you moved, clicked and scrolled, the pages you went to, and errors and load times, so we can watch where Afterword is confusing or broken. What you type into form fields, such as your email address, sign-in code or a note, is hidden before it leaves your browser, but other text on the page, such as your note and paper titles, is recorded. PostHog also receives your IP address and browser, and works out a rough location from the IP address. Recordings are kept for 30 days. If you choose <strong>No thanks</strong>, no recording is made and PostHog is not loaded for it.</p>
 
 <h2>Click tracking</h2>
 <p>Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open.${signupAnalytics ? " The click is also counted in our product analytics under the same code: which kind of pick it was and its place in the email, not which paper." : ""} Email opens are not tracked.</p>
@@ -374,6 +381,7 @@ ${
 <li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps;</li>
 <li>answering or skipping “What are you working on now?”;</li>
 <li>the weekly email: that one was written for you and how many ideas it held, each paper link you open (its kind and place in the email) and unsubscribing;</li>
+<li>paper cards: asking your assistant to vet a paper and how that request started, whether a card was made (or the reason it wasn’t), a card being emailed to you, opening a card’s page, reporting something wrong on a card and stopping card emails. Never the paper, its quotes, your notes or what you wrote in a report;</li>
 <li>in the Afterword app: signing in, adding or resolving a note, saving or removing a Library item, a briefing being built for you, and the steps you take on the welcome page.</li>
 </ul>
 <p>When nobody is signed in (an assistant searching without an account, an invite link being opened${openSignup ? ", a step at afterword.fyi/start" : ""}), the record carries a new random ID each time and is not tied to a person.</p>
@@ -387,17 +395,17 @@ ${
 <li><strong>OpenAI</strong> writes the reading lists and ideas from public paper text. For your weekly ideas it also receives the papers you follow and your answer to “What are you working on now?”, never your email address.${connectorRerank && !appSearch ? " When your assistant searches on one of your notes, it also receives that note’s text." : ""}</li>
 <li><strong>OpenAlex</strong> receives the search words described above, never your email address.</li>
 <li><strong>Google</strong> (Firebase and Google Cloud) runs the Afterword app: Google sign-in, the app’s database (your notes, library and briefings) and the code that finds papers and writes briefings${appSearch ? ", and the search service your assistant’s phrases pass through" : ""}. Google Fonts serves the app’s fonts.</li>
-<li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, never your email address.</li>
+<li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, and writes paper cards from a paper’s text and your saved notes, never your email address.</li>
 <li><strong>Paperclip</strong> receives the search phrases made from your notes${appSearch ? " and from your assistant’s searches" : ""}, never your email address.</li>
 <li><strong>PostHog</strong> receives ${posthogGets.join("; ")}.</li>
-<li><strong>Resend</strong> sends the weekly emails and app briefings.</li>
+<li><strong>Resend</strong> sends the weekly emails, app briefings and card emails, and the “Something on this card is wrong” reports to Afterword.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>
 <p>We don’t sell your data, share it for advertising, or let anyone else use it for their own purposes.</p>
 
 <h2>Unsubscribe, delete your account, or take a page down</h2>
 <ul>
-<li><strong>Unsubscribe:</strong> every weekly email has a one-click unsubscribe link. It stops weekly emails without signing in.</li>
+<li><strong>Unsubscribe:</strong> every weekly email has a one-click unsubscribe link. It stops weekly emails without signing in. Card emails have their own stop link, which stops card emails only.</li>
 <li><strong>Delete your account:</strong> ${DELETE_NOTE} That removes your email, sessions, followed papers, your answer, and any notes and assistant connections, and, if you use the Afterword app, your app sign-in, library and briefings.</li>
 <li><strong>Take a page down:</strong> removal takes down the public page and its listing on the index and author pages. Anyone who already signed up keeps getting their own weekly email (they asked for it). To stop those too, say so in your email.</li>
 <li><strong>See, correct or get a copy of your data:</strong> write to <a href="mailto:${CONTACT}">${CONTACT}</a> from the address you signed up with. We answer within 30 days.</li>
