@@ -1273,7 +1273,7 @@ describe("/account/mcp sign-in", () => {
         expect(initialized.body.result.serverInfo.name).toBe("afterword");
         const list = await directMcpCall(deps, { path, headers, payload: message("tools/list") });
         expect(list.status).toBe(200);
-        expect(list.body.result.tools.map((tool) => tool.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
+        expect(list.body.result.tools.map((tool) => tool.name)).toEqual(["find_papers", "vet_paper", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
         for (const [name, args] of [["find_papers", { about: "research methods" }], ["record_work", { kind: "stuck", summary: "Choosing research methods" }], ["get_work_context", {}], ["resolve_work", { id: "41" }], ["forget_work", { id: "41" }], ["search_library", { query: "research methods" }]]) {
           const res = await directMcpCall(deps, { path, headers, payload: message("tools/call", { name, arguments: args }) });
           expect(res.status).toBe(200);
@@ -1334,7 +1334,7 @@ describe("/mcp sign-in", () => {
     const oauth = liveToken();
     const list = await mcpCall({ oauth: () => oauth }, "tools/list", {});
     expect(list.status).toBe(200);
-    expect(list.body.result.tools).toHaveLength(6);
+    expect(list.body.result.tools).toHaveLength(7);
     expect(oauth.accessToken).not.toHaveBeenCalled();
   });
 
