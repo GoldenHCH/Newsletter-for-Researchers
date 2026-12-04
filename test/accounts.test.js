@@ -523,6 +523,23 @@ describe("copy", () => {
     expect(calls[0].values).toEqual(["Risk maps.", USER]);
   });
 
+  it("the privacy page says what a paper card sends, stores and records", () => {
+    for (const html of [renderPrivacyPage(), renderPrivacyPage({ signupAnalytics: true, appSearch: true, connectorRerank: true })]) {
+      expect(html).toContain('<h2 id="cards">Paper cards</h2>');
+      expect(html).toContain("To write a card, the paper’s full text from arXiv and your saved notes are sent to Anthropic’s Claude. Claude never sees your email address.");
+      expect(html).toContain("The part about the paper is stored once for each version of the paper and shared by everyone who gets a card for it. The line on your work is stored only with your own card.");
+      expect(html).toContain("Each card has its own page at a long random link that can’t be guessed");
+      expect(html).toContain("What you write there is stored with the card’s link and emailed to Afterword");
+      expect(html).toContain("Card emails have their own stop link, separate from the weekly email’s unsubscribe link.");
+      expect(html).toContain("Card pages are never recorded by session replay");
+      expect(html).toContain("every page of afterword.fyi (except paper card pages) and the Afterword app loads PostHog");
+      expect(html).toContain("and writes paper cards from a paper’s text and your saved notes, never your email address.</li>");
+      expect(html.toLowerCase()).not.toMatch(/\bfree\b/);
+    }
+    expect(renderPrivacyPage({ signupAnalytics: true })).toContain("<li>paper cards: asking your assistant to vet a paper");
+    expect(renderPrivacyPage()).not.toContain("<li>paper cards:");
+  });
+
   it("the privacy page names Neon and Resend and explains deletion", () => {
     const html = renderPrivacyPage();
     for (const s of ["Neon", "Resend", "Delete your account", "working on now", "unsubscribe token"]) {
@@ -533,7 +550,7 @@ describe("copy", () => {
   it("the privacy page says Neon sends codes, OpenAlex gets search words and clicks use our own links", () => {
     const html = renderPrivacyPage();
     expect(html).toContain("<strong>Neon</strong> hosts the database, runs sign-in (accounts, sessions and codes) and sends the sign-in codes.");
-    expect(html).toContain("<strong>Resend</strong> sends the weekly emails and app briefings.");
+    expect(html).toContain("<strong>Resend</strong> sends the weekly emails, app briefings and card emails, and the “Something on this card is wrong” reports to Afterword.");
     expect(html).toContain("<strong>OpenAlex</strong> receives the search words described above, never your email address.");
     expect(html).toContain("up to ten words taken from your answer (never the whole answer) are sent to OpenAlex as a search. OpenAlex is a public index of research papers.");
     expect(html).toContain("Each link in a weekly email goes through afterword.fyi first. We count the open with a random code made for that email, the link’s place in it, the paper it led to and the time, with no IP address, user agent or cookie. We can match the code to your account, so we know which ideas you open. Email opens are not tracked.");

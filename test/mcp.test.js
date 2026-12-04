@@ -483,7 +483,7 @@ describe("/mcp", () => {
   it("lists find_papers: read-only, no sign-in, `about` of 3 to 500 characters or a note's item_id", async () => {
     const { status, body } = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {});
     expect(status).toBe(200);
-    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
+    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "vet_paper", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
     const [tool] = body.result.tools;
     expect(tool.name).toBe("find_papers");
     expect(tool.annotations).toEqual({ readOnlyHint: true });
@@ -555,7 +555,7 @@ describe("/mcp", () => {
     const { status, type, body } = await rpc2026({ log: okLog().log, find: vi.fn() }, "tools/list");
     expect(status).toBe(200);
     expect(type).toContain("application/json");
-    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
+    expect(body.result.tools.map((t) => t.name)).toEqual(["find_papers", "vet_paper", "record_work", "get_work_context", "resolve_work", "forget_work", "search_library"]);
     expect(body.result.resultType).toBe("complete");
     expect(body.result._meta[SERVER_INFO]).toMatchObject({ name: "afterword" });
     const ok = await rpc({ log: okLog().log, find: vi.fn() }, "tools/list", {}, { "mcp-protocol-version": "2025-11-25" });
