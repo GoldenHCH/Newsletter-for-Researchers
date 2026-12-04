@@ -21,7 +21,7 @@ export const CARD_SENDER = "Afterword cards <cards@afterword.fyi>";
 // A weekly run reads briefings built in this window.
 export const BRIEFING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 // vetPaper reasons after which the next arXiv paper in the briefing is tried.
-export const FALLTHROUGH = new Set(["no_html", "withdrawn", "too_few_quotes", "no_version"]);
+export const FALLTHROUGH = new Set(["no_html", "withdrawn", "too_few_quotes"]);
 
 const SUBJECT_TITLE_MAX = 110;
 

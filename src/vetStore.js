@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
 
 // The vet card's store (docs/designs/vet-card.md, "Build contract"), in the
 // Afterword app's Firestore through the Admin SDK only. Every collection here
@@ -18,7 +17,8 @@ import { Timestamp } from "firebase-admin/firestore";
 //   REPORTS_PER_TOKEN per card link.
 // - vetSearches/<uid>: the arXiv ids a reader's find_papers results held in
 //   the last 24 hours, so a vet that follows a search counts as origin
-//   "search".
+//   "search"; and (attempts) when today's vets that ended without a card
+//   after a model call were made, so they count toward the daily cap.
 // - vetEmail/<uid>: the reader's card-email opt-out and which paper went out
 //   on which day. vetEmail/_paused stops every card email after a wrong
 //   report until Golden deletes it by hand.
@@ -29,6 +29,10 @@ import { Timestamp } from "firebase-admin/firestore";
 //
 // Old-style arXiv ids carry a slash (hep-th/9901001), which a document id
 // can't: it is stored as an underscore in the id, and as is in the fields.
+//
+// Times are written as plain Dates (Firestore stores them as timestamps), so
+// this module doesn't load firebase-admin: api/account.js imports it, and
+// every cold start there would pay for it. defaultVetStore loads it lazily.
 
 export const PAPERS = "vetPapers";
 export const CARDS = "vetCards";
@@ -41,6 +45,8 @@ export const SEARCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const REPORTS_PER_TOKEN = 5;
 // A reader's search memory keeps at most this many ids (the newest).
 export const SEARCH_MEMORY = 200;
+// The relevance line as stored (src/vet.js writes it this short already).
+export const RELEVANCE_MAX = 240;
 
 export const SOURCES = new Set(["connector", "seeded", "weekly_email", "whatsapp"]);
 export const ORIGINS = new Set(["direct", "search", "card"]);
@@ -130,7 +136,11 @@ function toCard(data) {
 
 export function createVetStore({ firestore, now = () => new Date() }) {
   const col = (name) => firestore.collection(name);
-  const stamp = () => Timestamp.fromDate(now());
+  const stamp = () => new Date(now().getTime());
+  const midnight = () => {
+    const t = now();
+    return Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate());
+  };
 
   async function getPaper(arxivId, version) {
     if (version == null) return latestPaper(arxivId);
@@ -151,7 +161,9 @@ export function createVetStore({ firestore, now = () => new Date() }) {
     const { docs } = await col(CARDS).where("token", "==", token).limit(1).get();
     if (!docs.length) return null;
     const data = docs[0].data();
-    if (data.removed) return { removed: true };
+    // The tombstone keeps whose card it was, so its link can still stop
+    // card emails; nothing else of it is shown.
+    if (data.removed) return { removed: true, uid: data.uid, source: data.source };
     const paper = await getPaper(data.arxivId, data.version);
     // A card whose paper is gone has nothing to show.
     return paper ? { card: toCard(data), paper } : null;
@@ -168,34 +180,38 @@ export function createVetStore({ firestore, now = () => new Date() }) {
       return toPaper(doc);
     },
 
-    // True when this caller may start the model call for this paper: no
-    // paper is stored and no other caller's marker is still fresh. The
-    // marker is written in the same transaction, so of two racing callers
-    // only one gets true. An expired marker (a vet that died) can be claimed.
+    // An owner string (truthy) when this caller may start the model call
+    // for this paper: no paper is stored and no other caller's marker is
+    // still fresh. False otherwise. The marker is written in the same
+    // transaction, so of two racing callers only one gets an owner. An
+    // expired marker (a vet that died) can be claimed. The owner goes back
+    // to releaseReading, so a caller only ever drops its own marker.
     async claimReading(arxivId, version, ttlMs) {
       const ref = col(PAPERS).doc(paperKey(arxivId, version));
+      const owner = newToken();
       return firestore.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const data = snap.exists ? snap.data() : null;
         if (toPaper(data)) return false;
         if (data?.readingUntil && toMillis(data.readingUntil) > now().getTime()) return false;
-        tx.set(ref, { arxivId, version, readingUntil: Timestamp.fromMillis(now().getTime() + ttlMs) });
-        return true;
+        tx.set(ref, { arxivId, version, readingUntil: new Date(now().getTime() + ttlMs), readingBy: owner });
+        return owner;
       });
     },
 
-    // Drops the marker (a vet that failed), leaving a stored paper as it is.
-    async releaseReading(arxivId, version) {
+    // Drops the marker claimReading gave this owner (a vet that failed),
+    // leaving a stored paper as it is. A marker someone else claimed since
+    // (this one expired) is left alone. Without an owner, nothing is dropped.
+    async releaseReading(arxivId, version, owner) {
+      if (typeof owner !== "string" || !owner) return;
       const ref = col(PAPERS).doc(paperKey(arxivId, version));
       await firestore.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists) return;
-        const { readingUntil, ...rest } = snap.data();
-        if (toPaper(rest)) {
-          if (readingUntil !== undefined) tx.set(ref, rest);
-        } else {
-          tx.delete(ref);
-        }
+        const { readingUntil, readingBy, ...rest } = snap.data();
+        if (readingBy !== owner) return;
+        if (toPaper(rest)) tx.set(ref, rest);
+        else tx.delete(ref);
       });
     },
 
@@ -208,6 +224,7 @@ export function createVetStore({ firestore, now = () => new Date() }) {
     async saveCard({ uid, arxivId, version, relevance = null, source, origin = null }) {
       if (!SOURCES.has(source)) throw new Error(`vetStore: unknown source ${source}`);
       if (origin !== null && !ORIGINS.has(origin)) throw new Error(`vetStore: unknown origin ${origin}`);
+      if (typeof relevance === "string") relevance = relevance.slice(0, RELEVANCE_MAX);
       const ref = col(CARDS).doc(cardKey(uid, arxivId, version));
       return firestore.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
@@ -225,8 +242,8 @@ export function createVetStore({ firestore, now = () => new Date() }) {
       return snap.exists && !snap.data().removed ? toCard(snap.data()) : null;
     },
 
-    // { card, paper }, { removed: true } for a removed card, or null for a
-    // token that is unknown or the wrong shape.
+    // { card, paper }, { removed: true, uid, source } for a removed card, or
+    // null for a token that is unknown or the wrong shape.
     cardByToken,
 
     // Leaves a tombstone: the token and who it was for stay, so the link
@@ -255,13 +272,32 @@ export function createVetStore({ firestore, now = () => new Date() }) {
       });
     },
 
-    // Cards made for this reader since midnight UTC, removed ones included
-    // (they cost a model call all the same).
+    // This reader's vets today (since midnight UTC): the cards made,
+    // removed ones included (they cost a model call all the same), plus the
+    // vets that ended without a card after a model call (noteAttempt).
     async vetsToday(uid) {
-      const t = now();
-      const midnight = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate());
-      const { docs } = await col(CARDS).where("uid", "==", checkUid(uid)).get();
-      return docs.filter((d) => toMillis(d.data().createdAt) >= midnight).length;
+      const since = midnight();
+      const [{ docs }, searches] = await Promise.all([
+        col(CARDS).where("uid", "==", checkUid(uid)).get(),
+        col(SEARCHES).doc(uid).get(),
+      ]);
+      const cards = docs.filter((d) => toMillis(d.data().createdAt) >= since).length;
+      const attempts = (searches.exists ? (searches.data().attempts ?? []) : []).filter((at) => toMillis(at) >= since).length;
+      return cards + attempts;
+    },
+
+    // Counts a vet that ended without a card after a model call toward
+    // today's cap, so a paper that always fails can't cost unlimited calls.
+    // Only today's attempts are kept.
+    async noteAttempt(uid) {
+      const ref = col(SEARCHES).doc(checkUid(uid));
+      const since = midnight();
+      await firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const old = snap.exists ? snap.data() : {};
+        const attempts = [...(old.attempts ?? []).filter((at) => toMillis(at) >= since), stamp()];
+        tx.set(ref, { ...old, attempts });
+      });
     },
 
     // Remembers the arXiv ids a reader's search returned, for 24 hours.
@@ -272,10 +308,12 @@ export function createVetStore({ firestore, now = () => new Date() }) {
       const at = now().getTime();
       await firestore.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
+        const old = snap.exists ? snap.data() : {};
         const fresh = new Set(ids);
-        const kept = (snap.exists ? (snap.data().entries ?? []) : []).filter((e) => !fresh.has(e.id) && at - toMillis(e.at) < SEARCH_WINDOW_MS);
-        const entries = [...ids.map((id) => ({ id, at: Timestamp.fromMillis(at) })), ...kept].slice(0, SEARCH_MEMORY);
-        tx.set(ref, { entries });
+        const kept = (old.entries ?? []).filter((e) => !fresh.has(e.id) && at - toMillis(e.at) < SEARCH_WINDOW_MS);
+        const entries = [...ids.map((id) => ({ id, at: new Date(at) })), ...kept].slice(0, SEARCH_MEMORY);
+        // The rest of the document (today's attempts) stays.
+        tx.set(ref, { ...old, entries });
       });
     },
 
@@ -337,7 +375,7 @@ export function defaultVetStore(env = process.env) {
   };
   const methods = [
     "getPaper", "latestPaper", "savePaper", "claimReading", "releaseReading",
-    "saveCard", "getCard", "cardByToken", "removeCard", "saveReport", "vetsToday",
+    "saveCard", "getCard", "cardByToken", "removeCard", "saveReport", "vetsToday", "noteAttempt",
     "rememberSearch", "inRecentSearch", "optOut", "isOptedOut", "markEmailed", "emailedOn",
     "pauseEmails", "emailsPaused",
   ];

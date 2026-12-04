@@ -309,6 +309,15 @@ describe("vet-send --seed", () => {
     expect(deps.send).not.toHaveBeenCalled();
   });
 
+  it.each(["model_error", "model_timeout", "no_key", "bad_output"])("%s stops this reader without falling through to the next paper", async (reason) => {
+    const { deps, lines } = setup({ vet: async () => ({ ok: false, reason }), briefings: [briefing(ANN, ["https://arxiv.org/abs/2410.05229", "https://arxiv.org/abs/2501.00001"])] });
+    const { code } = await runVetSend(weekly(), deps);
+    expect(code).toBe(1);
+    expect(lines[0]).toBe(`${ANN}  2410.05229  failed: ${reason}`);
+    expect(deps.vet).toHaveBeenCalledTimes(1);
+    expect(deps.send).not.toHaveBeenCalled();
+  });
+
   it("dry run sends and writes nothing", async () => {
     const { deps, firestore, lines } = setup();
     await runVetSend(seed(BO, "2410.05229", { dryRun: true }), deps);

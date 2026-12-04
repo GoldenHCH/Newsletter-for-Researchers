@@ -16,7 +16,7 @@ import {
   createHandler,
   vetMarker,
 } from "../api/mcp.js";
-import { MODEL_TIMEOUT_MS } from "../src/vet.js";
+import { MIN_MODEL_MS, MODEL_TIMEOUT_MS, VET_DEADLINE_MS } from "../src/vet.js";
 import { PAPERS, createVetStore, paperKey } from "../src/vetStore.js";
 import { fakeFirestore } from "./support/fakeFirestore.js";
 
@@ -178,6 +178,9 @@ describe("vet_paper: the tool", () => {
     expect(WAIT_MS).toBe(50_000);
     expect(WAIT_MS).toBeLessThan(MODEL_TIMEOUT_MS);
     expect(MODEL_TIMEOUT_MS).toBeLessThan(vercel.functions["api/mcp.js"].maxDuration * 1000);
+    // The whole vet, fetch and retry included, ends with room to spare.
+    expect(VET_DEADLINE_MS).toBe(75_000);
+    expect(VET_DEADLINE_MS).toBeLessThan(vercel.functions["api/mcp.js"].maxDuration * 1000);
     expect(READING_TTL_MS).toBe(120_000);
     expect(POLL_MS).toBe(2_000);
   });
@@ -427,6 +430,48 @@ describe("vet_paper: the reply", () => {
     expect(await t.store.getCard(ANN, "2410.05229", 2)).toBeNull();
     await t.vetCall("2410.05229v2");
     expect(t.vet.vetPaper).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["too_few_quotes", "bad_output", "model_timeout", "model_overloaded", "model_refused", "model_error"])(
+    "%s counts toward the day's cap: the model call was made",
+    async (reason) => {
+      const t = setup({ vetPaper: vi.fn(async () => ({ ok: false, reason })) });
+      await t.vetCall("2410.05229v2");
+      expect(await t.store.vetsToday(ANN)).toBe(1);
+    },
+  );
+
+  it.each(["no_html", "withdrawn", "fetch_failed", "no_key", "bad_id"])("%s doesn't count: no model call", async (reason) => {
+    const t = setup({ vetPaper: vi.fn(async () => ({ ok: false, reason })) });
+    await t.vetCall("2410.05229v2");
+    expect(await t.store.vetsToday(ANN)).toBe(0);
+  });
+
+  it(`a paper that always fails stops after ${VETS_PER_DAY} model calls a day`, async () => {
+    const t = setup({ vetPaper: vi.fn(async () => ({ ok: false, reason: "too_few_quotes" })) });
+    for (let i = 0; i < VETS_PER_DAY; i++) await t.vetCall("2410.05229v2");
+    const res = await t.vetCall("2410.05229v2");
+    expect(res.text).toContain(`Afterword vets up to ${VETS_PER_DAY} new papers a day`);
+    expect(t.toolEvents().at(-1).properties.outcome).toBe("limited");
+    expect(t.vet.vetPaper).toHaveBeenCalledTimes(VETS_PER_DAY);
+  });
+
+  it("drops only its own reading marker, and gives the vet what is left of 75 s", async () => {
+    const t = setup();
+    const release = vi.spyOn(t.store, "releaseReading");
+    const claim = vi.spyOn(t.store, "claimReading");
+    const before = Date.now();
+    await t.vetCall("2410.05229");
+    const owner = await claim.mock.results[0].value;
+    expect(owner).toEqual(expect.any(String));
+    expect(release).toHaveBeenCalledWith("2410.05229", 2, owner);
+    const { deadlineMs } = t.vet.vetPaper.mock.calls[0][1];
+    expect(deadlineMs).toBeGreaterThan(0);
+    expect(deadlineMs).toBeLessThanOrEqual(VET_DEADLINE_MS);
+    // The bare id's own fetch leaves the model its minimum.
+    const { deadline } = t.vet.fetchPaper.mock.calls[0][1];
+    expect(deadline).toBeLessThanOrEqual(Date.now() + VET_DEADLINE_MS - MIN_MODEL_MS);
+    expect(deadline).toBeGreaterThanOrEqual(before + VET_DEADLINE_MS - MIN_MODEL_MS);
   });
 
   it("a thrown vet is model_error, and a bare id that arXiv won't serve says why", async () => {

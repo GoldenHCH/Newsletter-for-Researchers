@@ -12,7 +12,7 @@ import { createOAuthHandler } from "../src/oauthServer.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
 import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
-import { cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
+import { MIN_MODEL_MS, VET_DEADLINE_MS, cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
 import { defaultVetStore } from "../src/vetStore.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
@@ -619,14 +619,38 @@ async function untilDeadline(job, deadline) {
   }
 }
 
-// The vet, run by the call that claimed the paper. It stores the paper
-// whether or not anyone still waits for it, and always drops the reading
-// marker, so a failed vet can be tried again. → { paper } or { reason }.
+// The reasons a vet ends with after its model call was made: each one
+// counts toward the reader's daily cap (noteAttempt), so a paper that always
+// fails can't cost a model call per try.
+const MODEL_CALLED = new Set(["too_few_quotes", "bad_output", "model_timeout", "model_overloaded", "model_refused", "model_error"]);
+
+// The vet, run by the call that claimed the paper (owner: what claimReading
+// gave it). It stores the paper whether or not anyone still waits for it,
+// counts a failed one against the reader's day, and always drops its own
+// reading marker, so a failed vet can be tried again. It must end by
+// deadline (the tool call's start + VET_DEADLINE_MS), inside the function's
+// maxDuration. → { paper } or { reason }.
 // Errors are logged by name or code only: a model error may echo the paper.
-async function runVet({ id, version }, { store, vet, fetchImpl }) {
+async function runVet({ id, version }, { store, vet, fetchImpl, owner, uid, deadline }) {
   try {
-    const done = await vet.vetPaper({ id, version }, { fetchImpl });
-    if (!done?.ok) return { reason: done?.reason ?? "model_error" };
+    let done;
+    try {
+      done = await vet.vetPaper({ id, version }, { fetchImpl, deadlineMs: Math.max(0, deadline - Date.now()) });
+    } catch (err) {
+      console.error(`[mcp] vet_paper: vet failed (${err.code ?? err.name})`);
+      done = { ok: false, reason: "model_error" };
+    }
+    if (!done?.ok) {
+      const reason = done?.reason ?? "model_error";
+      if (MODEL_CALLED.has(reason)) {
+        try {
+          await store.noteAttempt(uid);
+        } catch (err) {
+          console.error(`[mcp] vet_paper: counting the attempt failed (${err.code ?? err.name})`);
+        }
+      }
+      return { reason };
+    }
     try {
       return { paper: (await store.savePaper(done.paper)) ?? done.paper };
     } catch (err) {
@@ -634,12 +658,9 @@ async function runVet({ id, version }, { store, vet, fetchImpl }) {
       console.error(`[mcp] vet_paper: saving the paper failed (${err.code ?? err.name})`);
       return { paper: done.paper };
     }
-  } catch (err) {
-    console.error(`[mcp] vet_paper: vet failed (${err.code ?? err.name})`);
-    return { reason: "model_error" };
   } finally {
     try {
-      await store.releaseReading(id, version);
+      await store.releaseReading(id, version, owner);
     } catch (err) {
       console.error(`[mcp] vet_paper: dropping the reading marker failed (${err.code ?? err.name})`);
     }
@@ -650,13 +671,15 @@ async function runVet({ id, version }, { store, vet, fetchImpl }) {
 // while this one waits for it. → { paper }, { reason }, or { reading: true }
 // when the deadline passes first. Only the call that claims the paper's
 // reading marker starts a vet; the rest poll the store, and claim it
-// themselves if the marker expires (a vet that died).
-async function obtainPaper({ id, version }, { store, vet, deadline, pollMs, sleep }) {
+// themselves if the marker expires (a vet that died). vetDeadline bounds the
+// fetch here and the vet (see runVet).
+async function obtainPaper({ id, version }, { store, vet, uid, deadline, vetDeadline, pollMs, sleep }) {
   let fetchImpl = vet.fetchImpl;
   if (version == null) {
     // The marker and the stored paper are keyed by version, so a bare id is
-    // pinned to the version arXiv serves now. No model call yet.
-    const fetched = await vet.fetchPaper({ id }, { fetchImpl });
+    // pinned to the version arXiv serves now. No model call yet; the fetch
+    // stops in time to leave the model its minimum.
+    const fetched = await vet.fetchPaper({ id }, { fetchImpl, deadline: vetDeadline - MIN_MODEL_MS });
     if (!fetched.ok) return { reason: fetched.reason };
     if (!fetched.version) return { reason: "no_version" };
     version = fetched.version;
@@ -665,10 +688,12 @@ async function obtainPaper({ id, version }, { store, vet, deadline, pollMs, slee
     fetchImpl = servedOnce(fetched.html, fetchImpl ?? ((url, options) => fetch(url, options)));
   }
   for (;;) {
-    if (await store.claimReading(id, version, READING_TTL_MS)) {
+    // An owner string when this call may read the paper, false otherwise.
+    const owner = await store.claimReading(id, version, READING_TTL_MS);
+    if (owner) {
       // waitUntil keeps the function alive for the vet after the response
       // closes (an assistant that gave up), so its result is still stored.
-      const job = background(runVet({ id, version }, { store, vet, fetchImpl }));
+      const job = background(runVet({ id, version }, { store, vet, fetchImpl, owner, uid, deadline: vetDeadline }));
       return untilDeadline(job, deadline);
     }
     const stored = await store.getPaper(id, version);
@@ -720,7 +745,9 @@ async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, wait
   const how = await originOf(null);
   event("vet_paper_called", { origin: how });
   const props = { origin: how, held: false, stored: Boolean(stored) };
-  const got = stored ? { paper: stored } : await obtainPaper(parsed, { store, vet, deadline: started + waitMs, pollMs, sleep });
+  const got = stored
+    ? { paper: stored }
+    : await obtainPaper(parsed, { store, vet, uid, deadline: started + waitMs, vetDeadline: started + VET_DEADLINE_MS, pollMs, sleep });
   if (got.reading) return { ...text(stillReading(arxivLabel(parsed))), meta: { outcome: "still_reading", props } };
   if (!got.paper) {
     event("vet_card_built", { source: "connector", shown: false, reason: got.reason });

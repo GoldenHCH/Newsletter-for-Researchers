@@ -81,26 +81,54 @@ describe("vetStore: papers", () => {
 describe("vetStore: reading marker", () => {
   it("lets one caller start, blocks a second until the marker expires", async () => {
     const { store, now } = setup();
-    expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(true);
+    const owner = await store.claimReading("2410.05229", 2, 60_000);
+    expect(owner).toMatch(TOKEN);
     expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(false);
     // A marker alone is not a paper.
     expect(await store.getPaper("2410.05229", 2)).toBeNull();
     expect(await store.latestPaper("2410.05229")).toBeNull();
     now.advance(60_001);
-    expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(true);
+    const next = await store.claimReading("2410.05229", 2, 60_000);
+    expect(next).toMatch(TOKEN);
+    expect(next).not.toBe(owner);
   });
 
   it("is released by a failed vet, and never claimed once the paper is stored", async () => {
     const { store, firestore } = setup();
-    expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(true);
-    await store.releaseReading("2410.05229", 2);
+    const owner = await store.claimReading("2410.05229", 2, 60_000);
+    await store.releaseReading("2410.05229", 2, owner);
     expect(firestore.rows(PAPERS).size).toBe(0);
-    expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(true);
+    const again = await store.claimReading("2410.05229", 2, 60_000);
+    expect(again).toBeTruthy();
     await store.savePaper(paper());
     expect(firestore.rows(PAPERS).get("2410.05229v2").readingUntil).toBeUndefined();
     expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(false);
-    await store.releaseReading("2410.05229", 2);
+    await store.releaseReading("2410.05229", 2, again);
     expect((await store.getPaper("2410.05229", 2)).claim).toBe("It works.");
+  });
+
+  it("releases only the caller's own marker", async () => {
+    const { store, firestore, now } = setup();
+    const slow = await store.claimReading("2410.05229", 2, 60_000);
+    now.advance(60_001);
+    // The slow vet's marker expired and another caller took the paper over.
+    const fresh = await store.claimReading("2410.05229", 2, 60_000);
+    await store.releaseReading("2410.05229", 2, slow);
+    expect(firestore.rows(PAPERS).get("2410.05229v2").readingBy).toBe(fresh);
+    expect(await store.claimReading("2410.05229", 2, 60_000)).toBe(false);
+    // No owner, no release.
+    await store.releaseReading("2410.05229", 2);
+    expect(firestore.rows(PAPERS).size).toBe(1);
+    await store.releaseReading("2410.05229", 2, fresh);
+    expect(firestore.rows(PAPERS).size).toBe(0);
+  });
+
+  it("writes plain Dates, so firebase-admin isn't loaded with the module", async () => {
+    const { store, firestore } = setup();
+    await store.claimReading("2410.05229", 2, 60_000);
+    expect(firestore.rows(PAPERS).get("2410.05229v2").readingUntil).toBeInstanceOf(Date);
+    const source = await import("node:fs").then((fs) => fs.readFileSync(new URL("../src/vetStore.js", import.meta.url), "utf8"));
+    expect(source).not.toMatch(/^import[^\n]*firebase-admin/m);
   });
 
   it("claims in a transaction", async () => {
@@ -159,7 +187,7 @@ describe("vetStore: cards", () => {
     await store.savePaper(paper());
     const saved = await store.saveCard(card());
     expect(await store.removeCard(ANN, "2410.05229", 2)).toBe(true);
-    expect(await store.cardByToken(saved.token)).toEqual({ removed: true });
+    expect(await store.cardByToken(saved.token)).toEqual({ removed: true, uid: ANN, source: "weekly_email" });
     expect(await store.getCard(ANN, "2410.05229", 2)).toBeNull();
     expect(firestore.rows(CARDS).get(`${ANN}_2410.05229v2`).relevance).toBeUndefined();
     expect(await store.removeCard(ANN, "2410.05229", 2)).toBe(false);
@@ -181,6 +209,28 @@ describe("vetStore: cards", () => {
     await store.removeCard(ANN, "2410.00002", 2); // still built today
     expect(await store.vetsToday(ANN)).toBe(2);
     expect(await store.vetsToday(BO)).toBe(1);
+  });
+
+  it("counts today's failed attempts too, and keeps the search memory beside them", async () => {
+    const { store, now } = setup();
+    await store.noteAttempt(ANN);
+    now.advance(13 * HOUR); // the next day: yesterday's attempt no longer counts
+    expect(await store.vetsToday(ANN)).toBe(0);
+    await store.rememberSearch(ANN, ["2410.00009"]);
+    await store.noteAttempt(ANN);
+    await store.noteAttempt(ANN);
+    await store.saveCard(card({ arxivId: "2410.00002" }));
+    await store.rememberSearch(ANN, ["2410.00010"]);
+    expect(await store.vetsToday(ANN)).toBe(3);
+    expect(await store.vetsToday(BO)).toBe(0);
+    expect(await store.inRecentSearch(ANN, "2410.00009")).toBe(true);
+    expect(await store.inRecentSearch(ANN, "2410.00010")).toBe(true);
+  });
+
+  it("caps the relevance line at 240 characters", async () => {
+    const { store } = setup();
+    const saved = await store.saveCard(card({ relevance: "x".repeat(500) }));
+    expect(saved.relevance).toHaveLength(240);
   });
 });
 
