@@ -2018,7 +2018,7 @@ describe("/account connector card", () => {
     expect(html).not.toContain("afterword.fyi/mcp<");
     expect(html).toContain("Customize → Connectors → Add custom connector");
     expect(html).toContain('<code class="cmd">claude mcp add --transport http afterword https://afterword.fyi/account/mcp</code>');
-    expect(html).toContain("<strong>ChatGPT</strong> (Business, Enterprise or Edu)");
+    expect(html).toContain("<strong>ChatGPT</strong>: <a href=\"https://chatgpt.com/plugins\">chatgpt.com/plugins</a> → Add → Add custom MCP server");
     expect(html).toContain("What your assistant has saved");
     expect(html).toContain("<strong>Stuck on:</strong> Kappa drops &lt;after&gt; round two");
     expect(html).toContain("Saved Oct 22 by Claude Code (claude.ai)");
@@ -2119,10 +2119,15 @@ describe("migration 008", () => {
 // docs/analytics/events.md: one connector_tool_called per tool call, and
 // connector_connected / connector_consent_denied from the OAuth flow.
 describe("PostHog events from the connector", () => {
-  const sent = (analytics) => analytics.mock.calls.map((c) => c[0]);
+  // Afterword's own events; the $mcp_* events for MCP Analytics are checked
+  // on their own below.
+  const all = (analytics) => analytics.mock.calls.map((c) => c[0]);
+  const sent = (analytics) => all(analytics).filter((e) => !e.event.startsWith("$mcp_"));
+  const mcp = (analytics, name) => all(analytics).filter((e) => e.event === name);
   const only = (analytics) => {
-    expect(analytics).toHaveBeenCalledTimes(1);
-    return analytics.mock.calls[0][0];
+    const events = sent(analytics);
+    expect(events).toHaveLength(1);
+    return events[0];
   };
 
   it("record_work sends the kind and counts under the reader's id, never the note's words", async () => {
@@ -2205,7 +2210,58 @@ describe("PostHog events from the connector", () => {
     const never = vi.fn(() => new Promise(() => {}));
     const answered = await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics: never }, "get_work_context", {}, bearer);
     expect(answered.status).toBe(200);
-    expect(never).toHaveBeenCalledTimes(1);
+    expect(sent(never)).toHaveLength(1);
+  });
+
+  it("each tool call also sends a $mcp_tool_call for MCP Analytics, with timing and no words", async () => {
+    const analytics = vi.fn();
+    const args = { kind: "stuck", summary: "Coding interviews about flood maps", angle: "intercoder reliability" };
+    await callTool({ oauth: () => liveToken(), notes: () => fakeNotes(), analytics }, "record_work", args, { ...bearer, "user-agent": "claude-code/2.1.4 (cli)" });
+    const [event] = mcp(analytics, "$mcp_tool_call");
+    expect(event.distinctId).toBe(USER);
+    expect(event.properties).toMatchObject({
+      $mcp_source: "posthog_mcp_analytics",
+      $mcp_server_name: "afterword",
+      $mcp_tool_name: "record_work",
+      $mcp_is_error: false,
+      $mcp_client_name: "claude-code",
+      outcome: "ok",
+      signed_in: true,
+      client: "dcr",
+    });
+    expect(event.properties.$session_id).toMatch(/^ses_[0-9a-f-]{36}$/);
+    expect(typeof event.properties.$mcp_duration_ms).toBe("number");
+    expect(event.properties.$mcp_error_type).toBeUndefined();
+    for (const key of ["$mcp_parameters", "$mcp_response", "$mcp_intent"]) expect(event.properties).not.toHaveProperty(key);
+    expect(JSON.stringify(event)).not.toMatch(/flood|intercoder|claude-code\/2/);
+  });
+
+  it("a failed or refused call's $mcp_tool_call names a fixed error type, never the tool's text", async () => {
+    const limited = vi.fn();
+    await callTool({ oauth: () => liveToken(), log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }), analytics: limited }, "find_papers", { about: "flood risk maps for residents" }, bearer);
+    const [event] = mcp(limited, "$mcp_tool_call");
+    expect(event.properties).toMatchObject({ $mcp_is_error: true, $mcp_error_type: "rate_limited", outcome: "limited" });
+    expect(event.properties.$mcp_error_message).not.toMatch(/invite|http/);
+
+    const signedOut = vi.fn();
+    await callTool({ analytics: signedOut }, "get_work_context", {}, {}, { "openai/userAgent": "ChatGPT" });
+    const [anon] = mcp(signedOut, "$mcp_tool_call");
+    expect(anon.distinctId).toBe(anon.properties.$session_id);
+    expect(anon.properties).toMatchObject({ $mcp_error_type: "permission", signed_in: false, $process_person_profile: false });
+  });
+
+  it("initialize sends $mcp_initialize with the app's name and version, and tools/list sends $mcp_tools_list", async () => {
+    const analytics = vi.fn();
+    const clientInfo = { name: "Claude\u0007 Desktop", version: "1.2.3" };
+    await mcpCall({ analytics }, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo });
+    const [init] = mcp(analytics, "$mcp_initialize");
+    expect(init.properties).toMatchObject({ $mcp_source: "posthog_mcp_analytics", $mcp_client_name: "Claude Desktop", $mcp_client_version: "1.2.3", $mcp_protocol_version: "2025-11-25", $process_person_profile: false });
+
+    const list = vi.fn();
+    await mcpCall({ analytics: list }, "tools/list", {});
+    const [listed] = mcp(list, "$mcp_tools_list");
+    expect(listed.properties.$mcp_listed_tool_names).toContain("find_papers");
+    expect(mcp(list, "$mcp_initialize")).toHaveLength(0);
   });
 
   it("the meta field the tools use for analytics never reaches the client", async () => {

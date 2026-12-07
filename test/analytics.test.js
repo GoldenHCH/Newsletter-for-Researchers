@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { alias, anonymousEvent, background, connectorToolEvent, emailTokenId, posthogClient, signupEvent, track, trackLater, trackSignup } from "../src/analytics.js";
+import { alias, anonymousEvent, background, connectorToolEvent, emailTokenId, mcpClientInfo, mcpToolCallEvent, posthogClient, signupEvent, track, trackLater, trackSignup } from "../src/analytics.js";
 import { createHandler as verifyHandler } from "../api/verify.js";
 import { createHandler as emailOpenHandler } from "../api/email-open.js";
 import { createHandler as unsubscribeHandler } from "../api/unsubscribe.js";
@@ -151,6 +151,28 @@ describe("track helpers", () => {
     expect(client.alias).toHaveBeenCalledWith({ distinctId: USER, alias: "email:tok123" });
     await alias({ userId: USER }, { client });
     expect(client.alias).toHaveBeenCalledTimes(1);
+  });
+
+  it("mcpClientInfo names the app from the handshake, the request's _meta or the User-Agent's product token only", () => {
+    const init = { method: "initialize", params: { protocolVersion: "2025-11-25", clientInfo: { name: "cursor-vscode", version: "1.0.0" } } };
+    expect(mcpClientInfo({ body: init, userAgent: "node" })).toEqual({ name: "cursor-vscode", version: "1.0.0", protocolVersion: "2025-11-25" });
+    const modern = { method: "tools/call", params: { _meta: { "io.modelcontextprotocol/clientInfo": { name: "claude-ai", version: "0.1" }, "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } };
+    expect(mcpClientInfo({ body: modern })).toEqual({ name: "claude-ai", version: "0.1", protocolVersion: "2026-07-28" });
+    expect(mcpClientInfo({ body: { method: "tools/call", params: {} }, userAgent: "openai-mcp/1.0 (Linux; 10.0.0.1)" }).name).toBe("openai-mcp");
+    expect(mcpClientInfo({ body: { method: "tools/call", params: {} }, userAgent: "x/1", fallback: "claude.ai" }).name).toBe("claude.ai");
+    expect(mcpClientInfo({})).toEqual({ name: null, version: null, protocolVersion: null });
+  });
+
+  it("mcpToolCallEvent is shaped for MCP Analytics and anonymous signed out", () => {
+    const ok = mcpToolCallEvent({ userId: USER, sessionId: "ses_1", client: { name: "claude-ai" }, tool: "find_papers", outcome: "ok", durationMs: 12.6, label: "cimd:claude.ai" });
+    expect(ok).toEqual({
+      distinctId: USER,
+      event: "$mcp_tool_call",
+      properties: { $mcp_source: "posthog_mcp_analytics", $mcp_server_name: "afterword", $mcp_server_version: "0.2.0", $session_id: "ses_1", $mcp_client_name: "claude-ai", $mcp_tool_name: "find_papers", $mcp_resource_name: "find_papers", $mcp_is_error: false, $mcp_duration_ms: 13, outcome: "ok", signed_in: true, client: "cimd:claude.ai" },
+    });
+    const anon = mcpToolCallEvent({ sessionId: "ses_2", tool: "record_work", outcome: "signin_required", durationMs: 1 });
+    expect(anon.distinctId).toBe("ses_2");
+    expect(anon.properties).toMatchObject({ $mcp_is_error: true, $mcp_error_type: "permission", $process_person_profile: false });
   });
 
   it("connectorToolEvent is the reader's when signed in and anonymous when not", () => {

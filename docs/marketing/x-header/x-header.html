@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Afterword X header (1500×500)</title>
+<style>
+  @font-face {
+    font-family: "Source Serif 4";
+    font-weight: 600;
+    src: url("../../../public/fonts/SourceSerif4-Semibold-latin.woff2") format("woff2");
+  }
+  html, body { margin: 0; padding: 0; }
+  body { width: 1500px; height: 500px; overflow: hidden; }
+
+  .card {
+    position: relative;
+    width: 1500px;
+    height: 500px;
+    background-color: #FAFBFC;
+    /* pale blue ruling, one line every 56px, starting under the red rule */
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0, transparent 54px,
+      #C7D5EA 54px, #C7D5EA 56px
+    );
+    background-position: 0 132px;
+    background-repeat: repeat-x;
+    background-size: 100% 368px;
+  }
+
+  /* the one red rule */
+  .rule {
+    position: absolute; left: 0; right: 0; top: 128px;
+    height: 4px; background: #C4343F;
+  }
+
+  .text {
+    position: absolute;
+    left: 520px;
+    top: 0;
+    color: #1A1F27;
+  }
+
+  .mark {
+    position: absolute; top: 52px; left: 0;
+    display: flex; align-items: center; gap: 18px;
+  }
+  .mark svg { width: 52px; height: 52px; }
+  .wordmark {
+    font-family: "Source Serif 4", Georgia, serif;
+    font-weight: 600; font-size: 54px; line-height: 1;
+    letter-spacing: -0.005em;
+  }
+
+  .line {
+    position: absolute; left: 0;
+    font-family: "Source Serif 4", Georgia, serif;
+    font-weight: 600; font-size: 42px; line-height: 1;
+    white-space: nowrap; letter-spacing: -0.005em;
+  }
+  .l1 { top: 152px; }
+  .l2 { top: 208px; }
+
+  .try {
+    position: absolute; left: 0; top: 272px;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+    font-size: 28px; line-height: 1; color: #1A1F27;
+    white-space: nowrap;
+  }
+  .try b { color: #1C3A8E; font-weight: 600; }
+
+  .url {
+    position: absolute; left: 0; top: 330px;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+    font-size: 26px; line-height: 1; color: #556070;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="rule"></div>
+    <div class="text">
+      <div class="mark">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1c3a8e"/><path d="M8 10h16M8 16h12M8 22h8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <span class="wordmark">Afterword</span>
+      </div>
+      <div class="line l1">Never miss the paper your work needs.</div>
+    </div>
+  </div>
+</body>
+</html>

@@ -100,21 +100,22 @@ export const cursorConfig = (accountUrl) => JSON.stringify({ mcpServers: { after
 // What adds it to Grok Build (the grok command).
 export const grokBuildCommand = (accountUrl) => `grok mcp add afterword ${accountUrl}`;
 
-// omitIds: guide ids to leave off when the page already uses them. The
-// /connect buttons carry id="claude" and the rest, so a link like
-// /connect#cursor lands on the button.
-export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl), { omitIds = [] } = {}) {
+// Each guide with an id carries it, so a link like /account#cursor lands on it.
+// skipIds: guides to leave out, because the page shows those apps itself
+// (/connect has a tab for each, with the same ids).
+export function connectGuides(serverUrl, accountUrl = accountMcpUrl(serverUrl), { skipIds = [] } = {}) {
   const own = escapeHtml(accountUrl);
-  const li = (id) => (omitIds.includes(id) ? "<li>" : `<li id="${id}">`);
-  return `<ul class="guides">
-${li("claude")}<strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, paste <code>${own}</code>, then sign in. Or <a href="${escapeHtml(claudeInstallUrl(accountUrl))}">open that form with it filled in</a>.</li>
-${li("claude-code")}<strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${own}</code></li>
-${li("chatgpt")}<strong>ChatGPT</strong> (Business, Enterprise or Edu): a workspace admin adds it under Plugins → Add custom MCP server with <code>${own}</code>, then you sign in. On Pro it can find papers and read your notes but not save new ones. Other ChatGPT plans can’t add custom connectors yet.</li>
-${li("cursor")}<strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.</li>
-${li("grok")}<strong>Grok</strong> (grok.com and the Grok apps): <a href="https://grok.com/connectors">grok.com/connectors</a> → New Connector → Custom, paste <code>${own}</code>, then sign in.</li>
-<li><strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.</li>
-<li><strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code></li>
-</ul>`;
+  const items = [
+    ["claude", `<strong>Claude</strong> (web, Desktop, mobile): Customize → Connectors → Add custom connector, paste <code>${own}</code>, then sign in. Or <a href="${escapeHtml(claudeInstallUrl(accountUrl))}">open that form with it filled in</a>.`],
+    ["claude-code", `<strong>Claude Code:</strong> run this, then <code>/mcp</code> to sign in: <code class="cmd">claude mcp add --transport http afterword ${own}</code>`],
+    ["chatgpt", `<strong>ChatGPT</strong>: <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a> → Add → Add custom MCP server, name it Afterword, paste <code>${own}</code> as the Server URL, tick I understand, choose Create as a plugin, then sign in. Saving notes works only on Business, Enterprise and Edu; other plans can find papers.`],
+    ["cursor", `<strong>Cursor:</strong> <a href="${escapeHtml(cursorInstallUrl(accountUrl))}">Add Afterword to Cursor</a>, or add this to <code>~/.cursor/mcp.json</code>: <code class="cmd">${escapeHtml(cursorConfig(accountUrl))}</code> Cursor then opens your browser to sign in to Afterword.`],
+    ["grok", `<strong>Grok</strong> (grok.com and the Grok apps): Connect apps (bottom left) → Add a custom connector, name it Afterword, paste <code>${own}</code> as the Server URL, choose Add MCP, then sign in.`],
+    [null, `<strong>Grok Bot</strong> (desktop app): Connect apps → Add a custom connector → Remote HTTPS, paste <code>${own}</code>, then sign in.`],
+    [null, `<strong>Grok Build</strong> (the <code>grok</code> command): run this, then open <code>/mcps</code> in Grok Build and press <code>i</code> on afterword to sign in: <code class="cmd">${escapeHtml(grokBuildCommand(accountUrl))}</code>`],
+  ];
+  const li = ([id, body]) => (id ? `<li id="${id}">${body}</li>` : `<li>${body}</li>`);
+  return `<ul class="guides">\n${items.filter(([id]) => !skipIds.includes(id)).map(li).join("\n")}\n</ul>`;
 }
 
 function connectCard(serverUrl) {
@@ -257,7 +258,7 @@ export const PRIVACY_DESCRIPTION =
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export const PRIVACY_UPDATED = "3 December 2026";
+export const PRIVACY_UPDATED = "7 December 2026";
 
 // appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
 // through the app's searchPapers function (Paperclip, then OpenAlex if it
@@ -365,7 +366,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 ${
   webAnalytics
     ? `<h2 id="visits">Page visits</h2>
-<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. On afterword.fyi/connect it also records which app’s button you pressed (Claude, Grok, Cursor or Claude Code). These records set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records. If you chose <strong>Allow</strong> on the banner, these two pages are recorded like every other page instead, as described under “Session recordings”.</p>
+<p>Two pages, afterword.fyi/about and afterword.fyi/connect, send PostHog an anonymous record of each visit: the page address, the page you came from, your browser and device type, how fast the page loaded and when you left. On afterword.fyi/connect it also records which app you chose (ChatGPT, Claude, Claude Code, Cursor or Grok) and which of its buttons you pressed. These records set no cookie and store nothing on your device. PostHog counts visitors with a one-way hash that changes every day and does not store your IP address. Nothing ties a visit to your email address or your account, and no other page sends these records. If you chose <strong>Allow</strong> on the banner, these two pages are recorded like every other page instead, as described under “Session recordings”.</p>
 
 `
     : ""
@@ -376,7 +377,7 @@ ${
 <p>Records are tied to a random ID for your account, so one person’s actions can be seen together. They cover:</p>
 <ul>
 <li>making an account: how you signed up, how many papers you followed, whether you came through an invite, and when that invite is counted for the person who sent it;</li>
-<li>each time your assistant uses Afterword: which tool it called, whether it worked, which assistant app it was, and counts such as how many papers came back;</li>
+<li>each time your assistant uses Afterword: which tool it called, whether it worked, how long it took, which assistant app and version it was, and counts such as how many papers came back. When an assistant first opens a connection or asks which tools Afterword has, that is recorded too, with the app’s name and version;</li>
 <li>connecting or disconnecting an assistant, declining to connect one, pausing saving, and deleting a note on your account page;</li>
 <li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps;</li>
 <li>answering or skipping “What are you working on now?”;</li>

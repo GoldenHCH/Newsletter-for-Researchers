@@ -23,7 +23,7 @@ export const codexUrls = {
 } as const;
 
 export const grokUrls = {
-  CONNECTORS: 'https://grok.com/connectors',
+  HOME: 'https://grok.com/',
   NEW_CHAT: 'https://grok.com/?q=',
   BUILD_ADD_COMMAND: 'grok mcp add afterword',
 } as const;
@@ -205,9 +205,9 @@ export const chatgptCopy = {
   ADD_TITLE: 'Add Afterword to ChatGPT',
   ADD_TEXT: 'ChatGPT has no install link, so add it by hand:',
   STEP_OPEN_PLUGINS: 'Open chatgpt.com/plugins.',
-  STEP_ADD_SERVER: 'Choose +, then Add custom MCP server.',
+  STEP_ADD_SERVER: 'Choose Add, then Add custom MCP server.',
   STEP_PASTE:
-    'Name it Afterword, paste the address below, set authentication to OAuth, and choose Create. Sign in to Afterword when asked.',
+    'Name it Afterword, paste the address below into the URL box under Connection, keep authentication on OAuth, tick I understand and want to continue, and choose Create as a plugin. Sign in to Afterword when asked.',
   STEP_PICK: 'In a new chat, type @ and pick Afterword.',
   ADDRESS_LABEL: 'Copy the address for ChatGPT',
   PLAN_LIMIT:
@@ -237,9 +237,9 @@ export const grokCopy = {
   NAME: 'Grok',
   ADD_TITLE: 'Add Afterword to Grok',
   ADD_TEXT: 'Grok has no install link, so add it by hand at grok.com:',
-  STEP_OPEN_CONNECTORS: 'Open grok.com/connectors.',
-  STEP_NEW: 'Choose New Connector → Custom.',
-  STEP_PASTE: 'Name it Afterword, paste the address below, then sign in to Afterword.',
+  STEP_OPEN_SETTINGS: 'Open grok.com and choose Connect apps, at the bottom left.',
+  STEP_NEW: 'Choose Add a custom connector, at the bottom.',
+  STEP_PASTE: 'Name it Afterword, paste the address below as the Server URL, choose Add MCP, then sign in to Afterword.',
   ADDRESS_LABEL: 'Copy the address for Grok',
   BOT_TITLE: 'Grok Bot (desktop app)',
   BOT_TEXT:

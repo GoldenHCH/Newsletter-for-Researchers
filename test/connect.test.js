@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, SYNC_FROM_CHATS, SYNC_RULES, SYNC_TASK_NAME, TROUBLE_ID, claudeCodeCommand, claudeSetupPrompt, claudeSetupUrl, grokSetupPrompt, grokSetupUrl, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage } from "../src/connectPage.js";
+import {  CONNECT_DESCRIPTION, CONNECT_PATH, CONNECT_TITLE, SYNC_FROM_CHATS, SYNC_RULES, SYNC_TASK_NAME, TROUBLE_ID, claudeCodeCommand, claudeSetupPrompt, claudeSetupUrl, grokSetupPrompt, grokSetupUrl, claudeCodePrompt, connectQrSvg, connectUrl, renderConnectPage , chatgptSetupPrompt, chatgptSetupUrl, CONNECT_APPS } from "../src/connectPage.js";
 import { accountMcpUrl, claudeInstallUrl, cursorConfig, cursorInstallUrl, grokBuildCommand, renderAccountPage } from "../src/accountPages.js";
 import { ownCopy, renderIndexPage } from "../src/indexPage.js";
 import { CALLS_PER_HOUR } from "../src/connector.js";
@@ -31,85 +31,125 @@ describe("/connect", () => {
   const attr = (html, id, name) => unescape(html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0].match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]);
   const buttonsOf = (html) => html.slice(html.indexOf('<div class="connect-buttons">'), html.indexOf('<details class="more">'));
 
-  it("leads with one button per app and few words", async () => {
+  const APP_IDS = ["chatgpt", "claude", "claude-code", "cursor", "grok"];
+  const panelOf = (html, id) => {
+    const start = html.indexOf(`<section class="app-panel" id="${id}"`);
+    return html.slice(start, html.indexOf("</section>", start));
+  };
+  const stepTitles = (html, id) => [...panelOf(html, id).matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+
+  it("has a tab for each app, in alphabetical order, none picked out over the others", async () => {
     const html = renderConnectPage({ qrSvg: await connectQrSvg() });
-    expect(html).toContain("<title>Connect your AI assistant to Afterword</title>");
     expect(html).toContain('<h1 class="title">Connect your AI assistant to Afterword</h1>');
-    expect(html).not.toContain("SIGDOC");
-    const labels = [...buttonsOf(html).matchAll(/class="button[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels).toEqual([
-      "1. Add Afterword to Claude",
-      "2. Turn on the daily sync",
-      "1. Add Afterword to Grok",
-      "2. Turn on the daily sync",
-      "Add to Cursor",
-      "Copy for Claude Code",
-    ]);
-    // One primary button; the rest are the quieter ghost style (DESIGN.md: one primary per surface).
-    expect(html.match(/class="button"/g)).toHaveLength(1);
-    // Everything above the fold: the visible words outside the folded section stay short.
-    const shown = (html.slice(html.indexOf("<h1"), html.indexOf('<details class="more">')).replace(/<[^>]+>/g, " ").match(/[\p{L}’]+/gu) ?? []).length;
-    expect(shown).toBeLessThanOrEqual(90);
+    expect(html).toContain('<p class="meta">Choose your AI assistant, then follow its steps.</p>');
+    expect(CONNECT_APPS.map((app) => app.id)).toEqual(APP_IDS);
+    const tabs = [...html.matchAll(/<button type="button" role="tab" id="tab-([^"]+)" aria-controls="([^"]+)" aria-selected="false" tabindex="-1" data-app="([^"]+)">([^<]+)<\/button>/g)];
+    expect(tabs.map((m) => m[4])).toEqual(["ChatGPT", "Claude", "Claude Code", "Cursor", "Grok"]);
+    for (const m of tabs) expect([m[1], m[2], m[3]]).toEqual([m[1], m[1], m[1]]);
+    // The tab bar needs JS, so it starts hidden and every panel shows under its own heading.
+    expect(html).toContain('<div class="app-tabs" role="tablist" aria-label="Your AI assistant" hidden>');
+    for (const { id, name } of CONNECT_APPS) {
+      expect(html).toContain(`<section class="app-panel" id="${id}" role="tabpanel" aria-labelledby="tab-${id}">\n<h2 class="app">${name}</h2>`);
+      expect(panelOf(html, id)).not.toContain(" hidden>\n<h2");
+    }
+    // No primary button: every app's buttons look the same (DESIGN.md allows at most one).
+    expect(html.match(/class="button"/g)).toBeNull();
     expect(html).not.toMatch(FREE);
+    expect(html).not.toContain("SIGDOC");
     expect(connectUrl()).toBe(`https://afterword.fyi${CONNECT_PATH}`);
+  });
+
+  it("gives each app numbered steps", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    expect(stepTitles(html, "chatgpt")).toEqual(["Add Afterword to ChatGPT", "Turn on the daily sync"]);
+    expect(stepTitles(html, "claude")).toEqual(["Add Afterword to Claude", "Turn on the daily sync"]);
+    expect(stepTitles(html, "claude-code")).toEqual(["Add Afterword to Claude Code", "Sign in"]);
+    expect(stepTitles(html, "cursor")).toEqual(["Add Afterword to Cursor"]);
+    expect(stepTitles(html, "grok")).toEqual(["Add Afterword to Grok", "Turn on the daily sync"]);
+    for (const id of APP_IDS) {
+      const numbers = [...panelOf(html, id).matchAll(/<span class="step-n" aria-hidden="true">(\d)<\/span>/g)].map((m) => Number(m[1]));
+      expect(numbers).toEqual(numbers.map((_, i) => i + 1));
+    }
   });
 
   it("opens claude.ai's prefilled form, which the Claude phone app also handles", () => {
     expect(claudeInstallUrl(ACCOUNT)).toBe(INSTALL.replaceAll("&amp;", "&"));
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    expect(html).toContain(`<a class="button" id="claude" href="${INSTALL}" data-track="claude">1. Add Afterword to Claude</a>`);
-    expect(new URL(attr(html, "claude", "href")).searchParams.get("connectorUrl")).toBe(ACCOUNT);
+    expect(html).toContain(`<a class="button ghost" id="claude-add" href="${INSTALL}" data-track="claude">Open Claude’s connector form</a>`);
+    expect(new URL(attr(html, "claude-add", "href")).searchParams.get("connectorUrl")).toBe(ACCOUNT);
   });
 
-  it("copies the account address for Grok and opens grok.com in a new tab", () => {
+  // grok.com/connectors shows the chat page when signed in (checked
+  // 2026-12-03), so the button opens grok.com and the step gives the path.
+  it("copies the account address for Grok, opens grok.com and names the real path to the add form", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    expect(attr(html, "grok", "href")).toBe("https://grok.com/connectors");
-    expect(attr(html, "grok", "target")).toBe("_blank");
-    expect(attr(html, "grok", "data-copy-text")).toBe(ACCOUNT);
-    expect(attr(html, "grok", "data-note")).toBe("grok-note");
-    expect(html).toContain('id="grok-note">Copies the address. Choose New Connector → Custom and paste it.</p>');
+    expect(attr(html, "grok-add", "href")).toBe("https://grok.com/");
+    expect(attr(html, "grok-add", "target")).toBe("_blank");
+    expect(attr(html, "grok-add", "data-copy-text")).toBe(ACCOUNT);
+    expect(block(html, "address-grok")).toBe(ACCOUNT);
+    expect(panelOf(html, "grok")).toContain("Choose Connect apps at the bottom left, then Add a custom connector at the bottom. Name it Afterword, paste the address into Server URL, choose Add MCP and sign in to Afterword.");
+    expect(html).not.toContain("grok.com/connectors");
+    expect(html).not.toContain("New Connector");
   });
 
-  it("puts Cursor and Claude Code in a computer-only group, with one line for phones instead", () => {
+  it("copies the account address for ChatGPT and opens chatgpt.com/plugins", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    const desktop = html.slice(html.indexOf('<div class="desktop-only">'), html.indexOf('<p class="note phone-only">'));
-    expect(desktop).toContain('id="cursor"');
-    expect(desktop).toContain('id="claude-code"');
-    expect(desktop).not.toContain('id="claude"');
-    expect(desktop).not.toContain('id="grok"');
-    expect(html).toContain('<p class="note phone-only">Cursor or Claude Code? Open this page on your computer.</p>');
+    expect(attr(html, "chatgpt-add", "href")).toBe("https://chatgpt.com/plugins");
+    expect(attr(html, "chatgpt-add", "target")).toBe("_blank");
+    expect(attr(html, "chatgpt-add", "data-copy-text")).toBe(ACCOUNT);
+    expect(block(html, "address-chatgpt")).toBe(ACCOUNT);
+    expect(panelOf(html, "chatgpt")).toContain("Choose Add → Add custom MCP server, name it Afterword, paste the address into the URL box, tick I understand and want to continue, then choose Create as a plugin and sign in to Afterword.");
+    expect(panelOf(html, "chatgpt")).toContain("Saving notes needs ChatGPT Business, Enterprise or Edu.");
+  });
+
+  it("turns on the daily sync in ChatGPT as a scheduled task, and says ChatGPT sends it at once", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    const url = new URL(attr(html, "chatgpt-sync", "href"));
+    expect(`${url.origin}${url.pathname}`).toBe("https://chatgpt.com/");
+    expect(url.searchParams.get("q")).toBe(chatgptSetupPrompt());
+    expect(chatgptSetupPrompt()).toContain(`called "${SYNC_TASK_NAME}"`);
+    expect(chatgptSetupPrompt()).toContain(`"${SYNC_FROM_CHATS} ${SYNC_RULES}"`);
+    expect(chatgptSetupPrompt()).toContain("If you can't create scheduled tasks here, tell me and stop after step 1.");
+    expect(chatgptSetupUrl()).toBe(attr(html, "chatgpt-sync", "href"));
+    // chatgpt.com/?q= sends at once (checked 2026-12-03), so the step says so.
+    expect(panelOf(html, "chatgpt")).toContain("ChatGPT sends it right away. If Afterword wasn’t on, type @Afterword and send it again.");
+  });
+
+  it("shows Cursor's and Claude Code's steps only on a computer, with one line for phones instead", () => {
+    const html = renderConnectPage({ qrSvg: "<svg></svg>" });
+    for (const [id, name] of [["cursor", "Cursor"], ["claude-code", "Claude Code"]]) {
+      expect(panelOf(html, id)).toContain('<div class="desktop-only"><ol class="steps">');
+      expect(panelOf(html, id)).toContain(`<p class="note phone-only">${name} runs on a computer. Open this page there.</p>`);
+    }
     // The QR code is for moving to a phone, so it only shows on a computer.
     expect(html).toMatch(/<section class="qr desktop-only"[^>]*>\n<h2 id="qr-heading">On your phone\?<\/h2>/);
     expect(html).toContain('aria-label="QR code for https://afterword.fyi/connect"');
   });
 
-  it("gives Cursor its install link and Claude Code a prompt to paste, both on the right address", () => {
+  it("gives Cursor its install link and Claude Code the command to run, both on the right address", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    expect(attr(html, "cursor", "href")).toBe(CURSOR_LINK);
+    expect(attr(html, "cursor-add", "href")).toBe(CURSOR_LINK);
     expect(Buffer.from(new URL(CURSOR_LINK).searchParams.get("config"), "base64").toString("utf8")).toBe('{"url":"https://afterword.fyi/account/mcp"}');
-    expect(attr(html, "claude-code", "data-copy-text")).toBe(claudeCodePrompt(ACCOUNT));
-    expect(claudeCodePrompt(ACCOUNT)).toContain(`claude mcp add --transport http afterword ${ACCOUNT}`);
-    expect(claudeCodePrompt(ACCOUNT)).toContain(claudeCodeCommand(ACCOUNT));
-    expect(claudeCodePrompt(ACCOUNT)).toMatch(/run \/mcp, choose afterword and choose Authenticate/);
-    // The Claude Code button can only copy with JS, so it starts hidden.
-    expect(html).toMatch(/id="claude-code"[^>]*hidden>Copy for Claude Code<\/button>/);
+    expect(block(html, "claude-code-command")).toBe(claudeCodeCommand(ACCOUNT));
+    expect(claudeCodeCommand(ACCOUNT)).toBe(`claude mcp add --transport http afterword ${ACCOUNT}`);
+    expect(panelOf(html, "claude-code")).toContain("In Claude Code, run <code>/mcp</code>, choose afterword, then choose Authenticate and sign in to Afterword.");
     expect(html).toContain('<script src="/copy.js" defer></script>');
   });
 
   it("names each button's app for the connect_clicked event", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
     const tracked = [...html.matchAll(/data-track="([^"]+)"/g)].map((m) => m[1]);
-    expect(tracked).toEqual(["claude", "claude_sync", "grok", "grok_sync", "cursor", "claude_code"]);
+    expect(tracked).toEqual(["chatgpt", "chatgpt_sync", "claude", "claude_sync", "claude_code", "cursor", "grok", "grok_sync"]);
   });
 
-  it("folds ChatGPT, the other apps and the address under one link", () => {
+  it("folds the other apps and the address under one link", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
     const more = html.slice(html.indexOf('<details class="more">'), html.indexOf("</details>"));
-    expect(more).toContain("<summary>ChatGPT, other apps and the address</summary>");
+    expect(more).toContain("<summary>Other apps and the address</summary>");
     expect(block(html, "address")).toBe(ACCOUNT);
     expect(more).toContain('data-copy="address"');
-    expect(more).toContain('<li id="chatgpt"><strong>ChatGPT</strong> (Business, Enterprise or Edu)');
-    for (const name of ["Grok Bot", "Grok Build"]) expect(more).toContain(`<strong>${name}</strong>`);
+    // The tabs cover the main apps, so the folded list keeps only the rest.
+    expect(itemsOf(html).map((item) => item.match(/<strong>([^<]+)<\/strong>/)[1])).toEqual(["Grok Bot", "Grok Build"]);
     expect(more).toContain(`<code class="cmd">grok mcp add afterword ${ACCOUNT}</code>`);
     expect(more).toContain("Each app asks you to sign in to Afterword when you add it");
     expect(more).toContain('<a href="/account">your account page</a>');
@@ -130,13 +170,12 @@ describe("/connect", () => {
     expect(trouble).not.toMatch(FREE);
   });
 
-  it("uses each id once, so /connect#cursor lands on the button and #chatgpt on its guide", () => {
+  it("uses each id once, so /connect#cursor and /connect#chatgpt open those tabs", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>" });
-    for (const id of GUIDE_IDS) expect(html.match(new RegExp(`\\sid="${id}"`, "g"))).toHaveLength(1);
-    for (const id of ["claude", "claude-code", "cursor", "grok"]) expect(html).toMatch(new RegExp(`class="button[^"]*" id="${id}"`));
+    for (const id of APP_IDS) expect(html.match(new RegExp(`\\sid="${id}"`, "g"))).toHaveLength(1);
     const allIds = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     expect(new Set(allIds).size).toBe(allIds.length);
-    for (const id of [...html.matchAll(/data-(?:copy|note)="([^"]+)"/g)].map((m) => m[1])) expect(allIds).toContain(id);
+    for (const id of [...html.matchAll(/(?:data-copy|aria-controls|aria-labelledby)="([^"]+)"/g)].map((m) => m[1])) expect(allIds).toContain(id);
   });
 
   it("is indexable: canonical, a plain-words description and share tags, no noindex", () => {
@@ -164,9 +203,9 @@ describe("/connect", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>", serverUrl });
     expect(accountMcpUrl(serverUrl)).toBe("https://p.vercel.app/account/mcp");
     expect(block(html, "address")).toBe("https://p.vercel.app/account/mcp");
-    expect(attr(html, "grok", "data-copy-text")).toBe("https://p.vercel.app/account/mcp");
-    expect(attr(html, "claude-code", "data-copy-text")).toContain("https://p.vercel.app/account/mcp");
-    expect(new URL(attr(html, "claude", "href")).searchParams.get("connectorUrl")).toBe("https://p.vercel.app/account/mcp");
+    expect(attr(html, "grok-add", "data-copy-text")).toBe("https://p.vercel.app/account/mcp");
+    expect(block(html, "claude-code-command")).toContain("https://p.vercel.app/account/mcp");
+    expect(new URL(attr(html, "claude-add", "href")).searchParams.get("connectorUrl")).toBe("https://p.vercel.app/account/mcp");
     expect(html).not.toContain("afterword.fyi/account/mcp");
     expect(html).not.toContain("afterword.fyi/mcp");
   });
@@ -179,20 +218,21 @@ describe("/connect", () => {
     const html = renderConnectPage({ qrSvg: "<svg></svg>", accountUrl: odd });
     expect(html).not.toMatch(/&amp;(amp|quot|lt|gt|#39);/);
     expect(html).not.toContain('a&b"c<d>');
-    expect(attr(html, "grok", "data-copy-text")).toBe(odd);
-    expect(decodeCursor(attr(html, "cursor", "href"))).toBe(JSON.stringify({ url: odd }));
+    expect(attr(html, "grok-add", "data-copy-text")).toBe(odd);
+    expect(block(html, "address-chatgpt")).toBe(odd);
+    expect(decodeCursor(attr(html, "cursor-add", "href"))).toBe(JSON.stringify({ url: odd }));
     expect(html).toContain(`<code class="cmd">grok mcp add afterword ${escapeHtml(odd)}</code>`);
     expect(block(html, "address")).toBe(odd);
-    expect(new URL(attr(html, "claude", "href")).searchParams.get("connectorUrl")).toBe(odd);
+    expect(new URL(attr(html, "claude-add", "href")).searchParams.get("connectorUrl")).toBe(odd);
   });
 
-  it("shares its guides with the account page, which keeps every id", () => {
+  it("shares its guides with the account page, which keeps every app and id", () => {
     const account = renderAccountPage({ email: "ann@umn.edu", account: null, follows: [], next: { label: "Monday" } });
     const names = (html) => [...guidesOf(html).matchAll(/<li(?: id="[^"]*")?><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
     const connect = renderConnectPage({ qrSvg: "<svg></svg>" });
-    expect(names(connect)).toEqual(["Claude", "Claude Code:", "ChatGPT", "Cursor:", "Grok", "Grok Bot", "Grok Build"]);
-    expect(names(account)).toEqual(names(connect));
-    expect(guidesOf(connect).replace(/<li id="[^"]*">/g, "<li>")).toBe(guidesOf(account).replace(/<li id="[^"]*">/g, "<li>"));
+    expect(names(account)).toEqual(["Claude", "Claude Code:", "ChatGPT", "Cursor:", "Grok", "Grok Bot", "Grok Build"]);
+    expect(names(connect)).toEqual(["Grok Bot", "Grok Build"]);
+    for (const item of itemsOf(connect)) expect(itemsOf(account)).toContain(item);
     for (const id of GUIDE_IDS) expect(guidesOf(account)).toContain(`<li id="${id}">`);
     expect(itemsOf(account)).toHaveLength(7);
     expect(account).toContain("Paste this address where your assistant adds connectors, then sign in to Afterword.");
@@ -227,13 +267,6 @@ describe("/connect", () => {
     expect(grokSetupPrompt()).toMatch(/^@Afterword /);
     expect(grokSetupPrompt()).toContain(`"@Afterword ${SYNC_FROM_CHATS} ${SYNC_RULES}"`);
     expect(grokSetupUrl()).toBe(attr(html, "grok-sync", "href"));
-  });
-
-  it("puts each app's add button before its sync button", () => {
-    const html = buttonsOf(renderConnectPage({ qrSvg: "<svg></svg>" }));
-    expect(html.indexOf('id="claude"')).toBeLessThan(html.indexOf('id="claude-sync"'));
-    expect(html.indexOf('id="grok"')).toBeLessThan(html.indexOf('id="grok-sync"'));
-    expect(html.indexOf('id="claude-sync"')).toBeLessThan(html.indexOf('id="grok"'));
   });
 
   it("gives the daily sync the same instructions as the app's /welcome prompts", () => {

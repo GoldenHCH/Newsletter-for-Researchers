@@ -263,3 +263,23 @@
 **Effort:** S
 **Priority:** P3
 **Depends on:** None
+
+---
+
+## Vet card
+
+### Hype gap line on the vet card
+
+**What:** Add a card field that sets what people claim a paper shows (posts, coverage) beside what its own results show.
+
+**Why:** Golden's original insight: hype around a bold claim distorts what people and language models say about a paper (the weights-editing paper whose gain "might just be luck"). It is the most distinctive thing Afterword could say about a paper.
+
+**Pros:** A launch-worthy story; shows the problem directly.
+
+**Cons:** Needs web and social search per paper, sourcing rules and its own accuracy check. It is the one field the quote guard cannot verify against the paper.
+
+**Context:** Deferred in /plan-ceo-review on 2026-12-03 (decision X6 in `docs/designs/vet-card.md`). Until built, hand-write the hype gap for one or two launch stories. Start from the card store and the quote guard added by the vet card build.
+
+**Effort:** human L / CC M
+**Priority:** P2
+**Depends on:** The vet card passing its Dec 22 read

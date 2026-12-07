@@ -2,7 +2,7 @@ import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "
 import { ProtocolError, ProtocolErrorCode, Server, createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import { clientIp, hash, send } from "../src/accounts.js";
 import { afterwordFind, authorList, defaultLibrary } from "../src/afterwordApi.js";
-import { background, connectorToolEvent, trackLater, vetCardBuiltEvent, vetPaperCalledEvent } from "../src/analytics.js";
+import { MCP_SERVER, background, connectorToolEvent, mcpClientInfo, mcpInitializeEvent, mcpSessionId, mcpToolCallEvent, mcpToolsListEvent, trackLater, vetCardBuiltEvent, vetPaperCalledEvent } from "../src/analytics.js";
 import { defaultRanges, identify } from "../src/callers.js";
 import { ABOUT_MAX, ABOUT_MIN, CALLS_PER_HOUR, RESULTS, checkAbout, defaultCallLog, findPapers, formatPapers, withTimeout } from "../src/connector.js";
 import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
@@ -116,6 +116,11 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // vet_paper_called and vet_card_built besides connector_tool_called, keyed by
 // the reader's Firebase uid; no paper text, quotes or note text goes in any
 // event or log line.
+//
+// For PostHog's MCP Analytics view the connector also sends $mcp_initialize
+// (each handshake, with the app's name and version), $mcp_tools_list and one
+// $mcp_tool_call per call (tool, duration, error type), in the shape
+// src/analytics.js describes. They never carry a tool's arguments or result.
 
 const NOAUTH = [{ type: "noauth" }];
 const OAUTH = [{ type: "oauth2", scopes: [WORK_SCOPE] }];
@@ -793,6 +798,8 @@ const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.m
 // library: () => the search_library store, or null when it isn't wired up.
 // settings: () => the reader's app settings (src/settings.js), for daily sync.
 // analytics: (event) => void, sends one PostHog event without waiting.
+// sessionId and mcpClient: this request's MCP session and calling app, for
+// the $mcp_* events (src/analytics.js).
 export function createServer({
   ip,
   ranges,
@@ -813,16 +820,25 @@ export function createServer({
   waitMs = WAIT_MS,
   pollMs = POLL_MS,
   sleep = sleepFor,
+  sessionId = mcpSessionId(),
+  mcpClient = {},
 }) {
-  // One connector_tool_called event per call. Never throws: an analytics
-  // bug must not turn a good answer into an error.
-  const report = (tool, result, meta = {}, assistant = null) => {
+  // Sends one event. Never throws: an analytics bug must not turn a good
+  // answer into an error.
+  const emit = (event) => {
     try {
-      const outcome = meta.outcome ?? (result.isError ? "tool_error" : "ok");
-      analytics(connectorToolEvent({ userId: auth?.userId, client: auth ? clientLabel(auth.clientId) : null, assistant, tool, outcome, props: meta.props }));
+      analytics(event());
     } catch (err) {
       console.error(`[mcp] analytics: ${err.message}`);
     }
+  };
+  const label = auth ? clientLabel(auth.clientId) : null;
+  // One connector_tool_called and one $mcp_tool_call per call. started:
+  // performance.now() when the call came in.
+  const report = (tool, result, meta = {}, assistant = null, started = performance.now()) => {
+    const outcome = meta.outcome ?? (result.isError ? "tool_error" : "ok");
+    emit(() => connectorToolEvent({ userId: auth?.userId, client: label, assistant, tool, outcome, props: meta.props }));
+    emit(() => mcpToolCallEvent({ userId: auth?.userId, sessionId, client: mcpClient, tool, outcome, durationMs: performance.now() - started, label }));
   };
   // The reader's limit multiplier (src/referrals.js), counting their own
   // referral on first use (and sending referral_counted then). 1 when it
@@ -854,11 +870,15 @@ export function createServer({
       return null;
     }
   }
-  const server = new Server({ name: "afterword", title: "Afterword", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
+  const server = new Server({ name: MCP_SERVER.name, title: "Afterword", version: MCP_SERVER.version }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.onerror = logProtocolError;
   const tools = toolsFor(source);
-  server.setRequestHandler("tools/list", () => ({ tools }));
+  server.setRequestHandler("tools/list", () => {
+    emit(() => mcpToolsListEvent({ userId: auth?.userId, sessionId, client: mcpClient, tools: tools.map((t) => t.name) }));
+    return { tools };
+  });
   server.setRequestHandler("tools/call", async ({ params }) => {
+    const started = performance.now();
     if (params.name === FIND_PAPERS.name) {
       const identity = identify(params._meta, ip, await ranges());
       let caller = {};
@@ -873,14 +893,14 @@ export function createServer({
         limitedText = async () => accountLimited(n, await linkFor(auth.userId, m));
       }
       const { meta, ...result } = await findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin, vets, uidFor, limitedText });
-      report(FIND_PAPERS.name, result, meta, identity.assistant);
+      report(FIND_PAPERS.name, result, meta, identity.assistant, started);
       return result;
     }
     if (!WORK_TOOLS.has(params.name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     if (!auth) {
       logTool(params.name, null, "signin_required");
       const result = signInError(origin);
-      report(params.name, result, { outcome: "signin_required" });
+      report(params.name, result, { outcome: "signin_required" }, null, started);
       return result;
     }
     if (params.name === VET_PAPER.name) {
@@ -904,25 +924,25 @@ export function createServer({
       }
       const { meta, ...result } = out;
       logTool(params.name, auth.clientId, meta?.outcome ?? (result.isError ? "tool_error" : "ok"));
-      report(params.name, result, meta);
+      report(params.name, result, meta, null, started);
       return result;
     }
     if (params.name === SEARCH_LIBRARY.name) {
       const { failed, meta, ...result } = await searchLibraryTool(params.arguments, { auth, library });
       logTool(params.name, auth.clientId, failed ? "unavailable" : result.isError ? "tool_error" : "ok");
-      report(params.name, result, failed ? { ...meta, outcome: "unavailable" } : meta);
+      report(params.name, result, failed ? { ...meta, outcome: "unavailable" } : meta, null, started);
       return result;
     }
     try {
       const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
-      report(params.name, result, meta);
+      report(params.name, result, meta, null, started);
       return result;
     } catch (err) {
       console.error(`[mcp] ${params.name}: ${err.message}`);
       logTool(params.name, auth.clientId, "unavailable");
       const result = toolError(NOTES_UNAVAILABLE);
-      report(params.name, result, { outcome: "unavailable" });
+      report(params.name, result, { outcome: "unavailable" }, null, started);
       return result;
     }
   });
@@ -1046,7 +1066,19 @@ export function createHandler({
     if (unreadable) return send(res, 400, rpcError(-32700, "Parse error"));
     if (upfront && Array.isArray(body)) return send(res, 400, rpcError(-32600, "Invalid Request: send one JSON-RPC message per request, not a batch."));
 
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep });
+    // This request's MCP session and app, for the $mcp_* events. A CIMD
+    // client's host ("claude.ai") names the app when the request doesn't.
+    const sessionId = mcpSessionId();
+    const host = auth ? clientLabel(auth.clientId).match(/^cimd:(.+)$/)?.[1] : null;
+    const mcpClient = mcpClientInfo({ body, userAgent: req.headers?.["user-agent"], fallback: host && host !== "other" ? host : null });
+    if (body?.method === "initialize") {
+      try {
+        analytics(mcpInitializeEvent({ userId: auth?.userId, sessionId, client: mcpClient }));
+      } catch (err) {
+        console.error(`[mcp] analytics: ${err.message}`);
+      }
+    }
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

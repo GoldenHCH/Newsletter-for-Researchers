@@ -175,13 +175,32 @@ code{font:15px/22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflo
 .notes p+p{margin-top:4px}
 .consent{margin-top:24px}
 .connect .guides{color:var(--text)}
-.connect-buttons{margin-top:24px;max-width:340px}
-.connect-buttons .app{margin-top:24px;font:600 19px/25px var(--serif)}
-.connect-buttons>.app:first-child{margin-top:0}
-.connect-buttons .button,.connect-buttons .button:visited{display:flex;width:100%;margin-top:12px}
-.connect-buttons .button.ghost,.connect-buttons .button.ghost:visited{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
-.connect-buttons .button.ghost:hover{background:var(--surface)}
-.connect-buttons .button[hidden]{display:none}
+.connect-apps{max-width:640px;margin-top:24px}
+.app-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:var(--surface);border-radius:3px}
+.app-tabs[hidden]{display:none}
+.app-tabs [role=tab]{flex:1 0 auto;min-height:44px;padding:0 14px;border:0;border-radius:3px;background:transparent;color:var(--muted);font:600 15px/20px var(--sans);white-space:nowrap;cursor:pointer}
+.app-tabs [role=tab]:hover{color:var(--text)}
+.app-tabs [role=tab][aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
+.app-panel{margin-top:32px}
+.app-panel[hidden]{display:none}
+.app-panel>.app{font:600 21px/27px var(--serif)}
+.tabs-on .app-panel{margin-top:24px}
+.tabs-on .app-panel>.app{display:none}
+.steps{margin:16px 0 0;padding:0;list-style:none}
+.tabs-on .steps{margin-top:0}
+.step{position:relative;display:flex;gap:16px;padding-bottom:24px}
+.step:not(:last-child)::before{content:"";position:absolute;top:36px;bottom:8px;left:14px;width:1px;background:var(--ruling)}
+.step-n{flex:none;display:flex;align-items:center;justify-content:center;width:29px;height:29px;border:1px solid var(--border);border-radius:3px;font:600 15px/20px var(--sans)}
+.step-body{flex:1;min-width:0}
+.step h3{margin:2px 0 0;font:600 19px/25px var(--serif)}
+.step p{margin-top:4px;font-size:15px;line-height:22px;color:var(--muted)}
+.step .copyable{display:flex;align-items:center;gap:12px;margin-top:12px}
+.step .copyable .server{flex:1;min-width:0;margin:0;padding:8px 12px;background:var(--surface);border:1px solid var(--ruling);border-radius:3px;color:var(--text);overflow-wrap:anywhere}
+.step .copyable .copy{min-height:44px}
+.connect-apps .button,.connect-apps .button:visited{display:flex;width:100%;margin-top:12px}
+.connect-apps .button.ghost,.connect-apps .button.ghost:visited{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--border)}
+.connect-apps .button.ghost:hover{background:var(--surface)}
+.app-panel>.note{margin-top:0}
 .note{margin-top:4px;font-size:14px;line-height:20px;color:var(--muted)}
 .more{margin-top:32px;font-size:15px;line-height:22px}
 .more summary{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
@@ -209,7 +228,7 @@ footer .col{padding-top:24px;border-top:1px solid var(--ruling)}
 footer p+p{margin-top:8px}
 @media (max-width:340px){.title{font-size:26px;line-height:32px}}
 @media (min-width:400px){.wrap{padding-inline:24px}}
-@media (min-width:600px){.button,.button:visited{display:inline-flex;width:auto}}
+@media (min-width:600px){.button,.button:visited,.connect-apps .button,.connect-apps .button:visited{display:inline-flex;width:auto}}
 @media (min-width:900px){.title{font-size:40px;line-height:46px}}
 `.trim();
 
