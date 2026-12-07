@@ -198,7 +198,7 @@ export function assistantGuide(assistant: AssistantId): IAssistantGuide {
         addTitle: grokCopy.ADD_TITLE,
         addText: grokCopy.ADD_TEXT,
         addSteps: [
-          { text: grokCopy.STEP_OPEN_CONNECTORS, url: grokUrls.CONNECTORS },
+          { text: grokCopy.STEP_OPEN_SETTINGS, url: grokUrls.HOME },
           { text: grokCopy.STEP_NEW },
           { text: grokCopy.STEP_PASTE },
         ],

@@ -126,6 +126,92 @@ export function vetCardEmailStoppedEvent({ userId, source } = {}) {
   return vetEvent(userId, "vet_card_email_stopped", { source });
 }
 
+// PostHog's MCP Analytics view (posthog.com/docs/mcp-analytics) reads
+// $mcp_* events whose $mcp_source is "posthog_mcp_analytics". api/mcp.js
+// sends them by hand, in the shape PostHog's SDKs use, beside
+// connector_tool_called: $mcp_initialize per handshake, $mcp_tools_list per
+// listing, $mcp_tool_call per call. They carry the tool, timing, outcome and
+// the calling app, never $mcp_parameters, $mcp_response or $mcp_intent: those
+// hold the reader's words. The connector is stateless, so every request is
+// its own MCP session (ses_<uuid>); a signed-out request is keyed by that
+// session id and makes no person.
+export const MCP_SERVER = { name: "afterword", version: "0.2.0" };
+const MCP_SOURCE = "posthog_mcp_analytics";
+// A failed call's error type and message: one fixed line per outcome, never
+// the tool's own text (it can carry an invite link or the reader's words).
+const MCP_ERRORS = {
+  tool_error: ["validation", "The tool refused its input or found no such note."],
+  limited: ["rate_limited", "A call or note limit was reached."],
+  paused: ["permission", "The reader has paused saving notes from the daily sync."],
+  signin_required: ["permission", "This tool needs the reader's Afterword account."],
+  unavailable: ["internal", "A store or search behind the tool was unavailable."],
+};
+
+// The calling app as MCP Analytics groups it. client: { name, version,
+// protocolVersion }, each already cleaned by mcpClientInfo.
+function mcpClientProps(client = {}) {
+  const props = {};
+  if (client.name) props.$mcp_client_name = client.name;
+  if (client.version) props.$mcp_client_version = client.version;
+  if (client.protocolVersion) props.$mcp_protocol_version = client.protocolVersion;
+  return props;
+}
+
+function mcpEvent(event, { userId, sessionId, client, properties }) {
+  const props = { $mcp_source: MCP_SOURCE, $mcp_server_name: MCP_SERVER.name, $mcp_server_version: MCP_SERVER.version, $session_id: sessionId, ...mcpClientProps(client), ...properties };
+  return userId ? { distinctId: userId, event, properties: props } : { distinctId: sessionId, event, properties: { ...props, $process_person_profile: false } };
+}
+
+export const mcpSessionId = () => `ses_${crypto.randomUUID()}`;
+
+// A string from a client, cut to n characters with control characters out,
+// or null.
+const clientText = (value, n) => {
+  const s = typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, n) : "";
+  return s || null;
+};
+
+// Which app is calling, from what the request itself says: the 2025
+// handshake's params.clientInfo, the 2026-07-28 request's _meta, or else the
+// product token of the User-Agent ("claude-code/2.1" → "claude-code"), never
+// the rest of it. fallback names the app when nothing else does (a CIMD
+// client's host, like "claude.ai").
+export function mcpClientInfo({ body, userAgent, fallback = null } = {}) {
+  const meta = body?.params?._meta ?? {};
+  const info = body?.method === "initialize" ? body.params?.clientInfo : meta["io.modelcontextprotocol/clientInfo"];
+  const protocolVersion = body?.method === "initialize" ? body.params?.protocolVersion : meta["io.modelcontextprotocol/protocolVersion"];
+  const agent = clientText(userAgent, 200)?.match(/^[A-Za-z][\w.-]{0,63}/)?.[0];
+  return {
+    name: clientText(info?.name, 100) ?? fallback ?? agent ?? null,
+    version: clientText(info?.version, 40),
+    protocolVersion: clientText(protocolVersion, 20),
+  };
+}
+
+export function mcpInitializeEvent({ userId, sessionId, client }) {
+  return mcpEvent("$mcp_initialize", { userId, sessionId, client, properties: {} });
+}
+
+export function mcpToolsListEvent({ userId, sessionId, client, tools }) {
+  return mcpEvent("$mcp_tools_list", { userId, sessionId, client, properties: { $mcp_listed_tool_names: tools } });
+}
+
+// outcome as connectorToolEvent names it; label: src/oauth.js clientLabel.
+export function mcpToolCallEvent({ userId, sessionId, client, tool, outcome, durationMs, label = null }) {
+  const [type, message] = MCP_ERRORS[outcome] ?? (outcome === "ok" ? [] : ["internal", "The call failed."]);
+  const properties = {
+    $mcp_tool_name: tool,
+    $mcp_resource_name: tool,
+    $mcp_is_error: outcome !== "ok",
+    $mcp_duration_ms: Math.max(0, Math.round(durationMs)),
+    ...(type ? { $mcp_error_type: type, $mcp_error_message: message } : {}),
+    outcome,
+    signed_in: Boolean(userId),
+    client: label,
+  };
+  return mcpEvent("$mcp_tool_call", { userId, sessionId, client, properties });
+}
+
 // Send one event and flush it. Use this for any new server-side event:
 // track({ distinctId: userId, event: "thing_done", properties: { ... } }).
 export async function track(event, { client = posthogClient(), timeoutMs = FLUSH_TIMEOUT_MS } = {}) {

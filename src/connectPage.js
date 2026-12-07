@@ -7,10 +7,10 @@ import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
-// Afterword to Claude, ChatGPT, Cursor or Grok, for anyone, with or without a
-// paper of their own. One button per app and almost no words (Golden,
-// 2026-12-01: "WAY too many words"); the full steps sit folded under "ChatGPT,
-// other apps and the address". Every app gets accountUrl (/account/mcp, see
+// Afterword to ChatGPT, Claude, Claude Code, Cursor or Grok, for anyone, with
+// or without a paper of their own. A tab per app, each with its own numbered
+// steps (see panels below); Grok Bot, Grok Build and the bare address sit
+// folded under "Other apps and the address". Every app gets accountUrl (/account/mcp, see
 // accountMcpUrl in src/accountPages.js), so people sign in when they add it;
 // serverUrl (/mcp) is only the origin it is built from. The QR code points back to this page, so it can be
 // shown on a screen or printed. Follows DESIGN.md (The Index Card). The page is
@@ -24,7 +24,7 @@ export const CONNECT_TITLE = "Connect your AI assistant to Afterword";
 // The search-result snippet and the share card. 120 to 160 characters, so a
 // results page shows all of it.
 export const CONNECT_DESCRIPTION =
-  "Add Afterword to Claude, ChatGPT, Cursor or Grok so your AI assistant can find recent research papers for what you’re working on.";
+  "Add Afterword to ChatGPT, Claude, Cursor or Grok so your AI assistant can find recent research papers for what you’re working on.";
 
 // The QR code as inline SVG in the page's ink colour.
 export function connectQrSvg(url = connectUrl()) {
@@ -63,6 +63,15 @@ export const claudeSetupPrompt = (connectPageUrl = connectUrl()) =>
     `"${SYNC_FROM_CHATS} ${SYNC_RULES}"`,
     "Show me the task so I can schedule it. If you can't create scheduled tasks here, tell me and stop after step 1.",
   ].join("\n");
+export const chatgptSetupPrompt = (connectPageUrl = connectUrl()) =>
+  [
+    "I just connected Afterword, which finds research papers for what I'm stuck on. Please do two things.",
+    `If you don't have the Afterword connector, tell me to add it at ${connectPageUrl} and stop.`,
+    `1. ${SETUP_FIRST_NOTES}`,
+    `2. Then create a scheduled task that runs every day at 6 pm, called "${SYNC_TASK_NAME}", with these instructions:`,
+    `"${SYNC_FROM_CHATS} ${SYNC_RULES}"`,
+    "Show me the task so I can schedule it. If you can't create scheduled tasks here, tell me and stop after step 1.",
+  ].join("\n");
 export const grokSetupPrompt = (connectPageUrl = connectUrl()) =>
   [
     "@Afterword I just connected Afterword, which finds research papers for what I'm stuck on. Please do two things.",
@@ -74,39 +83,102 @@ export const grokSetupPrompt = (connectPageUrl = connectUrl()) =>
   ].join("\n");
 // claude.ai/new?q= opens a new chat with the message typed in, not sent; on a
 // phone the Claude app takes the link (/new is in claude.ai's
-// apple-app-site-association). grok.com/?q= does the same in Grok.
+// apple-app-site-association). grok.com/?q= does the same in Grok (it asks
+// "Send this message?" first). chatgpt.com/?q= sends the message at once
+// (checked 2026-12-03), so the ChatGPT button's note says so.
 export const claudeSetupUrl = (connectPageUrl) => `https://claude.ai/new?q=${encodeURIComponent(claudeSetupPrompt(connectPageUrl))}`;
+export const chatgptSetupUrl = (connectPageUrl) => `https://chatgpt.com/?q=${encodeURIComponent(chatgptSetupPrompt(connectPageUrl))}`;
 export const grokSetupUrl = (connectPageUrl) => `https://grok.com/?q=${encodeURIComponent(grokSetupPrompt(connectPageUrl))}`;
 
-// Two numbered buttons per app that can schedule: 1 adds Afterword (and signs
-// the person in), 2 opens a chat that drafts their first notes and turns on the
-// daily sync. Claude's add link also opens the Claude app's Add custom
-// connector form on a phone (claude.ai's apple-app-site-association lists
-// /customize/connectors?modal=add-custom-connector), and grok.com works in a
-// phone's browser, so those two show everywhere. Cursor and Claude Code only
-// run on a computer and have no scheduler, so phones get one line instead
+// The apps, one tab each, in alphabetical order so none is shown as the main
+// one (Golden, 2026-12-03: don't push Claude over the others). The person picks
+// their assistant in the tab bar and sees only its steps, as numbered cards
+// like Sandbox's setup page. Without JS the tab bar stays hidden and every
+// app's steps show one after another under its own heading. Each panel's id is
+// the app's id, so /connect#cursor (linked from the app's /welcome) opens that
+// tab; /copy.js picks the tab from the address, else the first one.
+//
+// Claude's add link opens claude.ai's Add custom connector form with Afterword
+// filled in (the Claude phone app takes the link too: claude.ai's
+// apple-app-site-association lists /customize/connectors?modal=add-custom-connector).
+// ChatGPT and Grok have no link that opens their add form, so their button
+// copies the address (data-copy-text, /copy.js) and opens the page closest to
+// it, and the step gives the rest of the path. Checked by hand on 2026-12-03,
+// signed in: ChatGPT's is chatgpt.com/plugins → Add → Add custom MCP server;
+// Grok's is Connect apps (bottom left) → Add a custom connector
+// (grok.com/connectors now shows the chat page). Cursor and Claude Code only run
+// on a computer and have no scheduler, so on a phone their tab says so instead
 // (.desktop-only and .phone-only in src/site.js). data-track names the button
 // for the connect_clicked event (public/copy.js, docs/analytics/events.md).
-// data-copy-text is copied to the clipboard on the click: Grok needs the
-// address pasted, Claude Code needs the prompt pasted. The Claude Code button
-// is hidden until /copy.js shows it, since without JS it can't copy.
-function buttons(accountUrl, pageUrl) {
-  return `<div class="connect-buttons">
-<h2 class="app">Claude</h2>
-<a class="button" id="claude" href="${escapeHtml(claudeInstallUrl(accountUrl))}" data-track="claude">1. Add Afterword to Claude</a>
-<a class="button ghost" id="claude-sync" href="${escapeHtml(claudeSetupUrl(pageUrl))}" target="_blank" rel="noopener" data-track="claude_sync">2. Turn on the daily sync</a>
-<p class="note">Step 2 opens a chat ready to send. Send it, then approve the task.</p>
-<h2 class="app">Grok</h2>
-<a class="button ghost" id="grok" href="https://grok.com/connectors" target="_blank" rel="noopener" data-track="grok" data-copy-text="${escapeHtml(accountUrl)}" data-note="grok-note">1. Add Afterword to Grok</a>
-<p class="note" id="grok-note">Copies the address. Choose New Connector → Custom and paste it.</p>
-<a class="button ghost" id="grok-sync" href="${escapeHtml(grokSetupUrl(pageUrl))}" target="_blank" rel="noopener" data-track="grok_sync">2. Turn on the daily sync</a>
-<div class="desktop-only">
-<h2 class="app">Cursor or Claude Code</h2>
-<a class="button ghost" id="cursor" href="${escapeHtml(cursorInstallUrl(accountUrl))}" data-track="cursor">Add to Cursor</a>
-<button type="button" class="button ghost" id="claude-code" data-track="claude_code" data-copy-text="${escapeHtml(claudeCodePrompt(accountUrl))}" data-note="claude-code-note" hidden>Copy for Claude Code</button>
-<p class="note" id="claude-code-note" hidden>Paste it into Claude Code.</p>
+export const CONNECT_APPS = [
+  { id: "chatgpt", name: "ChatGPT" },
+  { id: "claude", name: "Claude" },
+  { id: "claude-code", name: "Claude Code" },
+  { id: "cursor", name: "Cursor" },
+  { id: "grok", name: "Grok" },
+];
+
+// One numbered step: a heading, a line of text, and what to press or copy.
+const step = (n, title, text, extra = "") => `<li class="step"><span class="step-n" aria-hidden="true">${n}</span><div class="step-body"><h3>${title}</h3><p>${text}</p>${extra}</div></li>`;
+// A block of text with a Copy button (hidden until /copy.js shows it).
+const copyBlock = (id, text, label, track = "") =>
+  `<div class="copyable"><p class="server"><code id="${id}">${escapeHtml(text)}</code></p><button type="button" class="linkbutton copy" data-copy="${id}" aria-label="${label}"${track ? ` data-track="${track}"` : ""} hidden>Copy</button></div>`;
+const openLink = (id, href, track, label, more = "") =>
+  `<a class="button ghost" id="${id}" href="${escapeHtml(href)}" target="_blank" rel="noopener" data-track="${track}"${more}>${label}</a>`;
+const onComputer = (name) => `<p class="note phone-only">${name} runs on a computer. Open this page there.</p>`;
+
+function panels(accountUrl, pageUrl) {
+  const copyAddress = ` data-copy-text="${escapeHtml(accountUrl)}"`;
+  const steps = {
+    chatgpt: [
+      step(1, "Add Afterword to ChatGPT", "The button copies this address and opens ChatGPT’s plugins. Choose Add → Add custom MCP server, name it Afterword, paste the address into the URL box, tick I understand and want to continue, then choose Create as a plugin and sign in to Afterword.",
+        copyBlock("address-chatgpt", accountUrl, "Copy the address for ChatGPT") + openLink("chatgpt-add", "https://chatgpt.com/plugins", "chatgpt", "Copy the address and open ChatGPT", copyAddress)),
+      step(2, "Turn on the daily sync", "Opens a new chat that drafts your first notes and sets up a scheduled task that keeps them current. ChatGPT sends it right away. If Afterword wasn’t on, type @Afterword and send it again.",
+        openLink("chatgpt-sync", chatgptSetupUrl(pageUrl), "chatgpt_sync", "Open the setup chat")),
+    ],
+    claude: [
+      step(1, "Add Afterword to Claude", "Opens Claude’s Add custom connector form with Afterword filled in. Choose Add, then sign in to Afterword.",
+        `<a class="button ghost" id="claude-add" href="${escapeHtml(claudeInstallUrl(accountUrl))}" data-track="claude">Open Claude’s connector form</a>`),
+      step(2, "Turn on the daily sync", "Opens a new chat that drafts your first notes and sets up a scheduled task that keeps them current. Send it, then approve the task.",
+        openLink("claude-sync", claudeSetupUrl(pageUrl), "claude_sync", "Open the setup chat")),
+    ],
+    "claude-code": [
+      step(1, "Add Afterword to Claude Code", "Run this in a terminal.", copyBlock("claude-code-command", claudeCodeCommand(accountUrl), "Copy the command for Claude Code", "claude_code")),
+      step(2, "Sign in", "In Claude Code, run <code>/mcp</code>, choose afterword, then choose Authenticate and sign in to Afterword."),
+    ],
+    cursor: [
+      step(1, "Add Afterword to Cursor", "Opens Cursor and adds Afterword. Cursor then opens your browser to sign in to Afterword.",
+        `<a class="button ghost" id="cursor-add" href="${escapeHtml(cursorInstallUrl(accountUrl))}" data-track="cursor">Add to Cursor</a>`),
+    ],
+    grok: [
+      step(1, "Add Afterword to Grok", "The button copies this address and opens Grok. Choose Connect apps at the bottom left, then Add a custom connector at the bottom. Name it Afterword, paste the address into Server URL, choose Add MCP and sign in to Afterword.",
+        copyBlock("address-grok", accountUrl, "Copy the address for Grok") + openLink("grok-add", "https://grok.com/", "grok", "Copy the address and open Grok", copyAddress)),
+      step(2, "Turn on the daily sync", "Opens Grok with a message that drafts your first notes and sets up an Automation that keeps them current. Send it, then turn on the Automation.",
+        openLink("grok-sync", grokSetupUrl(pageUrl), "grok_sync", "Open the setup chat")),
+    ],
+  };
+  const notes = {
+    chatgpt: `<p class="note">Saving notes needs ChatGPT Business, Enterprise or Edu. Other plans can find papers.</p>`,
+    "claude-code": onComputer("Claude Code"),
+    cursor: onComputer("Cursor"),
+  };
+  const desktopOnly = new Set(["claude-code", "cursor"]);
+  const tabs = CONNECT_APPS.map(
+    ({ id, name }) => `<button type="button" role="tab" id="tab-${id}" aria-controls="${id}" aria-selected="false" tabindex="-1" data-app="${id}">${name}</button>`
+  ).join("\n");
+  const sections = CONNECT_APPS.map(({ id, name }) => {
+    const list = `<ol class="steps">\n${steps[id].join("\n")}\n</ol>`;
+    return `<section class="app-panel" id="${id}" role="tabpanel" aria-labelledby="tab-${id}">
+<h2 class="app">${name}</h2>
+${desktopOnly.has(id) ? `<div class="desktop-only">${list}</div>` : list}
+${notes[id] ?? ""}
+</section>`;
+  }).join("\n");
+  return `<div class="connect-apps">
+<div class="app-tabs" role="tablist" aria-label="Your AI assistant" hidden>
+${tabs}
 </div>
-<p class="note phone-only">Cursor or Claude Code? Open this page on your computer.</p>
+${sections}
 </div>`;
 }
 
@@ -132,13 +204,13 @@ function troubleshooting() {
 // production build passes. Empty by default, so tests and previews send nothing.
 export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "" }) {
   const body = `<h1 class="title">${CONNECT_TITLE}</h1>
-<p class="meta">Two taps: add Afterword, then turn on the daily sync that keeps your notes current.</p>
-${buttons(accountUrl, connectUrl(new URL(serverUrl).origin))}
+<p class="meta">Choose your AI assistant, then follow its steps.</p>
+${panels(accountUrl, connectUrl(new URL(serverUrl).origin))}
 <details class="more">
-<summary>ChatGPT, other apps and the address</summary>
+<summary>Other apps and the address</summary>
 <p>The address, for any app that takes one:</p>
 <div class="copyable"><p class="server"><code id="address">${escapeHtml(accountUrl)}</code></p><button type="button" class="linkbutton copy" data-copy="address" aria-label="Copy the address" hidden>Copy</button></div>
-${connectGuides(serverUrl, accountUrl, { omitIds: ["claude", "claude-code", "cursor", "grok"] })}
+${connectGuides(serverUrl, accountUrl, { skipIds: CONNECT_APPS.map((app) => app.id) })}
 <p class="note">Each app asks you to sign in to Afterword when you add it: we email you a 6-digit code. See or delete your notes on <a href="/account">your account page</a>.</p>
 </details>
 ${troubleshooting()}
