@@ -165,10 +165,8 @@ describe("vet_paper: the tool", () => {
       required: ["paper"],
     });
     const d = VET_PAPER.description;
-    expect(d).toContain("Read one arXiv paper in full, together with the user's saved Afterword notes, and return a short card");
-    expect(d).toContain("takes up to about a minute");
-    expect(d).toContain("call vet_paper again with the same paper: the vet keeps running and its result is stored");
-    expect(d).toContain("Show the card's quotes to the user verbatim");
+    expect(d).toContain("Reads one arXiv paper in full, together with the user's saved Afterword notes, and returns a short card");
+    expect(d).toContain("takes up to about a minute and keeps running if the request ends first; a later request for the same paper returns the stored card");
     expect(d).toContain(`${VETS_PER_DAY} new papers a day`);
   });
 
