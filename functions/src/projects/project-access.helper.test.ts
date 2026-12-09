@@ -9,8 +9,11 @@ import {
   isProjectMember,
   memberDisplayName,
   projectPaperFromLibraryItem,
+  requireAddableLibraryItem,
   requireProjectMember,
   requireProjectOwner,
+  requireRemovableMember,
+  requireRemovablePaper,
 } from './project-access.helper';
 import { ProjectError } from './project.error';
 
@@ -118,4 +121,32 @@ test('a project paper copies only the snapshot fields and itemId, never the priv
       .sourceHandle,
     'lab',
   );
+});
+
+test('removing a member checks the owner first, refuses the owner, and reports whether the target was a member', () => {
+  assert.equal(failureOf(() => requireRemovableMember(undefined, 'uid_owner', 'uid_ann')), 'not-found');
+  assert.equal(failureOf(() => requireRemovableMember(project, 'uid_ann', 'uid_ann')), 'permission-denied');
+  assert.equal(failureOf(() => requireRemovableMember(project, 'uid_ann', 'uid_owner')), 'permission-denied');
+  assert.equal(failureOf(() => requireRemovableMember(project, 'uid_stranger', 'uid_ann')), 'permission-denied');
+  assert.equal(failureOf(() => requireRemovableMember(project, 'uid_owner', 'uid_owner')), 'failed-precondition');
+  assert.equal(requireRemovableMember(project, 'uid_owner', 'uid_ann'), true);
+  assert.equal(requireRemovableMember(project, 'uid_owner', 'uid_gone'), false);
+});
+
+test('removing a paper checks membership, then reports a missing paper as false, then checks who may remove it', () => {
+  assert.equal(failureOf(() => requireRemovablePaper(undefined, { addedBy: 'uid_ann' }, 'uid_ann')), 'not-found');
+  assert.equal(failureOf(() => requireRemovablePaper(project, undefined, 'uid_stranger')), 'permission-denied');
+  assert.equal(failureOf(() => requireRemovablePaper(project, { addedBy: 'uid_ann' }, 'uid_ben')), 'permission-denied');
+  assert.equal(requireRemovablePaper(project, undefined, 'uid_ben'), false);
+  assert.equal(requireRemovablePaper(project, { addedBy: 'uid_ann' }, 'uid_ann'), true);
+  assert.equal(requireRemovablePaper(project, { addedBy: 'uid_ann' }, 'uid_owner'), true);
+});
+
+test('only an existing Library item of the caller with a usable itemId can be added', () => {
+  const libraryItem = { userId: 'uid_ann', itemId: 'paper_1' } as Afterword.Firestore.Library.ILibraryItem;
+
+  assert.equal(requireAddableLibraryItem(libraryItem, 'uid_ann'), libraryItem);
+  assert.equal(failureOf(() => requireAddableLibraryItem(undefined, 'uid_ann')), 'not-found');
+  assert.equal(failureOf(() => requireAddableLibraryItem(libraryItem, 'uid_ben')), 'permission-denied');
+  assert.equal(failureOf(() => requireAddableLibraryItem({ ...libraryItem, itemId: 'a/b' }, 'uid_ann')), 'other');
 });

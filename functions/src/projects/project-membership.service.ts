@@ -2,7 +2,12 @@ import { DocumentReference, FieldPath, FieldValue, Timestamp, Transaction, getFi
 import * as logger from 'firebase-functions/logger';
 
 import { collections } from '../constants';
-import { isProjectMember, requireProjectMember, requireProjectOwner } from './project-access.helper';
+import {
+  isProjectMember,
+  requireProjectMember,
+  requireProjectOwner,
+  requireRemovableMember,
+} from './project-access.helper';
 import { ProjectError } from './project.error';
 import { formatJoinToken, joinSecretsMatch, makeJoinSecret, parseJoinToken } from './project-join.helper';
 import { projectLimits } from './project-limits.constants';
@@ -112,27 +117,28 @@ export class ProjectMembershipService {
   }
 
   public async removeMember(userId: string, projectId: string, memberId: string): Promise<boolean> {
-    if (memberId === userId) {
-      throw new ProjectError('failed-precondition', projectErrors.OWNER_CANNOT_BE_REMOVED);
-    }
-
     const projectReference = this._firestore.collection(collections.PROJECTS).doc(projectId);
+    const joinReference = this._joinReference(projectReference);
+    const secret = makeJoinSecret();
 
     const removed = await this._firestore.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(projectReference);
-      const project = requireProjectOwner(snapshot.data() as IProject | undefined, userId);
+      const [projectSnapshot] = await Promise.all([transaction.get(projectReference), transaction.get(joinReference)]);
+      const project = projectSnapshot.data() as IProject | undefined;
 
-      if (!isProjectMember(project, memberId)) {
+      if (!requireRemovableMember(project, userId, memberId) || !project) {
         return false;
       }
 
       this._dropMember(transaction, projectReference, project, memberId);
 
+      const join: IProjectJoin = { secret, createdAt: Timestamp.now() };
+      transaction.set(joinReference, join);
+
       return true;
     });
 
     if (removed) {
-      logger.info('Removed project member', { userId, projectId });
+      logger.info('Removed project member and rotated the join link', { userId, projectId });
     }
 
     return removed;
@@ -140,14 +146,17 @@ export class ProjectMembershipService {
 
   public async resetJoinLink(userId: string, projectId: string): Promise<string> {
     const projectReference = this._firestore.collection(collections.PROJECTS).doc(projectId);
+    const joinReference = this._joinReference(projectReference);
     const secret = makeJoinSecret();
 
     await this._firestore.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(projectReference);
-      requireProjectOwner(snapshot.data() as IProject | undefined, userId);
+      const [projectSnapshot] = await Promise.all([transaction.get(projectReference), transaction.get(joinReference)]);
+      requireProjectOwner(projectSnapshot.data() as IProject | undefined, userId);
 
-      const join: IProjectJoin = { secret, createdAt: Timestamp.now() };
-      transaction.set(this._joinReference(projectReference), join);
+      const now = Timestamp.now();
+      const join: IProjectJoin = { secret, createdAt: now };
+      transaction.set(joinReference, join);
+      transaction.update(projectReference, { updatedAt: now });
     });
 
     logger.info('Reset project join link', { userId, projectId });

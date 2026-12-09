@@ -1,3 +1,4 @@
+import { isDocumentId } from '../library/library.helper';
 import { ProjectError } from './project.error';
 import { projectDefaults, projectErrors } from './projects.constants';
 import { IProjectPaperAuthor } from './projects.interfaces';
@@ -77,6 +78,53 @@ export function canDeleteProjectComment(
   }
 
   return comment.userId === userId || isProjectOwner(project, userId);
+}
+
+export function requireRemovableMember(project: IProject | undefined, userId: string, memberId: string): boolean {
+  const ownerProject = requireProjectOwner(project, userId);
+
+  if (memberId === userId || memberId === ownerProject.ownerId) {
+    throw new ProjectError('failed-precondition', projectErrors.OWNER_CANNOT_BE_REMOVED);
+  }
+
+  return isProjectMember(ownerProject, memberId);
+}
+
+export function requireRemovablePaper(
+  project: IProject | undefined,
+  paper: Pick<IProjectPaper, 'addedBy'> | undefined,
+  userId: string,
+): boolean {
+  const memberProject = requireProjectMember(project, userId);
+
+  if (!paper) {
+    return false;
+  }
+
+  if (!canRemoveProjectPaper(memberProject, paper, userId)) {
+    throw new ProjectError('permission-denied', projectErrors.CANNOT_REMOVE_PAPER);
+  }
+
+  return true;
+}
+
+export function requireAddableLibraryItem(
+  libraryItem: Afterword.Firestore.Library.ILibraryItem | undefined,
+  userId: string,
+): Afterword.Firestore.Library.ILibraryItem {
+  if (!libraryItem) {
+    throw new ProjectError('not-found', projectErrors.LIBRARY_ITEM_NOT_FOUND);
+  }
+
+  if (libraryItem.userId !== userId) {
+    throw new ProjectError('permission-denied', projectErrors.LIBRARY_ITEM_NOT_YOURS);
+  }
+
+  if (!isDocumentId(libraryItem.itemId)) {
+    throw new Error('Library item has no usable itemId');
+  }
+
+  return libraryItem;
 }
 
 export function decrementedCount(count: unknown): number {
