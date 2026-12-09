@@ -5,7 +5,8 @@ export const projectDocIds = {
 export const projectDefaults = {
   DISPLAY_NAME_MAX: 80,
   FALLBACK_DISPLAY_NAME: 'Member',
-  COMMENT_DELETE_BATCH: 400,
+  COMMENTS_PER_PAPER_MAX: 300,
+  COMMENT_REMOVAL_HEADROOM: 50,
 } as const;
 
 export const projectErrors = {
@@ -29,6 +30,7 @@ export const projectErrors = {
   OWNER_CANNOT_BE_REMOVED: 'The owner cannot be removed from the project.',
   PROJECT_FULL: 'This project already has 20 members, the most it can hold.',
   PAPERS_FULL: 'This project already has 200 papers, the most it can hold. Remove one to add another.',
+  COMMENTS_FULL: 'This paper already has 300 comments, the most it can hold.',
   NOT_PAPER_ADDER: 'Only the member who added this paper can change its note.',
   CANNOT_REMOVE_PAPER: 'Only the member who added this paper, or the owner, can remove it.',
   CANNOT_DELETE_COMMENT: 'Only the comment\'s author, or the owner, can delete it.',

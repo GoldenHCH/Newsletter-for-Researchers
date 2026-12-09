@@ -31,30 +31,18 @@ export class ProjectPaperService {
     const projectReference = this._projectReference(projectId);
     const libraryReference = this._firestore.collection(collections.LIBRARY).doc(libraryItemId);
 
-    const [projectSnapshot, librarySnapshot] = await Promise.all([projectReference.get(), libraryReference.get()]);
-    requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
-    const checkedItem = requireAddableLibraryItem(
-      librarySnapshot.data() as Afterword.Firestore.Library.ILibraryItem | undefined,
-      userId,
-    );
-    const paperReference = this._paperReference(projectReference, checkedItem.itemId);
-    const existingPaper = await paperReference.get();
-
-    if (!existingPaper.exists) {
-      await this._deleteComments(paperReference);
-    }
-
     const result = await this._firestore.runTransaction(async (transaction) => {
-      const [currentProject, currentLibrary, currentPaper] = await Promise.all([
+      const [projectSnapshot, librarySnapshot] = await Promise.all([
         transaction.get(projectReference),
         transaction.get(libraryReference),
-        transaction.get(paperReference),
       ]);
-      const project = requireProjectMember(currentProject.data() as IProject | undefined, userId);
+      const project = requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
       const libraryItem = requireAddableLibraryItem(
-        currentLibrary.data() as Afterword.Firestore.Library.ILibraryItem | undefined,
+        librarySnapshot.data() as Afterword.Firestore.Library.ILibraryItem | undefined,
         userId,
       );
+      const paperReference = this._paperReference(projectReference, libraryItem.itemId);
+      const paperSnapshot = await transaction.get(paperReference);
       const outcome: IAddProjectPaperResult = {
         itemId: libraryItem.itemId,
         added: false,
@@ -62,7 +50,7 @@ export class ProjectPaperService {
         hasNote: note.length > 0,
       };
 
-      if (currentPaper.exists || libraryItem.itemId !== checkedItem.itemId) {
+      if (paperSnapshot.exists) {
         return outcome;
       }
 
@@ -87,45 +75,44 @@ export class ProjectPaperService {
   public async remove(userId: string, projectId: string, itemId: string): Promise<boolean> {
     const projectReference = this._projectReference(projectId);
     const paperReference = this._paperReference(projectReference, itemId);
+    const commentsQuery = paperReference
+      .collection(collections.PROJECT_COMMENTS)
+      .limit(projectDefaults.COMMENTS_PER_PAPER_MAX + projectDefaults.COMMENT_REMOVAL_HEADROOM);
 
-    const [projectSnapshot, paperSnapshot] = await Promise.all([projectReference.get(), paperReference.get()]);
-    const removable = requireRemovablePaper(
-      projectSnapshot.data() as IProject | undefined,
-      paperSnapshot.data() as IProjectPaper | undefined,
-      userId,
-    );
-
-    if (!removable) {
-      return false;
-    }
-
-    const deletedComments = await this._deleteComments(paperReference);
-
-    const removed = await this._firestore.runTransaction(async (transaction) => {
-      const [currentProject, currentPaper] = await Promise.all([
+    const deletedComments = await this._firestore.runTransaction(async (transaction) => {
+      const [projectSnapshot, paperSnapshot, commentsSnapshot] = await Promise.all([
         transaction.get(projectReference),
         transaction.get(paperReference),
+        transaction.get(commentsQuery),
       ]);
-      const project = currentProject.data() as IProject | undefined;
+      const project = projectSnapshot.data() as IProject | undefined;
+      const paper = paperSnapshot.data() as IProjectPaper | undefined;
 
-      if (!requireRemovablePaper(project, currentPaper.data() as IProjectPaper | undefined, userId) || !project) {
-        return false;
+      if (!requireRemovablePaper(project, paper, userId) || !project) {
+        return null;
       }
 
+      if (commentsSnapshot.size >= projectDefaults.COMMENTS_PER_PAPER_MAX + projectDefaults.COMMENT_REMOVAL_HEADROOM) {
+        throw new Error('Paper has more comments than one removal can delete');
+      }
+
+      commentsSnapshot.docs.forEach((commentSnapshot) => transaction.delete(commentSnapshot.ref));
       transaction.delete(paperReference);
       transaction.update(projectReference, {
         paperCount: decrementedCount(project.paperCount),
         updatedAt: Timestamp.now(),
       });
 
-      return true;
+      return commentsSnapshot.size;
     });
 
-    if (removed) {
-      logger.info('Removed paper from project', { userId, projectId, itemId, deletedComments });
+    if (deletedComments === null) {
+      return false;
     }
 
-    return removed;
+    logger.info('Removed paper from project', { userId, projectId, itemId, deletedComments });
+
+    return true;
   }
 
   public async setNote(userId: string, projectId: string, itemId: string, note: string): Promise<void> {
@@ -160,23 +147,5 @@ export class ProjectPaperService {
 
   private _paperReference(projectReference: DocumentReference, itemId: string): DocumentReference {
     return projectReference.collection(collections.PROJECT_PAPERS).doc(itemId);
-  }
-
-  private async _deleteComments(paperReference: DocumentReference): Promise<number> {
-    const commentsCollection = paperReference.collection(collections.PROJECT_COMMENTS);
-    let deleted = 0;
-
-    while (true) {
-      const snapshot = await commentsCollection.limit(projectDefaults.COMMENT_DELETE_BATCH).get();
-
-      if (snapshot.empty) {
-        return deleted;
-      }
-
-      const batch = this._firestore.batch();
-      snapshot.docs.forEach((commentSnapshot) => batch.delete(commentSnapshot.ref));
-      await batch.commit();
-      deleted += snapshot.size;
-    }
   }
 }
