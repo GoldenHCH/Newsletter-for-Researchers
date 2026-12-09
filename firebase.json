@@ -29,6 +29,16 @@
       { "source": "/unsaveItem", "function": "unsaveItem" },
       { "source": "/searchPapers", "function": "searchPapers" },
       { "source": "/searchLibrary", "function": "searchLibrary" },
+      { "source": "/createProject", "function": "createProject" },
+      { "source": "/joinProject", "function": "joinProject" },
+      { "source": "/leaveProject", "function": "leaveProject" },
+      { "source": "/removeProjectMember", "function": "removeProjectMember" },
+      { "source": "/resetProjectJoinLink", "function": "resetProjectJoinLink" },
+      { "source": "/addProjectPaper", "function": "addProjectPaper" },
+      { "source": "/removeProjectPaper", "function": "removeProjectPaper" },
+      { "source": "/setProjectPaperNote", "function": "setProjectPaperNote" },
+      { "source": "/addProjectComment", "function": "addProjectComment" },
+      { "source": "/deleteProjectComment", "function": "deleteProjectComment" },
       { "source": "**", "destination": "/index.html" }
     ]
   },
