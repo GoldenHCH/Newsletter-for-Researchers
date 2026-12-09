@@ -119,7 +119,6 @@ export class ProjectMembershipService {
   public async removeMember(userId: string, projectId: string, memberId: string): Promise<boolean> {
     const projectReference = this._firestore.collection(collections.PROJECTS).doc(projectId);
     const joinReference = this._joinReference(projectReference);
-    const secret = makeJoinSecret();
 
     const removed = await this._firestore.runTransaction(async (transaction) => {
       const [projectSnapshot] = await Promise.all([transaction.get(projectReference), transaction.get(joinReference)]);
@@ -131,7 +130,7 @@ export class ProjectMembershipService {
 
       this._dropMember(transaction, projectReference, project, memberId);
 
-      const join: IProjectJoin = { secret, createdAt: Timestamp.now() };
+      const join: IProjectJoin = { secret: makeJoinSecret(), createdAt: Timestamp.now() };
       transaction.set(joinReference, join);
 
       return true;
@@ -147,16 +146,17 @@ export class ProjectMembershipService {
   public async resetJoinLink(userId: string, projectId: string): Promise<string> {
     const projectReference = this._firestore.collection(collections.PROJECTS).doc(projectId);
     const joinReference = this._joinReference(projectReference);
-    const secret = makeJoinSecret();
 
-    await this._firestore.runTransaction(async (transaction) => {
+    const secret = await this._firestore.runTransaction(async (transaction) => {
       const [projectSnapshot] = await Promise.all([transaction.get(projectReference), transaction.get(joinReference)]);
       requireProjectOwner(projectSnapshot.data() as IProject | undefined, userId);
 
       const now = Timestamp.now();
-      const join: IProjectJoin = { secret, createdAt: now };
+      const join: IProjectJoin = { secret: makeJoinSecret(), createdAt: now };
       transaction.set(joinReference, join);
       transaction.update(projectReference, { updatedAt: now });
+
+      return join.secret;
     });
 
     logger.info('Reset project join link', { userId, projectId });

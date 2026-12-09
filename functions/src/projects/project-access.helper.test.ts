@@ -5,6 +5,7 @@ import {
   canDeleteProjectComment,
   canEditProjectPaperNote,
   canRemoveProjectPaper,
+  commentCapReached,
   decrementedCount,
   isProjectMember,
   memberDisplayName,
@@ -149,4 +150,12 @@ test('only an existing Library item of the caller with a usable itemId can be ad
   assert.equal(failureOf(() => requireAddableLibraryItem(undefined, 'uid_ann')), 'not-found');
   assert.equal(failureOf(() => requireAddableLibraryItem(libraryItem, 'uid_ben')), 'permission-denied');
   assert.equal(failureOf(() => requireAddableLibraryItem({ ...libraryItem, itemId: 'a/b' }, 'uid_ann')), 'other');
+});
+
+test('the comment cap is reached at 300 comments', () => {
+  assert.equal(commentCapReached(0), false);
+  assert.equal(commentCapReached(299), false);
+  assert.equal(commentCapReached(300), true);
+  assert.equal(commentCapReached(301), true);
+  assert.equal(commentCapReached(undefined), false);
 });

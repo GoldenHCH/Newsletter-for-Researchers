@@ -2,7 +2,12 @@ import { DocumentReference, FieldValue, Timestamp, getFirestore } from 'firebase
 import * as logger from 'firebase-functions/logger';
 
 import { collections } from '../constants';
-import { canDeleteProjectComment, decrementedCount, requireProjectMember } from './project-access.helper';
+import {
+  canDeleteProjectComment,
+  commentCapReached,
+  decrementedCount,
+  requireProjectMember,
+} from './project-access.helper';
 import { ProjectError } from './project.error';
 import { projectErrors } from './projects.constants';
 
@@ -30,9 +35,14 @@ export class ProjectCommentService {
         transaction.get(paperReference),
       ]);
       requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
+      const paper = paperSnapshot.data() as IProjectPaper | undefined;
 
-      if (!paperSnapshot.exists) {
+      if (!paper) {
         throw new ProjectError('not-found', projectErrors.PAPER_NOT_FOUND);
+      }
+
+      if (commentCapReached(paper.commentCount)) {
+        throw new ProjectError('resource-exhausted', projectErrors.COMMENTS_FULL);
       }
 
       const comment: IProjectComment = { userId, authorName, text, createdAt: Timestamp.now() };

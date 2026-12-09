@@ -127,6 +127,12 @@ export function requireAddableLibraryItem(
   return libraryItem;
 }
 
+export function commentCapReached(commentCount: unknown): boolean {
+  const current = typeof commentCount === 'number' && Number.isFinite(commentCount) ? commentCount : 0;
+
+  return current >= projectDefaults.COMMENTS_PER_PAPER_MAX;
+}
+
 export function decrementedCount(count: unknown): number {
   const current = typeof count === 'number' && Number.isFinite(count) ? count : 0;
 
