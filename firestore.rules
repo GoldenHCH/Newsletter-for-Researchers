@@ -10,6 +10,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isProjectMember(projectId) {
+      return isSignedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.memberIds;
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId)
@@ -62,6 +67,29 @@ service cloud.firestore {
     match /sources/{sourceId} {
       allow read: if isSignedIn();
       allow write: if false;
+    }
+
+    // Shared projects: members read, only the callables write.
+    match /projects/{projectId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
+      allow write: if false;
+
+      // The join secret: only the owner sees it.
+      match /private/{docId} {
+        allow read: if isSignedIn()
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+        allow write: if false;
+      }
+
+      match /papers/{itemId} {
+        allow read: if isProjectMember(projectId);
+        allow write: if false;
+
+        match /comments/{commentId} {
+          allow read: if isProjectMember(projectId);
+          allow write: if false;
+        }
+      }
     }
 
     // Server-only: the connector, the server pages and the weekly email

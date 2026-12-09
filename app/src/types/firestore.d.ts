@@ -140,4 +140,46 @@ declare namespace Afterword.Firestore {
       savedAt: Timestamp;
     }
   }
+
+  namespace Project {
+    interface IProjectMember {
+      displayName: string;
+      joinedAt: Timestamp;
+    }
+
+    interface IProject {
+      id?: string;
+      name: string;
+      ownerId: string;
+      memberIds: string[];
+      members: Record<string, IProjectMember>;
+      paperCount: number;
+      createdAt: Timestamp;
+      updatedAt: Timestamp;
+    }
+
+    interface IProjectJoin {
+      secret: string;
+      createdAt: Timestamp;
+    }
+
+    interface IProjectPaper extends Item.IItemSnapshot {
+      id?: string;
+      itemId: string;
+      addedBy: string;
+      addedByName: string;
+      note: string;
+      noteUpdatedAt?: Timestamp;
+      commentCount: number;
+      addedAt: Timestamp;
+    }
+
+    interface IProjectComment {
+      id?: string;
+      userId: string;
+      authorName: string;
+      text: string;
+      createdAt: Timestamp;
+    }
+  }
 }
