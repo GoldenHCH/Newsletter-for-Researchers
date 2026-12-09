@@ -15,6 +15,13 @@ import { defaultResolver } from "./identity.js";
 // in all. Only per-account limits scale: signed-in paper searches an hour,
 // notes a day and open notes. The limits on anonymous callers, sign-in codes
 // and app registrations stop abuse and stay as they are.
+//
+// A call with us does the same in one step (db/migrations/012_meetings.sql):
+// a reader who has met us is at MAX_MULTIPLIER whatever their invites, and
+// their vet_paper cap, which invites don't raise, is at MAX_MULTIPLIER too
+// (api/mcp.js). The call is booked at MEETING_URL, reached through /meet
+// (api/account.js), and recorded after it by `npm run meeting -- <email>`
+// (scripts/meeting.js). With MEETING_URL unset nothing offers the call.
 
 export const STEP = 0.5;
 export const MAX_MULTIPLIER = 3;
@@ -27,10 +34,28 @@ export const newCode = () => crypto.randomBytes(6).toString("base64url");
 export const invitePath = (code) => `/invite/${code}`;
 export const inviteUrl = (origin, code) => `${origin}${invitePath(code)}`;
 
-// counted: the reader's counted referrals. invited: they joined through someone's link.
-export function multiplier({ counted = 0, invited = false } = {}) {
+// counted: the reader's counted referrals. invited: they joined through
+// someone's link. met: they have had a call with us, which gives the most.
+export function multiplier({ counted = 0, invited = false, met = false } = {}) {
+  if (met) return MAX_MULTIPLIER;
   return Math.min(MAX_MULTIPLIER, 1 + STEP * (Number(counted) + (invited ? 1 : 0)));
 }
+
+// Where a call is booked: MEETING_URL when it is an https address, else null.
+export function meetingUrl(env = process.env) {
+  try {
+    const url = new URL(String(env.MEETING_URL ?? "").trim());
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// The link pages and limit messages show: /meet on this deployment, which
+// counts the click and goes on to MEETING_URL. from: "account" | "limit".
+export const MEET_FROM = new Set(["account", "limit"]);
+export const meetPath = (from) => (MEET_FROM.has(from) ? `/meet?from=${from}` : "/meet");
+export const meetLink = (origin, from, env = process.env) => (meetingUrl(env) ? `${origin}${meetPath(from)}` : null);
 
 export const scaled = (base, m = 1) => Math.floor(base * m);
 
@@ -96,9 +121,34 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
         )
         select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                exists (select 1 from referrals where referee_id = ${userId}) as invited,
+               exists (select 1 from accounts where user_id = ${userId} and met_at is not null) as met,
                exists (select 1 from counted) as just_counted`;
       if (row?.just_counted) onCounted?.();
       return multiplier(row);
+    },
+
+    // Whether the reader has had a call with us (vet_paper's cap, api/mcp.js).
+    async met(userId) {
+      const [row] = await sql`select met_at is not null as met from accounts where user_id = ${userId}`;
+      return Boolean(row?.met);
+    },
+
+    // Records the call for the account with this address (scripts/meeting.js).
+    // Null when no account has it; else { userId, already }, already true
+    // when an earlier run recorded it (the first date is kept). The id found
+    // may be a Neon one, so it is resolved, and the row moved, before the write.
+    async meet(email) {
+      const [found] = await sql`
+        select a.user_id
+        from accounts a left join neon_auth."user" u on u.id::text = a.user_id
+        where lower(coalesce(u.email, a.email)) = ${normalizeEmail(email)}
+        order by a.created_at limit 1`;
+      if (!found) return null;
+      const userId = await resolveUid(found.user_id);
+      const [row] = await sql`
+        update accounts set met_at = now()
+        where user_id = ${userId} and met_at is null returning user_id`;
+      return { userId, already: !row };
     },
 
     // For /account: the invite code and what it has earned.
@@ -107,8 +157,9 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
       const [row] = await sql`
         select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                (select count(*) from referrals where referrer_id = ${userId} and counted_at is null)::int as waiting,
-               exists (select 1 from referrals where referee_id = ${userId}) as invited`;
-      return { code, counted: row.counted, waiting: row.waiting, invited: row.invited, multiplier: multiplier(row) };
+               exists (select 1 from referrals where referee_id = ${userId}) as invited,
+               exists (select 1 from accounts where user_id = ${userId} and met_at is not null) as met`;
+      return { code, counted: row.counted, waiting: row.waiting, invited: row.invited, met: Boolean(row.met), multiplier: multiplier(row) };
     },
   };
 }

@@ -240,6 +240,22 @@ describe("Firestore referrals", () => {
   });
 });
 
+describe("Firestore referrals: a call with us", () => {
+  it("records the call once by address, and puts the reader at the most", async () => {
+    const ctx = setup([{ uid: ANN, email: "ann@gmail.com" }]);
+    await createFirestoreAccountStore(ctx).follow(ANN, [], false);
+    const store = createFirestoreReferralStore(ctx);
+    expect(await store.met(ANN)).toBe(false);
+    expect(await store.use(ANN)).toBe(1);
+    expect(await store.meet("nobody@gmail.com")).toBeNull();
+    expect(await store.meet(" Ann@Gmail.com ")).toEqual({ userId: ANN, already: false });
+    expect(await store.meet("ann@gmail.com")).toEqual({ userId: ANN, already: true });
+    expect(await store.met(ANN)).toBe(true);
+    expect(await store.use(ANN)).toBe(multiplier({ met: true }));
+    expect(await store.summary(ANN)).toMatchObject({ met: true, multiplier: 3 });
+  });
+});
+
 describe("Firestore call log", () => {
   it("caps a caller and an address per tool per hour, on a sliding window", async () => {
     const { firestore, now } = setup();
