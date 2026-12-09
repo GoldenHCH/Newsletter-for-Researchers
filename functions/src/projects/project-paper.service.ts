@@ -2,13 +2,13 @@ import { DocumentReference, FieldValue, Timestamp, getFirestore } from 'firebase
 import * as logger from 'firebase-functions/logger';
 
 import { collections } from '../constants';
-import { isDocumentId } from '../library/library.helper';
 import {
   canEditProjectPaperNote,
-  canRemoveProjectPaper,
   decrementedCount,
   projectPaperFromLibraryItem,
+  requireAddableLibraryItem,
   requireProjectMember,
+  requireRemovablePaper,
 } from './project-access.helper';
 import { ProjectError } from './project.error';
 import { projectLimits } from './project-limits.constants';
@@ -31,28 +31,30 @@ export class ProjectPaperService {
     const projectReference = this._projectReference(projectId);
     const libraryReference = this._firestore.collection(collections.LIBRARY).doc(libraryItemId);
 
+    const [projectSnapshot, librarySnapshot] = await Promise.all([projectReference.get(), libraryReference.get()]);
+    requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
+    const checkedItem = requireAddableLibraryItem(
+      librarySnapshot.data() as Afterword.Firestore.Library.ILibraryItem | undefined,
+      userId,
+    );
+    const paperReference = this._paperReference(projectReference, checkedItem.itemId);
+    const existingPaper = await paperReference.get();
+
+    if (!existingPaper.exists) {
+      await this._deleteComments(paperReference);
+    }
+
     const result = await this._firestore.runTransaction(async (transaction) => {
-      const [projectSnapshot, librarySnapshot] = await Promise.all([
+      const [currentProject, currentLibrary, currentPaper] = await Promise.all([
         transaction.get(projectReference),
         transaction.get(libraryReference),
+        transaction.get(paperReference),
       ]);
-      const project = requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
-      const libraryItem = librarySnapshot.data() as Afterword.Firestore.Library.ILibraryItem | undefined;
-
-      if (!libraryItem) {
-        throw new ProjectError('not-found', projectErrors.LIBRARY_ITEM_NOT_FOUND);
-      }
-
-      if (libraryItem.userId !== userId) {
-        throw new ProjectError('permission-denied', projectErrors.LIBRARY_ITEM_NOT_YOURS);
-      }
-
-      if (!isDocumentId(libraryItem.itemId)) {
-        throw new Error('Library item has no usable itemId');
-      }
-
-      const paperReference = this._paperReference(projectReference, libraryItem.itemId);
-      const paperSnapshot = await transaction.get(paperReference);
+      const project = requireProjectMember(currentProject.data() as IProject | undefined, userId);
+      const libraryItem = requireAddableLibraryItem(
+        currentLibrary.data() as Afterword.Firestore.Library.ILibraryItem | undefined,
+        userId,
+      );
       const outcome: IAddProjectPaperResult = {
         itemId: libraryItem.itemId,
         added: false,
@@ -60,7 +62,7 @@ export class ProjectPaperService {
         hasNote: note.length > 0,
       };
 
-      if (paperSnapshot.exists) {
+      if (currentPaper.exists || libraryItem.itemId !== checkedItem.itemId) {
         return outcome;
       }
 
@@ -86,20 +88,28 @@ export class ProjectPaperService {
     const projectReference = this._projectReference(projectId);
     const paperReference = this._paperReference(projectReference, itemId);
 
+    const [projectSnapshot, paperSnapshot] = await Promise.all([projectReference.get(), paperReference.get()]);
+    const removable = requireRemovablePaper(
+      projectSnapshot.data() as IProject | undefined,
+      paperSnapshot.data() as IProjectPaper | undefined,
+      userId,
+    );
+
+    if (!removable) {
+      return false;
+    }
+
+    const deletedComments = await this._deleteComments(paperReference);
+
     const removed = await this._firestore.runTransaction(async (transaction) => {
-      const [projectSnapshot, paperSnapshot] = await Promise.all([
+      const [currentProject, currentPaper] = await Promise.all([
         transaction.get(projectReference),
         transaction.get(paperReference),
       ]);
-      const project = requireProjectMember(projectSnapshot.data() as IProject | undefined, userId);
-      const paper = paperSnapshot.data() as IProjectPaper | undefined;
+      const project = currentProject.data() as IProject | undefined;
 
-      if (!paper) {
+      if (!requireRemovablePaper(project, currentPaper.data() as IProjectPaper | undefined, userId) || !project) {
         return false;
-      }
-
-      if (!canRemoveProjectPaper(project, paper, userId)) {
-        throw new ProjectError('permission-denied', projectErrors.CANNOT_REMOVE_PAPER);
       }
 
       transaction.delete(paperReference);
@@ -110,8 +120,6 @@ export class ProjectPaperService {
 
       return true;
     });
-
-    const deletedComments = await this._deleteComments(paperReference);
 
     if (removed) {
       logger.info('Removed paper from project', { userId, projectId, itemId, deletedComments });
