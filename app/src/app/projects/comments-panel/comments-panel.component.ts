@@ -13,7 +13,7 @@ import { SidePanelComponent } from '../../shared/components/side-panel/side-pane
 import { SkeletonListComponent } from '../../shared/components/skeleton-list/skeleton-list.component';
 import { formatShortDate } from '../../shared/helpers/date.helper';
 import { commentsCopy, projectInputLimits } from '../projects.constants';
-import { isAccessLostError, projectErrorMessage, trimmedRequired } from '../projects.helper';
+import { isAccessLostError, isCommentsFullError, projectErrorMessage, trimmedRequired } from '../projects.helper';
 import { ICommentsState } from '../projects.interfaces';
 import { ProjectsService } from '../services/projects.service';
 
@@ -141,7 +141,9 @@ export class CommentsPanelComponent implements OnChanges {
       this._resetForm();
     } catch (error) {
       console.error('Failed to add comment', error);
-      this.actionError = projectErrorMessage(error, commentsCopy.ADD_ERROR);
+      this.actionError = isCommentsFullError(error)
+        ? commentsCopy.COMMENTS_FULL
+        : projectErrorMessage(error, commentsCopy.ADD_ERROR);
     } finally {
       this.isSubmitting = false;
     }

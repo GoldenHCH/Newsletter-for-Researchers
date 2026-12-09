@@ -37,7 +37,9 @@ export const projectCopy = {
   OWNER_LABEL: 'owner',
   YOU_LABEL: 'you',
   REMOVE_MEMBER: 'Remove',
-  REMOVE_MEMBER_CONFIRM: 'Remove {name} from this project?',
+  REMOVE_MEMBER_CONFIRM:
+    'Remove {name} from this project? The join link is replaced too, so share the new one with anyone who has not joined yet.',
+  MEMBER_REMOVED_DONE: 'Member removed. The join link was replaced, so share the new one with anyone who has not joined yet.',
   REMOVE_MEMBER_YES: 'Remove',
   CANCEL: 'Cancel',
   LEAVE: 'Leave project',
@@ -47,6 +49,7 @@ export const projectCopy = {
   INVITE_TEXT: 'Anyone with this link who signs in can join and see every paper and note here.',
   COPY_JOIN_LINK: 'Copy join link',
   JOIN_LINK_LOADING: 'Loading the join link',
+  JOIN_LINK_ERROR: "We couldn't load the join link. Refresh the page, or make a new link.",
   RESET_LINK: 'Reset link',
   RESET_CONFIRM: 'Make a new link? The old link stops working at once, for anyone who has not joined yet.',
   RESET_YES: 'Make a new link',
@@ -88,6 +91,7 @@ export const commentsCopy = {
   ADD_BUTTON: 'Comment',
   DELETE_BUTTON: 'Delete',
   ADD_ERROR: "We couldn't post your comment. Please try again.",
+  COMMENTS_FULL: 'This paper already has 300 comments, the most it can hold, so no more can be added.',
   DELETE_ERROR: "We couldn't delete that comment. Please try again.",
 } as const;
 
@@ -147,6 +151,8 @@ export const badJoinLinkErrorCodes = [
   'functions/not-found',
   'functions/permission-denied',
 ] as const;
+
+export const commentsFullErrorCode = 'functions/resource-exhausted';
 
 export const accessLostErrorCodes = ['permission-denied', 'not-found'] as const;
 

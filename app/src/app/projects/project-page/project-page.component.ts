@@ -34,7 +34,7 @@ import {
   projectUrl,
   toMarkdownPapers,
 } from '../projects.helper';
-import { IPapersState, IProjectMemberView, IProjectState } from '../projects.interfaces';
+import { IJoinLinkState, IPapersState, IProjectMemberView, IProjectState } from '../projects.interfaces';
 import { ProjectsService } from '../services/projects.service';
 
 type IProject = Afterword.Firestore.Project.IProject;
@@ -90,6 +90,7 @@ export class ProjectPageComponent {
   public actionError = '';
   public infoMessage = '';
   public joinLink: string | null = null;
+  public joinLinkError = false;
   public notionMarkdown = '';
   public confirmingRemoveUid: string | null = null;
   public removingMemberUid: string | null = null;
@@ -150,18 +151,24 @@ export class ProjectPageComponent {
         switchMap((projectId) =>
           projectId
             ? this._projectsService.joinSecret$(projectId).pipe(
-                map((secret) => (secret ? joinUrl(this._origin, projectId, secret) : null)),
+                map((secret): IJoinLinkState => ({
+                  link: secret ? joinUrl(this._origin, projectId, secret) : null,
+                  failed: false,
+                })),
                 catchError((error: unknown) => {
                   console.error('Failed to load the join link', error);
 
-                  return of(null);
+                  return of<IJoinLinkState>({ link: null, failed: true });
                 }),
               )
-            : of(null),
+            : of<IJoinLinkState>({ link: null, failed: false }),
         ),
         takeUntilDestroyed(),
       )
-      .subscribe((link) => (this.joinLink = link));
+      .subscribe((state) => {
+        this.joinLink = state.link;
+        this.joinLinkError = state.failed;
+      });
   }
 
   public get isOwner(): boolean {
@@ -217,11 +224,13 @@ export class ProjectPageComponent {
     }
 
     this.actionError = '';
+    this.infoMessage = '';
     this.removingMemberUid = member.uid;
 
     try {
       await this._projectsService.removeMember(this.projectId, member.uid);
       this.confirmingRemoveUid = null;
+      this.infoMessage = projectCopy.MEMBER_REMOVED_DONE;
     } catch (error) {
       console.error('Failed to remove member', error);
       this.actionError = projectErrorMessage(error, projectCopy.REMOVE_MEMBER_ERROR);
@@ -263,6 +272,7 @@ export class ProjectPageComponent {
     try {
       const token = await this._projectsService.resetJoinLink(this.projectId);
       this.joinLink = `${this._origin}${projectRoutes.JOIN_PATH}${token}`;
+      this.joinLinkError = false;
       this.isConfirmingReset = false;
       this.infoMessage = projectCopy.RESET_DONE;
     } catch (error) {
@@ -348,8 +358,20 @@ export class ProjectPageComponent {
     this.actionError = '';
     this.infoMessage = '';
     this.editingItemId = null;
+    this.savingNoteItemId = null;
+    this.noteControl.reset('');
+    this.confirmingRemoveUid = null;
+    this.removingMemberUid = null;
+    this.isConfirmingLeave = false;
+    this.isLeavingNow = false;
+    this.isConfirmingReset = false;
+    this.isResetting = false;
+    this.removingItemIds = new Set<string>();
     this.isThreadOpen = false;
     this.threadPaper = null;
+    this.joinLink = null;
+    this.joinLinkError = false;
+    this._isLeaving = false;
     this._ownedProjectId$.next('');
     this._showLoading();
   }

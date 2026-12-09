@@ -5,6 +5,7 @@ import { IProjectMarkdownPaper } from './project-markdown.interfaces';
 import {
   accessLostErrorCodes,
   badJoinLinkErrorCodes,
+  commentsFullErrorCode,
   fallbackMemberName,
   humanProjectErrorCodes,
   projectCopy,
@@ -31,6 +32,10 @@ export function projectErrorMessage(error: unknown, fallback: string): string {
 
 export function isBadJoinLinkError(error: unknown): boolean {
   return error instanceof FirebaseError && (badJoinLinkErrorCodes as readonly string[]).includes(error.code);
+}
+
+export function isCommentsFullError(error: unknown): boolean {
+  return error instanceof FirebaseError && error.code === commentsFullErrorCode;
 }
 
 export function isAccessLostError(error: unknown): boolean {

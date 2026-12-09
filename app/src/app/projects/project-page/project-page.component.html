@@ -20,6 +20,7 @@
       [text]="notionMarkdown"
       [label]="copy.COPY_FOR_NOTION"
       [isProminent]="true"
+      [disabled]="!hasLoadedPapers"
       (copied)="onNotionCopied()"
       (copyFailed)="onCopyFailed()"
     ></aw-copy-button>
@@ -124,14 +125,22 @@
       <p class="section-text">{{ copy.INVITE_TEXT }}</p>
       @if (joinLink) {
         <p class="join-link">{{ joinLink }}</p>
+      } @else if (joinLinkError) {
+        <p class="section-text section-text--error" role="alert">{{ copy.JOIN_LINK_ERROR }}</p>
+      } @else {
+        <p class="section-text section-text--muted" role="status">{{ copy.JOIN_LINK_LOADING }}</p>
+      }
+      @if (joinLink || joinLinkError) {
         <div class="invite-actions">
-          <aw-copy-button
-            [text]="joinLink"
-            [label]="copy.COPY_JOIN_LINK"
-            [isProminent]="true"
-            (copied)="onJoinLinkCopied()"
-            (copyFailed)="onCopyFailed()"
-          ></aw-copy-button>
+          @if (joinLink) {
+            <aw-copy-button
+              [text]="joinLink"
+              [label]="copy.COPY_JOIN_LINK"
+              [isProminent]="true"
+              (copied)="onJoinLinkCopied()"
+              (copyFailed)="onCopyFailed()"
+            ></aw-copy-button>
+          }
           @if (!isConfirmingReset) {
             <button mat-button type="button" (click)="isConfirmingReset = true">
               <div class="aw-btn-content">
@@ -158,8 +167,6 @@
             </div>
           </div>
         }
-      } @else {
-        <p class="section-text section-text--muted" role="status">{{ copy.JOIN_LINK_LOADING }}</p>
       }
     </section>
   }

@@ -27,3 +27,14 @@ export interface IAddToProjectResult {
   projectName: string;
   added: boolean;
 }
+
+export interface IJoinLinkState {
+  link: string | null;
+  failed: boolean;
+}
+
+export interface IJoinResult {
+  projectId: string | null;
+  error: unknown;
+  isBadLink: boolean;
+}
