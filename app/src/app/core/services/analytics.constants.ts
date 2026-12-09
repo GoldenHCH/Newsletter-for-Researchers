@@ -16,4 +16,6 @@ export const analyticsEvents = {
   NOTE_RESOLVED: 'note_resolved',
   WELCOME_ASSISTANT_SELECTED: 'welcome_assistant_selected',
   WELCOME_TEXT_COPIED: 'welcome_text_copied',
+  PROJECT_JOIN_LINK_COPIED: 'project_join_link_copied',
+  PROJECT_COPIED_FOR_NOTION: 'project_copied_for_notion',
 } as const;
