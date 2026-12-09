@@ -97,8 +97,20 @@ function returns.
 |-------|-----------|------|------------|
 | `library_item_saved` | `saveItem` | An item from a briefing is saved to the Library | none |
 | `library_item_unsaved` | `unsaveItem` | A Library item is removed | none |
+| `project_created` | `createProject` | A reader creates a shared project | `project_id` |
+| `project_joined` | `joinProject` | A reader joins a project from its join link (not sent when they were already a member) | `project_id`, `member_count` |
+| `project_left` | `leaveProject` | A member leaves a project | `project_id` |
+| `project_member_removed` | `removeProjectMember` | The owner removes a member. Keyed by the owner | `project_id` |
+| `project_join_link_reset` | `resetProjectJoinLink` | The owner replaces the join link, which ends the old one | `project_id` |
+| `project_paper_added` | `addProjectPaper` | A member adds a paper from their Library to a project | `project_id`, `kind` (`paper` \| `post`), `has_note` |
+| `project_paper_removed` | `removeProjectPaper` | The member who added a paper, or the owner, removes it from a project | `project_id` |
+| `project_paper_note_saved` | `setProjectPaperNote` | The member who added a paper saves their note on it | `project_id`, `has_note` |
+| `project_comment_added` | `addProjectComment` | A member comments on a paper in a project | `project_id` |
+| `project_comment_deleted` | `deleteProjectComment` | A comment's author, or the owner, deletes it | `project_id` |
 | `work_described` | `describeWork` | The app turns the reader's words into a note draft (welcome or Notes) | `saved` (the welcome flow saves it at once), `kind` |
 | `briefing_built` | `buildFirstBriefing`, `buildBriefingNow`, `weeklyBriefing` | A briefing build finishes for a reader | `trigger` (`first` \| `now` \| `weekly`), `status` (`ready` \| `failed` \| …), `emailed` (Resend accepted the briefing email), `note_source` (`first` only: `app` \| `mcp`) |
+
+Project events carry the project's Firestore id and never a project name, note text, comment text or member name.
 
 ### App (`app/`, posthog-js)
 
@@ -126,6 +138,8 @@ name is sent as a person property.
 | `note_resolved` | `NotesService.resolve` | A note marked resolved in the app | `from` (`app`) |
 | `welcome_assistant_selected` | `WelcomePageComponent.onTabChange` | The reader picks an assistant tab on `/welcome` | `assistant` |
 | `welcome_text_copied` | `WelcomePageComponent.onCopied` | A welcome step's text (server URL, prompt, …) is copied | `key`, `assistant` |
+| `project_join_link_copied` | the project page | The owner copies the join link | `project_id` |
+| `project_copied_for_notion` | the project page | A member copies the project as Markdown to paste into Notion | `project_id`, `paper_count` |
 
 `scripts/send.js` also sends a PostHog alias per new email: `email:<token>` →
 the reader's uid (see "Weekly email links" above). It is not an event.
