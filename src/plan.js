@@ -23,7 +23,7 @@ import { VETS_PER_DAY } from "./vet.js";
 //
 // The trial starts at the later of the account's creation and PAYWALL_START,
 // so readers who joined before launch get their 14 days from launch. It lasts
-// TRIAL_DAYS. A recorded call with us (accounts.met_at, `npm run meeting`)
+// TRIAL_DAYS. A recorded call with us (meetings.met_at, `npm run meeting`)
 // adds CALL_DAYS: the trial then ends at max(start + TRIAL_DAYS, met_at) +
 // CALL_DAYS, so a call after the trial ended gives 30 days from the call.
 // While the paywall is on a call gives nothing for good.

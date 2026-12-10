@@ -14,6 +14,7 @@ export const COLLECTIONS = {
   sendLog: "sendLog",
   pageRequests: "pageRequests",
   referrals: "referrals",
+  meetings: "meetings",
   mcpCalls: "mcpCalls",
   oauthClients: "oauthClients",
   oauthFamilies: "oauthFamilies",

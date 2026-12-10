@@ -395,6 +395,24 @@ describe("referrals.usePlan (Neon)", () => {
     expect(queries[0].values).toContain(true);
   });
 
+  it("reads the call from meetings at every level, so a reader with no account row keeps it", async () => {
+    const full = fakeSql(() => [{ ...ROW, created_at: null, met_at: "2026-09-02T00:00:00Z" }]);
+    expect((await createReferralStore(full.sql).usePlan(USER)).metAt).toEqual(new Date("2026-09-02T00:00:00Z"));
+    const missing = Object.assign(new Error("column a.subscription_status does not exist"), { code: "42703" });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bare = fakeSql((text) => {
+      if (text.includes("subscription_")) throw missing;
+      return [{ counted: 0, invited: false, just_counted: false, created_at: null, met_at: "2026-09-02T00:00:00Z" }];
+    });
+    await createReferralStore(bare.sql).usePlan(USER);
+    quiet.mockRestore();
+    expect(bare.queries).toHaveLength(3);
+    for (const q of [...full.queries, ...bare.queries]) {
+      expect(q.text).toContain("(select m.met_at from meetings m where m.user_id = ?) as met_at");
+      expect(q.text).not.toContain("a.met_at");
+    }
+  });
+
   it("can read without counting, and gives nulls without an account row", async () => {
     const { sql, queries } = fakeSql(() => [{ counted: 0, invited: false, just_counted: false, created_at: null, met_at: null, subscription_status: null, subscription_plan: null, subscription_period_end: null }]);
     const onCounted = vi.fn();
@@ -470,7 +488,8 @@ describe("referrals.usePlan (Firestore)", () => {
     expect(await store.usePlan(ANN)).toMatchObject({ counted: 1, invited: false });
     expect(multiplier(await store.usePlan(ANN))).toBe(1.5);
 
-    await firestore.collection("accounts").doc(ANN).update({ subscriptionStatus: "past_due", subscriptionPlan: "monthly", subscriptionPeriodEnd: stamp(new Date("2027-01-01T00:00:00Z")), metAt: stamp(new Date("2026-11-22T00:00:00Z")) });
+    await firestore.collection("accounts").doc(ANN).update({ subscriptionStatus: "past_due", subscriptionPlan: "monthly", subscriptionPeriodEnd: stamp(new Date("2027-01-01T00:00:00Z")) });
+    await firestore.collection("meetings").doc(ANN).set({ metAt: stamp(new Date("2026-11-22T00:00:00Z")) });
     const ann = await store.usePlan(ANN);
     expect(ann).toMatchObject({ subscriptionStatus: "past_due", subscriptionPlan: "monthly", subscriptionPeriodEnd: new Date("2027-01-01T00:00:00Z"), metAt: new Date("2026-11-22T00:00:00Z") });
     expect(planFor(ann, { now: NOW, env: ON })).toMatchObject({ tier: "plus", reason: "subscription" });
@@ -479,5 +498,13 @@ describe("referrals.usePlan (Firestore)", () => {
   it("gives nulls for a reader with no account document", async () => {
     const { store } = await setup();
     expect(await store.usePlan("uidNobody0000000000000000009")).toEqual({ userId: "uidNobody0000000000000000009", createdAt: null, metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: false });
+  });
+
+  it("a reader with no account document keeps their recorded call", async () => {
+    const firestore = fakeFirestore();
+    const auth = fakeAuth([{ uid: ANN, email: "ann@gmail.com" }]);
+    const store = createFirestoreReferralStore({ firestore, auth, now: () => new Date("2026-11-22T00:00:00Z") });
+    expect(await store.meet("ann@gmail.com")).toEqual({ userId: ANN, already: false });
+    expect(await store.usePlan(ANN)).toMatchObject({ createdAt: null, metAt: new Date("2026-11-22T00:00:00Z") });
   });
 });

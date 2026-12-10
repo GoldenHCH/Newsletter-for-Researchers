@@ -1,12 +1,14 @@
 import { COLLECTIONS, stamp, toDate, userOrNull } from "./firestoreSchema.js";
-import { canonicalEmail, emailKey, isCode, multiplier, newCode } from "./referrals.js";
+import { canonicalEmail, createUidByEmail, emailKey, isCode, multiplier, newCode } from "./referrals.js";
 
 // The Firestore version of createReferralStore (src/referrals.js). Same
 // methods and return shapes, keyed by Firebase uid.
 //
 // Documents:
 //   accounts/{uid}.referralCode   the reader's invite code, made on first need
-//   accounts/{uid}.metAt          when their call with us was recorded (meet)
+//   meetings/{uid}                metAt: when their call with us was recorded
+//                                 (meet). Its own collection, as in Postgres:
+//                                 a reader may have no accounts document.
 //   accounts/{uid}.createdAt      when the account was made (src/firestoreAccounts.js)
 //   accounts/{uid}.subscriptionStatus, .subscriptionPlan, .subscriptionPeriodEnd,
 //                 .subscriptionCancelAtPeriodEnd
@@ -24,7 +26,7 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
   const col = (name) => firestore.collection(COLLECTIONS[name]);
   const countedBy = (uid) => col("referrals").where("referrerId", "==", uid).where("countedAt", "!=", null).count().get();
   const waitingFor = (uid) => col("referrals").where("referrerId", "==", uid).where("countedAt", "==", null).count().get();
-  const hasMet = async (uid) => Boolean((await col("accounts").doc(uid).get()).data()?.metAt);
+  const hasMet = async (uid) => (await col("meetings").doc(uid).get()).exists;
 
   return {
     // The account's invite code, made the first time it is needed. Null when
@@ -89,12 +91,12 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
         return { invited: snap.exists, justCounted: fresh };
       });
       if (justCounted) onCounted?.();
-      const [counted, account] = await Promise.all([countedBy(uid), col("accounts").doc(uid).get()]);
+      const [counted, account, meeting] = await Promise.all([countedBy(uid), col("accounts").doc(uid).get(), col("meetings").doc(uid).get()]);
       const a = account.data() ?? {};
       return {
         userId: uid,
         createdAt: toDate(a.createdAt ?? null),
-        metAt: toDate(a.metAt ?? null),
+        metAt: toDate(meeting.data()?.metAt ?? null),
         subscriptionStatus: a.subscriptionStatus ?? null,
         subscriptionPlan: a.subscriptionPlan ?? null,
         subscriptionPeriodEnd: toDate(a.subscriptionPeriodEnd ?? null),
@@ -107,24 +109,18 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
     // Whether the reader has had a call with us (vet_paper's cap).
     met: hasMet,
 
-    // Records the call for the account with this address. Null when no
-    // account has it; else { userId, already }, already true when an earlier
-    // run recorded it (the first date is kept).
+    // Records the call for the reader with this address, account document
+    // or not. Null when no verified Firebase user has it; else { userId,
+    // already }, already true when an earlier run recorded it (the first
+    // date is kept).
     async meet(email) {
-      let user;
-      try {
-        user = await auth.getUserByEmail(String(email ?? "").trim().toLowerCase());
-      } catch (err) {
-        if (err?.code !== "auth/user-not-found") throw err;
-        return null;
-      }
-      const ref = col("accounts").doc(user.uid);
+      const uid = await createUidByEmail(auth)(String(email ?? "").trim().toLowerCase());
+      if (!uid) return null;
+      const ref = col("meetings").doc(uid);
       return firestore.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists) return null;
-        const already = Boolean(snap.data().metAt);
-        if (!already) tx.update(ref, { metAt: stamp(now()) });
-        return { userId: user.uid, already };
+        const already = (await tx.get(ref)).exists;
+        if (!already) tx.create(ref, { metAt: stamp(now()) });
+        return { userId: uid, already };
       });
     },
 

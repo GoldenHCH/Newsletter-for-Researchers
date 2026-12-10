@@ -254,6 +254,20 @@ describe("Firestore referrals: a call with us", () => {
     expect(await store.use(ANN)).toBe(multiplier({ met: true }));
     expect(await store.summary(ANN)).toMatchObject({ met: true, multiplier: 3 });
   });
+
+  it("records it for a reader with no account document, and not for an unverified address", async () => {
+    const ctx = setup([
+      { uid: ANN, email: "ann@gmail.com" },
+      { uid: BO, email: "bo@gmail.com", emailVerified: false },
+    ]);
+    const store = createFirestoreReferralStore(ctx);
+    expect(await store.meet("ann@gmail.com")).toEqual({ userId: ANN, already: false });
+    expect(await store.met(ANN)).toBe(true);
+    expect(await store.use(ANN)).toBe(3);
+    expect(ctx.firestore.rows(COLLECTIONS.accounts).has(ANN)).toBe(false);
+    expect(await store.meet("bo@gmail.com")).toBeNull();
+    expect(await store.met(BO)).toBe(false);
+  });
 });
 
 describe("Firestore call log", () => {

@@ -16,12 +16,14 @@ import { defaultResolver } from "./identity.js";
 // notes a day and open notes. The limits on anonymous callers, sign-in codes
 // and app registrations stop abuse and stay as they are.
 //
-// A call with us does the same in one step (db/migrations/012_meetings.sql):
-// a reader who has met us is at MAX_MULTIPLIER whatever their invites, and
-// their vet_paper cap, which invites don't raise, is at MAX_MULTIPLIER too
-// (api/mcp.js). The call is booked at MEETING_URL, reached through /meet
-// (api/account.js), and recorded after it by `npm run meeting -- <email>`
-// (scripts/meeting.js). With MEETING_URL unset nothing offers the call.
+// A call with us does the same in one step: a reader who has met us is at
+// MAX_MULTIPLIER whatever their invites, and their vet_paper cap, which
+// invites don't raise, is at MAX_MULTIPLIER too (api/mcp.js). The call is
+// booked at MEETING_URL, reached through /meet (api/account.js), and recorded
+// after it by `npm run meeting -- <email>` (scripts/meeting.js) in the
+// meetings table (db/migrations/015_meetings_table.sql), one row per reader
+// by uid. It is not on accounts: a reader who signed in through the app has
+// no accounts row. With MEETING_URL unset nothing offers the call.
 //
 // All of the above is with the paywall off. With PAYWALL_START set
 // (src/plan.js), usePlan reads what the reader's plan needs instead: invites
@@ -87,7 +89,9 @@ export const clearRefCookie = () => `${REF_COOKIE}=; Path=/; HttpOnly; Secure; S
 // resolveUid: a user id → the reader's Firebase uid (src/identity.js). The
 // other methods are called with an id already resolved (a session or an
 // access token); attribute gets the id of a code sign-in, so it resolves.
-export function createReferralStore(sql, { resolveUid = async (id) => id } = {}) {
+// uidByEmail: an address → the uid of the Firebase user who has it, or null
+// (createUidByEmail), for a reader with no accounts row.
+export function createReferralStore(sql, { resolveUid = async (id) => id, uidByEmail = async () => null } = {}) {
   return {
     // The account's invite code, made the first time it is needed. Null when
     // there is no account row.
@@ -132,7 +136,7 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
         )
         select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                exists (select 1 from referrals where referee_id = ${userId}) as invited,
-               exists (select 1 from accounts where user_id = ${userId} and met_at is not null) as met,
+               exists (select 1 from meetings where user_id = ${userId}) as met,
                exists (select 1 from counted) as just_counted`;
       if (row?.just_counted) onCounted?.();
       return multiplier(row);
@@ -144,7 +148,8 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
     // subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd,
     // subscriptionCancelAtPeriodEnd, counted, invited }, dates as Date or
     // null; every account field null (the cancel flag false) when there is no
-    // account row. A column a migration hasn't added yet makes the read fail
+    // account row. metAt comes from meetings (migration 015), so it is there
+    // for a reader with no account row too. A column a migration hasn't added yet makes the read fail
     // with undefined_column, and it runs again with less: without 014's
     // cancel flag (false), then without 013's subscription columns (null), so
     // readers still get their trial.
@@ -160,7 +165,8 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
             select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                    exists (select 1 from referrals where referee_id = ${userId}) as invited,
                    exists (select 1 from counted) as just_counted,
-                   a.created_at, a.met_at, a.subscription_status, a.subscription_plan, a.subscription_period_end,
+                   a.created_at, (select m.met_at from meetings m where m.user_id = ${userId}) as met_at,
+                   a.subscription_status, a.subscription_plan, a.subscription_period_end,
                    a.subscription_cancel_at_period_end
             from (select 1) as one left join accounts a on a.user_id = ${userId}`
           : level === 1
@@ -173,7 +179,8 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
             select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                    exists (select 1 from referrals where referee_id = ${userId}) as invited,
                    exists (select 1 from counted) as just_counted,
-                   a.created_at, a.met_at, a.subscription_status, a.subscription_plan, a.subscription_period_end
+                   a.created_at, (select m.met_at from meetings m where m.user_id = ${userId}) as met_at,
+                   a.subscription_status, a.subscription_plan, a.subscription_period_end
             from (select 1) as one left join accounts a on a.user_id = ${userId}`
           : sql`
             with counted as (
@@ -184,7 +191,7 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
             select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                    exists (select 1 from referrals where referee_id = ${userId}) as invited,
                    exists (select 1 from counted) as just_counted,
-                   a.created_at, a.met_at
+                   a.created_at, (select m.met_at from meetings m where m.user_id = ${userId}) as met_at
             from (select 1) as one left join accounts a on a.user_id = ${userId}`;
       let rows;
       for (let level = 2; ; level--) {
@@ -215,25 +222,28 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
 
     // Whether the reader has had a call with us (vet_paper's cap, api/mcp.js).
     async met(userId) {
-      const [row] = await sql`select met_at is not null as met from accounts where user_id = ${userId}`;
+      const [row] = await sql`select exists (select 1 from meetings where user_id = ${userId}) as met`;
       return Boolean(row?.met);
     },
 
-    // Records the call for the account with this address (scripts/meeting.js).
-    // Null when no account has it; else { userId, already }, already true
-    // when an earlier run recorded it (the first date is kept). The id found
-    // may be a Neon one, so it is resolved, and the row moved, before the write.
+    // Records the call for the reader with this address (scripts/meeting.js).
+    // Null when nobody has it; else { userId, already }, already true when an
+    // earlier run recorded it (the first date is kept). The reader is found
+    // by their accounts row, whose id may be a Neon one, so it is resolved
+    // (and its rows moved) first; a reader with no accounts row, who signed
+    // in through the app, is found by their Firebase user.
     async meet(email) {
+      const address = normalizeEmail(email);
       const [found] = await sql`
         select a.user_id
         from accounts a left join neon_auth."user" u on u.id::text = a.user_id
-        where lower(coalesce(u.email, a.email)) = ${normalizeEmail(email)}
+        where lower(coalesce(u.email, a.email)) = ${address}
         order by a.created_at limit 1`;
-      if (!found) return null;
-      const userId = await resolveUid(found.user_id);
+      const userId = found ? await resolveUid(found.user_id) : await uidByEmail(address);
+      if (!userId) return null;
       const [row] = await sql`
-        update accounts set met_at = now()
-        where user_id = ${userId} and met_at is null returning user_id`;
+        insert into meetings (user_id) values (${userId})
+        on conflict (user_id) do nothing returning user_id`;
       return { userId, already: !row };
     },
 
@@ -244,13 +254,33 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
         select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
                (select count(*) from referrals where referrer_id = ${userId} and counted_at is null)::int as waiting,
                exists (select 1 from referrals where referee_id = ${userId}) as invited,
-               exists (select 1 from accounts where user_id = ${userId} and met_at is not null) as met`;
+               exists (select 1 from meetings where user_id = ${userId}) as met`;
       return { code, counted: row.counted, waiting: row.waiting, invited: row.invited, met: Boolean(row.met), multiplier: multiplier(row) };
     },
   };
 }
 
+// An address → the uid of the Firebase user who has it, or null when there is
+// none or its email is unverified: an unverified user may have been made by
+// someone else with that address (src/identity.js).
+export function createUidByEmail(auth) {
+  return async (email) => {
+    try {
+      const user = await auth.getUserByEmail(email);
+      return user.emailVerified === true ? user.uid : null;
+    } catch (err) {
+      if (err?.code === "auth/user-not-found") return null;
+      throw err;
+    }
+  };
+}
+
+// Firebase Admin (FIREBASE_SERVICE_ACCOUNT) loads only if meet needs it.
 export function defaultReferralStore(env = process.env) {
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-  return createReferralStore(neon(env.DATABASE_URL), { resolveUid: defaultResolver(env) });
+  const uidByEmail = async (email) => {
+    const { getFirebase } = await import("./firebase.js");
+    return createUidByEmail((await getFirebase(env)).auth)(email);
+  };
+  return createReferralStore(neon(env.DATABASE_URL), { resolveUid: defaultResolver(env), uidByEmail });
 }

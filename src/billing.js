@@ -372,7 +372,8 @@ const perkRow = (r) => ({
 });
 
 export function createBillingStore(sql) {
-  // The account with this address, as meet() in src/referrals.js finds it.
+  // The account with this address, as meet() in src/referrals.js first looks
+  // for it (meet goes on to the reader's Firebase user; billing needs the row).
   async function userByEmail(email) {
     const [found] = await sql`
       select a.user_id

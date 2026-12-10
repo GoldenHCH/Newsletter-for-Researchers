@@ -1,3 +1,5 @@
+-- Superseded by 015_meetings_table.sql, which moves this to its own table.
+--
 -- A call with Afterword raises a reader's limits (src/referrals.js). After
 -- the call, `npm run meeting -- <email>` sets met_at on their account, and
 -- from then on their per-account limits are at the most invites can give
