@@ -8,9 +8,11 @@ import { canonicalEmail, emailKey, isCode, multiplier, newCode } from "./referra
 //   accounts/{uid}.referralCode   the reader's invite code, made on first need
 //   accounts/{uid}.metAt          when their call with us was recorded (meet)
 //   accounts/{uid}.createdAt      when the account was made (src/firestoreAccounts.js)
-//   accounts/{uid}.subscriptionStatus, .subscriptionPlan, .subscriptionPeriodEnd
-//                                 the reader's subscription (migration 013's
-//                                 columns), read by usePlan; nothing here writes them
+//   accounts/{uid}.subscriptionStatus, .subscriptionPlan, .subscriptionPeriodEnd,
+//                 .subscriptionCancelAtPeriodEnd
+//                                 the reader's subscription (migrations 013 and
+//                                 014), read by usePlan; written by the billing
+//                                 store (src/firestoreBilling.js)
 //   referrals/{refereeUid}        referrerId, emailKey, createdAt, countedAt
 //
 // The SQL makes email_key unique with a constraint. Here attribute checks it
@@ -96,6 +98,7 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
         subscriptionStatus: a.subscriptionStatus ?? null,
         subscriptionPlan: a.subscriptionPlan ?? null,
         subscriptionPeriodEnd: toDate(a.subscriptionPeriodEnd ?? null),
+        subscriptionCancelAtPeriodEnd: Boolean(a.subscriptionCancelAtPeriodEnd),
         counted: counted.data().count,
         invited,
       };

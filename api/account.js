@@ -1,5 +1,5 @@
 import { SESSION_COOKIE, defaultStore, nextBriefing, readBody, readCookie, redirect, sameOriginPost, send, sessionCookie } from "../src/accounts.js";
-import { appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
+import { BILLING_NOTICES, appLabel, renderAccountPage, renderSignInPage, renderUnverifiedPage } from "../src/accountPages.js";
 import { anonymousEvent, trackLater, vetCardEmailStoppedEvent, vetCardOpenedEvent, vetCardWrongReportedEvent } from "../src/analytics.js";
 import { sendWithResend } from "../src/authEmail.js";
 import { FIREBASE_SESSION_COOKIE, SessionError, defaultFirebaseSession, firebaseSessionCookie } from "../src/firebaseSession.js";
@@ -102,9 +102,13 @@ import {
 //
 // The plan card (PAYWALL_START set) also carries the billing actions
 // (src/accountPages.js planActions, api/billing.js): subscribe or Manage
-// billing when STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set, a line
-// for ?billing=done (back from Checkout) or ?billing=error, and the reader's
-// Claude Pro perk while it is owed (src/billing.js).
+// billing when STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set, and the
+// reader's Claude Pro perk while it is owed (src/billing.js). Stripe's return
+// URLs can't carry a #fragment, so GET /account?billing=done|cancel|portal|
+// error answers 303 to /account?plan=<same>#plan, which lands the reader on
+// the plan card with that notice's line (src/accountPages.js BILLING_NOTICES).
+// The new query name keeps the redirect from repeating: a browser never
+// sends the #plan back.
 //
 // PostHog (docs/analytics/events.md), keyed by the reader's uid and sent
 // without waiting: account_viewed (counts, and with PAYWALL_START set the
@@ -261,7 +265,8 @@ export function createHandler({
         console.error(`[account] perk: ${err.message}`);
       }
     }
-    return { configured, done: query?.billing === "done", error: query?.billing === "error", perk };
+    const notice = typeof query?.plan === "string" && Object.hasOwn(BILLING_NOTICES, query.plan) ? query.plan : null;
+    return { configured, notice, perk };
   }
 
   async function connectorAction(userId, body) {
@@ -407,6 +412,7 @@ export function createHandler({
       report(anonymousEvent("invite_link_opened", { valid: isCode(code) }));
       return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     }
+    if (req.method === "GET" && typeof req.query?.billing === "string" && Object.hasOwn(BILLING_NOTICES, req.query.billing)) return redirect(res, `/account?plan=${req.query.billing}#plan`);
     const token = readCookie(req, SESSION_COOKIE);
     if (req.method === "GET" && req.query?.meet !== undefined) {
       // Counted under the reader when this browser is signed in, so the click

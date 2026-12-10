@@ -14,8 +14,8 @@ import { VETS_PER_DAY } from "./vet.js";
 // 3x for good). Set, every reader has a plan:
 //
 //   Afterword Plus  when ANY of: a subscription whose status is active,
-//                   trialing or past_due (db/migrations/013_plans.sql; the
-//                   Stripe code that writes it comes later); now is before the
+//                   trialing or past_due (db/migrations/013_plans.sql, written
+//                   by Stripe's webhook, src/billing.js); now is before the
 //                   end of their trial; they are the Claude directory
 //                   reviewer's account (src/reviewer.js), so an open review
 //                   never meets a paywall.
@@ -105,8 +105,8 @@ export function trialEnd({ createdAt = null, metAt = null } = {}, start) {
 }
 
 // row: what referrals.usePlan returns, { userId, createdAt, metAt,
-// subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd, counted,
-// invited }; missing fields read as none.
+// subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd,
+// subscriptionCancelAtPeriodEnd, counted, invited }; missing fields read as none.
 // → {
 //   paywall      whether PAYWALL_START is set
 //   tier         "starter" | "plus"; null with the paywall off
@@ -114,7 +114,9 @@ export function trialEnd({ createdAt = null, metAt = null } = {}, start) {
 //   endsAt       when Plus ends for a trial or a call (a Date), else null
 //   trialEndsAt  when the reader's trial ends or ended (a Date), null with the paywall off
 //   met          whether a call is recorded
-//   subscription { status, plan, periodEnd } when a status is on file, else null
+//   subscription { status, plan, periodEnd, cancelAtPeriodEnd } when a status
+//                is on file, else null. cancelAtPeriodEnd: the reader
+//                cancelled and it ends at periodEnd instead of renewing
 //   invites      { counted, invited, multiplier } (the multiplier without the call)
 //   limits       { callsPerHour, notesPerDay, openNotes, vetsPerDay }
 // }
@@ -125,7 +127,12 @@ export function planFor(row, { now = new Date(), env = process.env } = {}) {
   const met = Boolean(dateOf(r.metAt));
   const status = typeof r.subscriptionStatus === "string" && r.subscriptionStatus ? r.subscriptionStatus : null;
   const subscription = status
-    ? { status, plan: SUBSCRIPTION_PLANS.includes(r.subscriptionPlan) ? r.subscriptionPlan : null, periodEnd: dateOf(r.subscriptionPeriodEnd) }
+    ? {
+        status,
+        plan: SUBSCRIPTION_PLANS.includes(r.subscriptionPlan) ? r.subscriptionPlan : null,
+        periodEnd: dateOf(r.subscriptionPeriodEnd),
+        cancelAtPeriodEnd: r.subscriptionCancelAtPeriodEnd === true,
+      }
     : null;
   const invites = { counted, invited, multiplier: multiplier({ counted, invited }) };
   const start = paywallStart(env);
@@ -170,9 +177,11 @@ export function invitesCanRaise(plan, key) {
 }
 
 // The analytics properties for a plan (docs/analytics/events.md): tier and
-// reason, only with the paywall on. A call with no plan (signed out) sends
-// both as null while the paywall is on.
+// plan_reason (the plan's reason), only with the paywall on. Named
+// plan_reason so it never overwrites an event's own `reason` (vet_paper's
+// not_arxiv and the rest). A call with no plan (signed out) sends both as
+// null while the paywall is on.
 export function planProps(plan, env = process.env) {
-  if (plan) return plan.paywall ? { tier: plan.tier, reason: plan.reason } : {};
-  return paywallOn(env) ? { tier: null, reason: null } : {};
+  if (plan) return plan.paywall ? { tier: plan.tier, plan_reason: plan.reason } : {};
+  return paywallOn(env) ? { tier: null, plan_reason: null } : {};
 }

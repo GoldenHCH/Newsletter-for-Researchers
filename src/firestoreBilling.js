@@ -7,7 +7,9 @@ import { COLLECTIONS, stamp, toDate, userOrNull, usersByUid, validId } from "./f
 // Documents:
 //   accounts/{uid}.stripeCustomerId   the reader's Stripe customer (migration 014)
 //   accounts/{uid}.subscriptionId, .subscriptionStatus, .subscriptionPlan,
-//                 .subscriptionPeriodEnd   the subscription (013's columns plus 014's id)
+//                 .subscriptionPeriodEnd, .subscriptionCancelAtPeriodEnd
+//                                     the subscription (013's columns plus
+//                                     014's id and cancel flag)
 //   stripeCustomers/{customerId}      userId: makes a customer one reader's,
 //                                     as the SQL's unique column does, and
 //                                     finds the reader from a customer id
@@ -51,6 +53,7 @@ export function createFirestoreBillingStore({ firestore, auth, now = () => new D
         status: a.subscriptionStatus ?? null,
         plan: a.subscriptionPlan ?? null,
         periodEnd: toDate(a.subscriptionPeriodEnd ?? null),
+        cancelAtPeriodEnd: Boolean(a.subscriptionCancelAtPeriodEnd),
       };
     },
 
@@ -78,21 +81,28 @@ export function createFirestoreBillingStore({ firestore, auth, now = () => new D
       return snap.exists ? (snap.data().userId ?? null) : null;
     },
 
-    async writeSubscription(uid, { subscriptionId, status, plan, periodEnd }) {
+    // A null plan (a price that isn't ours) keeps the plan on file.
+    async writeSubscription(uid, { subscriptionId, status, plan, periodEnd, cancelAtPeriodEnd = false }) {
       if (!validId(uid)) return null;
       const ref = accountRef(uid);
       return firestore.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists) return null;
         const a = snap.data();
-        const prior = { subscriptionId: a.subscriptionId ?? null, status: a.subscriptionStatus ?? null, plan: a.subscriptionPlan ?? null };
+        const prior = {
+          subscriptionId: a.subscriptionId ?? null,
+          status: a.subscriptionStatus ?? null,
+          plan: a.subscriptionPlan ?? null,
+          cancelAtPeriodEnd: Boolean(a.subscriptionCancelAtPeriodEnd),
+        };
         const written = prior.subscriptionId === null || prior.subscriptionId === subscriptionId || isLive(status) || !isLive(prior.status);
         if (written) {
           tx.update(ref, {
             subscriptionId,
             subscriptionStatus: status,
-            subscriptionPlan: plan,
+            subscriptionPlan: plan ?? prior.plan,
             subscriptionPeriodEnd: periodEnd ? stamp(periodEnd) : null,
+            subscriptionCancelAtPeriodEnd: Boolean(cancelAtPeriodEnd),
           });
         }
         return { written, prior };

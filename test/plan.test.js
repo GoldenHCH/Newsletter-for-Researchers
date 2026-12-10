@@ -70,7 +70,7 @@ describe("planFor", () => {
     expect(can(p, "vet")).toBe(true);
     expect(can(p, "projects")).toBe(true);
     expect(can(p, "teams")).toBe(true);
-    expect(planProps(p, ON)).toEqual({ tier: "plus", reason: "trial" });
+    expect(planProps(p, ON)).toEqual({ tier: "plus", plan_reason: "trial" });
   });
 
   it("puts a reader whose trial ended on Starter", () => {
@@ -84,7 +84,7 @@ describe("planFor", () => {
     expect(can(p, "projects")).toBe(false);
     expect(can(p, "teams")).toBe(false);
     expect(can(p, "anything-else")).toBe(false);
-    expect(planProps(p, ON)).toEqual({ tier: "starter", reason: null });
+    expect(planProps(p, ON)).toEqual({ tier: "starter", plan_reason: null });
   });
 
   it("counts an account older than PAYWALL_START from PAYWALL_START", () => {
@@ -124,7 +124,7 @@ describe("planFor", () => {
     for (const status of ["active", "trialing", "past_due"]) {
       const p = planFor({ ...ended, subscriptionStatus: status }, { now, env: ON });
       expect(p).toMatchObject({ tier: "plus", reason: "subscription", endsAt: null });
-      expect(p.subscription).toEqual({ status, plan: "quarterly", periodEnd: at("2027-04-01") });
+      expect(p.subscription).toEqual({ status, plan: "quarterly", periodEnd: at("2027-04-01"), cancelAtPeriodEnd: false });
       expect(p.limits).toEqual(PLUS);
     }
     for (const status of ["canceled", "unpaid", "incomplete", "incomplete_expired", "paused", null, ""]) {
@@ -171,7 +171,7 @@ describe("planFor", () => {
     expect(p).toMatchObject({ paywall: true, tier: "starter", unread: true });
     expect(p.limits).toEqual(STARTER);
     expect(fallbackPlan("someone", { env: OFF }).paywall).toBe(false);
-    expect(planProps(null, ON)).toEqual({ tier: null, reason: null });
+    expect(planProps(null, ON)).toEqual({ tier: null, plan_reason: null });
   });
 });
 
@@ -199,17 +199,17 @@ describe("the plan card", () => {
   it("names the tier, why and the limits now, in each state", () => {
     expect(planBlock(states.trial)).toContain('id="plan"');
     expect(planBlock(states.trial)).toContain("Your plan: Afterword Plus");
-    expect(planBlock(states.trial)).toContain(`You’re on your trial: 14 days of Afterword Plus, until Jan 2, 2027.`);
+    expect(planBlock(states.trial)).toContain(`You’re on your trial: 14 days of Afterword Plus, until Jan 2, 2027 at 6:00 PM CST.`);
     expect(planBlock(states.trial)).toContain(`Your assistant’s limits now: 30 paper searches an hour, 45 notes a day, 300 open notes and 30 papers read in full a day.`);
-    expect(planBlock(states.call)).toContain(`Your call with us added 30 days of Afterword Plus. It runs until Feb 1, 2027.`);
+    expect(planBlock(states.call)).toContain(`Your call with us added 30 days of Afterword Plus. It runs until Feb 1, 2027 at 6:00 PM CST.`);
     expect(planBlock(states.monthly)).toContain("You subscribe to Afterword Plus, billed monthly. It renews Feb 5, 2027.");
     expect(planBlock(states.annual)).toContain("billed yearly. It renews Feb 5, 2027. Your last payment didn’t go through.");
     expect(planBlock(states.subTrial)).toContain("billed every three months. Your first payment is due Feb 5, 2027.");
     expect(planBlock(states.reviewer)).toContain("Claude directory review account");
     expect(planBlock(states.starter)).toContain("Your plan: Starter");
-    expect(planBlock(states.starter)).toContain("Your 14 days of Afterword Plus ended Jan 2, 2027.");
+    expect(planBlock(states.starter)).toContain("Your 14 days of Afterword Plus ended Jan 2, 2027 at 6:00 PM CST.");
     expect(planBlock(states.starter)).toContain(`Your assistant’s limits now: 3 paper searches an hour, 5 notes a day and 20 open notes. Reading papers in full is part of Afterword Plus.`);
-    expect(planBlock(states.starterAfterCall)).toContain("Your trial and the 30 days from your call ended Feb 1, 2027.");
+    expect(planBlock(states.starterAfterCall)).toContain("Your trial and the 30 days from your call ended Feb 1, 2027 at 6:00 PM CST.");
     expect(planBlock(states.canceled)).toContain("Your Afterword Plus subscription has ended.");
     expect(planBlock(states.unread)).toContain("can’t be shown just now");
   });
@@ -236,6 +236,9 @@ describe("the invite and call cards with the paywall on", () => {
     const html = inviteBlock(INVITE, "https://afterword.fyi", states.starter);
     expect(html).toContain("raises your Starter limits by half, up to 3 times Starter’s");
     expect(html).toContain("Invites don’t change Afterword Plus");
+    // A new reader starts on their Plus trial, so the extra half is on Starter, not a start.
+    expect(html).toContain("Joining through it raises their own Starter limits by half too.");
+    expect(html).not.toContain("start with");
     expect(html).toContain(`Starter with your invites: ${planLimitsText(starterLimits(1.5))}.`);
     expect(html).not.toContain("That’s the most");
     const most = inviteBlock({ ...INVITE, counted: 9 }, "https://afterword.fyi", states.starter);
@@ -244,11 +247,24 @@ describe("the invite and call cards with the paywall on", () => {
     expect(inviteBlock(INVITE, "https://afterword.fyi")).toBe(inviteBlock(INVITE, "https://afterword.fyi", null));
   });
 
-  it("say a call adds 30 days of Afterword Plus, except to a subscriber", () => {
-    expect(meetingBlock(INVITE, "/meet?from=account", states.starter)).toContain("A call adds 30 days of Afterword Plus: 30 paper searches an hour");
-    expect(meetingBlock(INVITE, "/meet?from=account", states.trial)).toContain("A call adds 30 days of Afterword Plus");
-    expect(meetingBlock(INVITE, "/meet?from=account", states.monthly)).not.toContain("adds");
-    expect(meetingBlock({ ...INVITE, met: true }, null, states.call)).toContain("It added 30 days of Afterword Plus to your account.");
+  it("say what a call gives in each state, and nothing untrue", () => {
+    const ask = (plan) => meetingBlock(INVITE, "/meet?from=account", plan);
+    const met = (plan) => meetingBlock({ ...INVITE, met: true }, null, plan);
+    // No call yet: on Starter the days count from the call; on the trial, from its end.
+    expect(ask(states.starter)).toContain("After the call, you get 30 days of Afterword Plus: 30 paper searches an hour");
+    expect(ask(states.trial)).toContain("A call adds 30 days of Afterword Plus after your trial ends: 30 paper searches an hour");
+    // A subscriber or the reviewer gets nothing from a call, so only the ask.
+    for (const plan of [states.monthly, states.reviewer]) {
+      expect(ask(plan)).toContain("Book a short call and tell us how you use Afterword.</p>");
+      expect(ask(plan)).not.toMatch(/adds|you get/);
+    }
+    // Had the call: its days running, its days over, or (a subscriber) just thanks.
+    expect(met(states.call)).toContain("Thanks for the call. It added 30 days of Afterword Plus, which run until Feb 1, 2027 at 6:00 PM CST.");
+    expect(met(states.starterAfterCall)).toContain("Thanks for the call. The 30 days of Afterword Plus it added ended Feb 1, 2027 at 6:00 PM CST.");
+    const subscriberAfterCall = planFor({ createdAt: at("2026-03-01"), metAt: plus(1), subscriptionStatus: "active", subscriptionPlan: "monthly" }, { now: plus(3), env: ON });
+    for (const plan of [states.monthly, subscriberAfterCall, states.reviewer, states.unread]) expect(met(plan)).toContain('<p class="meta">Thanks for the call.</p>');
+    // The plan knowing of the call is enough, even when the invite summary doesn't say.
+    expect(meetingBlock(INVITE, null, states.call)).toContain("It added 30 days");
     expect(meetingBlock(INVITE, null, states.starter)).toBe("");
     expect(meetingBlock(INVITE, "/meet")).toBe(meetingBlock(INVITE, "/meet", null));
   });

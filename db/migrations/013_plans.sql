@@ -3,9 +3,9 @@
 -- trialing or past_due, during their trial (14 days from the later of
 -- accounts.created_at and PAYWALL_START, plus 30 days after a recorded call,
 -- migration 012), or when they are the directory reviewer's account. These
--- columns hold the subscription. Nothing writes them yet: the billing code
--- that does comes in a later change. All three stay null for a reader who
--- has never subscribed.
+-- columns hold the subscription. Stripe's webhook writes them (src/billing.js,
+-- migration 014 adds the subscription id and the cancel flag). All three stay
+-- null for a reader who has never subscribed.
 --
 --   subscription_status      the billing provider's status, as it sends it
 --                            (active, trialing, past_due, canceled, …)

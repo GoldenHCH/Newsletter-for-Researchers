@@ -9,7 +9,7 @@ import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, defaultUidFor, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
-import { CALL_DAYS, PLUS, STARTER, TIER_NAMES, can, fallbackPlan, invitesCanRaise, paywallOn, planFor } from "../src/plan.js";
+import { CALL_DAYS, PLUS, STARTER, TIER_NAMES, can, fallbackPlan, invitesCanRaise, paywallOn, planFor, planProps } from "../src/plan.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, meetLink, scaled } from "../src/referrals.js";
 import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
@@ -129,7 +129,8 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // assistant's own address stays. The plan is read with referrals.usePlan;
 // if it can't be read the reader is on Starter's limits for that call (the
 // reviewer's account stays on Plus), logged as "[mcp] plan: <message>".
-// connector_tool_called then carries the plan's tier and reason. With
+// connector_tool_called then carries the plan's tier and plan_reason (the
+// tool's own `reason`, such as vet_paper's not_arxiv, is left as it is). With
 // PAYWALL_START unset none of this runs and every path is as before.
 //
 // For PostHog's MCP Analytics view the connector also sends $mcp_initialize
@@ -548,7 +549,8 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
   return { ...text(formatPapers(papers, source, { vetLine })), meta: { props: { ...fromNote, paper_count: list.length, vettable_count: arxivIds.length } } };
 }
 
-// plan: the reader's plan with the paywall on (src/plan.js), else undefined.
+// plan: with the paywall on, () => the reader's plan (src/plan.js), read and
+// their referral counted only once record_work's checks pass; else undefined.
 // pitchFor: (plan, key) => the paywall-on pitch for that limit.
 async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor, meetFor = () => null, plan, pitchFor }) {
   const db = notes();
@@ -568,10 +570,11 @@ async function workTool(name, args, { auth, notes, settings, origin, tierOf, lin
     const { note, error } = checkNote(args);
     if (error) return withMeta(toolError(error));
     if (plan) {
-      const limits = { perDay: plan.limits.notesPerDay, open: plan.limits.openNotes };
+      const current = await plan();
+      const limits = { perDay: current.limits.notesPerDay, open: current.limits.openNotes };
       const saved = await db.record(userId, auth.clientId, daily ? { ...note, source: NOTE_SOURCE_DAILY_SYNC } : note, limits);
-      if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay) + (await pitchFor(plan, "notesPerDay"))), { outcome: "limited", props: { limit: "day" } });
-      if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open) + (await pitchFor(plan, "openNotes"))), { outcome: "limited", props: { limit: "open" } });
+      if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay) + (await pitchFor(current, "notesPerDay"))), { outcome: "limited", props: { limit: "day" } });
+      if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open) + (await pitchFor(current, "openNotes"))), { outcome: "limited", props: { limit: "open" } });
       return withMeta(savedText(saved, note, account), { props: noteProps(note) });
     }
     const m = await tierOf(userId);
@@ -950,10 +953,11 @@ export function createServer({
   // One connector_tool_called and one $mcp_tool_call per call. started:
   // performance.now() when the call came in.
   // plan: the reader's plan (paywall on), or null. With the paywall on every
-  // call carries tier and reason, null for a call without a plan.
+  // call carries tier and plan_reason (src/plan.js planProps), null for a
+  // call without a plan. They never overwrite the tool's own properties.
   const report = (tool, result, meta = {}, assistant = null, started = performance.now(), plan = null) => {
     const outcome = meta.outcome ?? (result.isError ? "tool_error" : "ok");
-    const props = paywall ? { ...meta.props, tier: plan?.tier ?? null, reason: plan?.reason ?? null } : meta.props;
+    const props = paywall ? { ...meta.props, ...planProps(plan, env) } : meta.props;
     emit(() => connectorToolEvent({ userId: auth?.userId, client: label, assistant, tool, outcome, props }));
     emit(() => mcpToolCallEvent({ userId: auth?.userId, sessionId, client: mcpClient, tool, outcome, durationMs: performance.now() - started, label }));
   };
@@ -1072,8 +1076,14 @@ export function createServer({
       return result;
     }
     // With the paywall on, every signed-in call knows the reader's plan, for
-    // its limits and its event. Only record_work counts the referral here.
-    const plan = paywall ? await planOf(auth.userId, { count: params.name === RECORD_WORK.name }) : null;
+    // its limits and its event. record_work reads it only once its pause and
+    // note checks pass, counting the referral then, as tierOf does with the
+    // paywall off; a record_work that stops before that reads it without
+    // counting, for its event.
+    let plan = null;
+    const readPlan = async (count) => (plan = await planOf(auth.userId, { count }));
+    if (paywall && params.name !== RECORD_WORK.name) await readPlan(false);
+    const planForEvent = async () => (paywall && !plan ? readPlan(false) : plan);
     if (params.name === VET_PAPER.name) {
       // vet_paper's own events go under the reader's Firebase uid, once it is
       // known; a builder gives null without one, and null is not sent.
@@ -1105,15 +1115,15 @@ export function createServer({
       return result;
     }
     try {
-      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor, meetFor, ...(plan ? { plan, pitchFor } : {}) });
+      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor, meetFor, ...(paywall ? { plan: () => readPlan(true), pitchFor } : {}) });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
-      report(params.name, result, meta, null, started, plan);
+      report(params.name, result, meta, null, started, await planForEvent());
       return result;
     } catch (err) {
       console.error(`[mcp] ${params.name}: ${err.message}`);
       logTool(params.name, auth.clientId, "unavailable");
       const result = toolError(NOTES_UNAVAILABLE);
-      report(params.name, result, { outcome: "unavailable" }, null, started, plan);
+      report(params.name, result, { outcome: "unavailable" }, null, started, await planForEvent());
       return result;
     }
   });

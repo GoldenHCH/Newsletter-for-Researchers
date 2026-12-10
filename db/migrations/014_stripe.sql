@@ -13,6 +13,13 @@
 --                                columns hold. A webhook for another of the
 --                                reader's subscriptions doesn't overwrite a
 --                                live one with an ended one.
+--   accounts.subscription_cancel_at_period_end
+--                                the reader cancelled in Manage billing and
+--                                the subscription ends at
+--                                subscription_period_end instead of renewing
+--                                (Stripe's cancel_at_period_end, or a cancel_at
+--                                no later than the period end). The plan card
+--                                then says the plan ends on that date.
 --
 --   stripe_events  one row per webhook event handled: Stripe's event id, its
 --                  type and when it arrived. The webhook inserts the id first
@@ -35,14 +42,19 @@
 --                  user_id, like the uid columns since migration 011.
 --
 -- Run 013 and then this before deploying the code that uses them: the
--- webhook writes these columns, and /account and Checkout read them. Before
--- this runs, Checkout and the webhook fail with undefined_column: the
--- webhook answers 500 and Stripe retries it for up to three days, so run it
--- promptly. With STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET unset nothing
--- reads or writes any of this.
+-- webhook writes these columns, /account and Checkout read them, and
+-- src/identity.js migrateUser carries them (and perks) when a legacy account
+-- row is merged into the reader's uid row. Before this runs, Checkout and
+-- the webhook fail with undefined_column: the webhook answers 500 and Stripe
+-- retries it for up to three days, so run it promptly. referrals.usePlan
+-- reads without the cancel column until it exists; a merge of a legacy row
+-- fails (and the sign-in with it) until both migrations have run. With
+-- STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET unset nothing writes any of
+-- this.
 
 alter table accounts add column if not exists stripe_customer_id text unique;
 alter table accounts add column if not exists subscription_id text;
+alter table accounts add column if not exists subscription_cancel_at_period_end boolean not null default false;
 
 create table if not exists stripe_events (
   id text primary key,

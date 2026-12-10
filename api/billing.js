@@ -23,11 +23,16 @@ import { SUBSCRIPTION_PLANS } from "../src/plan.js";
 //                           aw_session, else Firebase __session) and from
 //                           this site (src/accounts.js sameOriginPost).
 //                           → 303 to Stripe Checkout, or to the Billing
-//                           Portal when the reader already has a live
-//                           subscription. Signed out → /account (the sign-in
-//                           form); from another site or a bad plan →
+//                           Portal when the reader already has a live or
+//                           paused subscription (on file, or at Stripe for
+//                           their customer). Signed out → /account (the
+//                           sign-in form); from another site or a bad plan →
 //                           /account#plan, nothing done; Stripe or the
-//                           database failing → /account?billing=error#plan.
+//                           database failing → /account?billing=error.
+//                           Stripe sends the reader back to
+//                           /account?billing=done or ?billing=cancel (no
+//                           #fragment in a Stripe URL; api/account.js adds
+//                           #plan), and the portal to ?billing=portal.
 //   POST /billing/portal    Manage billing: the same checks → 303 to the
 //                           Billing Portal, or /account#plan for a reader
 //                           with no Stripe customer.
@@ -132,7 +137,7 @@ export function createHandler({
       user = await reader(req);
     } catch (err) {
       console.error(`[billing] ${route}: session: ${err.message}`);
-      return redirect(res, "/account?billing=error#plan");
+      return redirect(res, "/account?billing=error");
     }
     if (!user) return redirect(res, "/account");
     const origin = connectorOrigin(req, env);
@@ -148,7 +153,7 @@ export function createHandler({
       }
     } catch (err) {
       console.error(`[billing] ${route}: ${err.type ?? ""} ${String(err.message).split("\n")[0].slice(0, 200)}`);
-      return redirect(res, "/account?billing=error#plan");
+      return redirect(res, "/account?billing=error");
     }
     if (result.refused) {
       console.log(`[billing] ${route} refused: ${result.refused}`);

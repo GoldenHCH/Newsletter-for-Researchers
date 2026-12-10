@@ -25,8 +25,14 @@ import { escapeHtml } from "./site.js";
 // The Stripe client uses the API version the installed SDK pins
 // (stripe@23: 2026-11-18.endive). In that version a subscription's current
 // period end is on each subscription item (items.data[].current_period_end),
-// not on the subscription, and an invoice names its subscription under
-// parent.subscription_details.subscription.
+// not on the subscription; each item carries its whole price
+// (items.data[].price, a Price with lookup_key, not an expandable id), so a
+// retrieved subscription needs no expand; and an invoice names its
+// subscription under parent.subscription_details.subscription.
+//
+// The return URLs (success_url, cancel_url, the portal's return_url) carry
+// no #fragment: /account?billing=done|cancel|portal, which api/account.js
+// sends on to /account?plan=<notice>#plan so the reader lands on the plan card.
 //
 // Nothing here logs or stores card data, Stripe payloads or keys: only ids
 // (customer, subscription, invoice, event), the status, the plan and dates.
@@ -97,23 +103,33 @@ export function verifyEvent(raw, signature, secret) {
 const idOf = (value) => (typeof value === "string" ? value : typeof value?.id === "string" ? value.id : null);
 
 // What the account keeps of a subscription: its id, customer, status, plan
-// (from its price's lookup_key; null for a price that isn't one of ours) and
-// when the current period ends, plus the user_id Checkout put in its metadata.
+// (from its price's lookup_key; null for a price that isn't one of ours),
+// when the current period ends and whether it ends then instead of renewing
+// (cancel_at_period_end, or a cancel_at no later than the period end), plus
+// the user_id Checkout put in its metadata.
 export function subscriptionState(sub) {
   const items = sub?.items?.data ?? [];
   const plan = items.map((item) => planOf(item?.price?.lookup_key)).find(Boolean) ?? null;
   const ends = items.map((item) => Number(item?.current_period_end)).filter((n) => Number.isFinite(n) && n > 0);
+  const periodEnd = ends.length ? new Date(Math.max(...ends) * 1000) : null;
+  const cancelAt = Number(sub?.cancel_at);
+  const cancelAtPeriodEnd = sub?.cancel_at_period_end === true || (Number.isFinite(cancelAt) && cancelAt > 0 && (!periodEnd || cancelAt * 1000 <= periodEnd.getTime()));
   return {
     subscriptionId: idOf(sub),
     customerId: idOf(sub?.customer),
     status: typeof sub?.status === "string" ? sub.status : null,
     plan,
-    periodEnd: ends.length ? new Date(Math.max(...ends) * 1000) : null,
+    periodEnd,
+    cancelAtPeriodEnd,
     userId: typeof sub?.metadata?.user_id === "string" && sub.metadata.user_id ? sub.metadata.user_id : null,
   };
 }
 
 export const isLive = (status) => PLUS_STATUSES.includes(status);
+// A subscription the reader manages in the portal rather than buying
+// another: a live one, or one that is paused.
+export const HELD_STATUSES = Object.freeze([...PLUS_STATUSES, "paused"]);
+const isHeld = (status) => HELD_STATUSES.includes(status);
 
 // The active price for a plan, by lookup_key, or null.
 export async function findPrice(stripe, plan) {
@@ -128,23 +144,35 @@ export async function createPortal({ stripe, store, userId, origin }) {
   const state = await store.state(userId);
   if (!state) return { refused: "no_account" };
   if (!state.customerId) return { refused: "no_customer" };
-  const session = await stripe.billingPortal.sessions.create({ customer: state.customerId, return_url: `${origin}/account#plan` });
+  const session = await stripe.billingPortal.sessions.create({ customer: state.customerId, return_url: `${origin}/account?billing=portal` });
   return { kind: "portal", url: session.url };
+}
+
+// Whether Stripe holds a subscription for this customer that is live or
+// paused. Asked before every Checkout for a customer we already have, so two
+// tabs (or a webhook not yet arrived) can't make a second subscription.
+export async function hasHeldSubscription(stripe, customerId) {
+  const { data } = await stripe.subscriptions.list({ customer: customerId, status: "all", limit: 100 });
+  return (data ?? []).some((sub) => isHeld(sub?.status));
 }
 
 // A Checkout Session for one of the three plans. user: { userId, email }.
 // → { kind: "checkout", url }; { kind: "portal", url } when the reader
-// already has a live subscription (they change plans in the portal, never
-// with a second subscription); or { refused } with "bad_plan", "no_account"
-// (no account row: Checkout never makes one, as that would start a new
-// trial) or "subscribed" (live, but no customer on file to open a portal for).
+// already has a live or paused subscription, on file or at Stripe (they
+// change plans in the portal, never with a second subscription); or
+// { refused } with "bad_plan", "no_account" (no account row: Checkout never
+// makes one, as that would start a new trial) or "subscribed" (live on
+// file, but no customer to open a portal for).
 // Throws when Stripe or the store fails, or when a plan's price is missing.
 export async function createCheckout({ stripe, store, user, plan, origin }) {
   if (!SUBSCRIPTION_PLANS.includes(plan)) return { refused: "bad_plan" };
   const state = await store.state(user.userId);
   if (!state) return { refused: "no_account" };
-  if (isLive(state.status)) {
+  if (isHeld(state.status)) {
     if (!state.customerId) return { refused: "subscribed" };
+    return createPortal({ stripe, store, userId: user.userId, origin });
+  }
+  if (state.customerId && (await hasHeldSubscription(stripe, state.customerId))) {
     return createPortal({ stripe, store, userId: user.userId, origin });
   }
   const price = await findPrice(stripe, plan);
@@ -166,8 +194,8 @@ export async function createCheckout({ stripe, store, user, plan, origin }) {
     line_items: [{ price: price.id, quantity: 1 }],
     subscription_data: { metadata: { user_id: user.userId } },
     metadata: { user_id: user.userId, plan },
-    success_url: `${origin}/account?billing=done#plan`,
-    cancel_url: `${origin}/account#plan`,
+    success_url: `${origin}/account?billing=done`,
+    cancel_url: `${origin}/account?billing=cancel`,
   });
   return { kind: "checkout", url: session.url };
 }
@@ -196,18 +224,21 @@ export function perkNotice({ email, userId, months, plan, invoiceId, env = proce
 }
 
 // The analytics event for a subscription written over its prior state, or
-// null. prior: { subscriptionId, status, plan } as the account held it.
+// null. prior: { subscriptionId, status, plan, cancelAtPeriodEnd } as the
+// account held it; next: what was written (a null plan keeps the prior one).
 //   started  it is live now and wasn't (a new subscription, or a first payment)
 //   ended    it was live and isn't (canceled, unpaid, …)
-//   changed  the same subscription, with a new status or plan
+//   changed  the same subscription, with a new status, plan or cancel flag
 export function subscriptionEvent(userId, prior, next) {
   const same = prior?.subscriptionId === next.subscriptionId;
   const was = same && isLive(prior?.status);
   const now = isLive(next.status);
-  if (!was && now) return { distinctId: userId, event: "subscription_started", properties: { plan: next.plan } };
-  if (was && !now) return { distinctId: userId, event: "subscription_ended", properties: { plan: next.plan } };
-  if (same && (prior.status !== next.status || prior.plan !== next.plan)) {
-    return { distinctId: userId, event: "subscription_changed", properties: { plan: next.plan, status: next.status } };
+  const plan = next.plan ?? (same ? (prior?.plan ?? null) : null);
+  const cancel = Boolean(next.cancelAtPeriodEnd);
+  if (!was && now) return { distinctId: userId, event: "subscription_started", properties: { plan } };
+  if (was && !now) return { distinctId: userId, event: "subscription_ended", properties: { plan } };
+  if (same && (prior.status !== next.status || prior.plan !== plan || Boolean(prior.cancelAtPeriodEnd) !== cancel)) {
+    return { distinctId: userId, event: "subscription_changed", properties: { plan, status: next.status, cancel_at_period_end: cancel } };
   }
   return null;
 }
@@ -247,8 +278,15 @@ export async function handleEvent(event, { stripe, store, notify, report = () =>
       return { outcome: "unknown_user" };
     }
     if (!state.plan) {
-      console.error(`[billing] ${event.type} ${event.id}: subscription ${state.subscriptionId} has no Afterword Plus price`);
-      return { outcome: "unknown_price", userId };
+      // A price that isn't one of ours. The subscription on file still gets
+      // its status written (keeping the plan on file), so a cancellation is
+      // never lost; any other subscription is left alone.
+      const onFile = await store.state(userId);
+      if (onFile?.subscriptionId !== state.subscriptionId) {
+        console.error(`[billing] ${event.type} ${event.id}: subscription ${state.subscriptionId} has no Afterword Plus price`);
+        return { outcome: "unknown_price", userId };
+      }
+      console.error(`[billing] ${event.type} ${event.id}: subscription ${state.subscriptionId} has no Afterword Plus price; its status is written, its plan kept`);
     }
     if (linkCustomer && state.customerId) await store.linkCustomer(userId, state.customerId);
     const result = await store.writeSubscription(userId, state);
@@ -349,7 +387,8 @@ export function createBillingStore(sql) {
     // → { customerId, subscriptionId, status, plan, periodEnd }
     async state(userId) {
       const [row] = await sql`
-        select stripe_customer_id, subscription_id, subscription_status, subscription_plan, subscription_period_end
+        select stripe_customer_id, subscription_id, subscription_status, subscription_plan, subscription_period_end,
+               subscription_cancel_at_period_end
         from accounts where user_id = ${userId}`;
       if (!row) return null;
       return {
@@ -358,6 +397,7 @@ export function createBillingStore(sql) {
         status: row.subscription_status ?? null,
         plan: row.subscription_plan ?? null,
         periodEnd: asDate(row.subscription_period_end),
+        cancelAtPeriodEnd: Boolean(row.subscription_cancel_at_period_end),
       };
     },
 
@@ -377,32 +417,39 @@ export function createBillingStore(sql) {
 
     // Writes a subscription's state, in one statement that locks the row, so
     // two events at once can't both read the old state. A live subscription
-    // on file is never replaced by another subscription that isn't live.
+    // on file is never replaced by another subscription that isn't live. A
+    // null plan (a price that isn't ours) keeps the plan on file.
     // → null without an account row, else { written, prior: { subscriptionId,
-    // status, plan } } with what the account held before.
-    async writeSubscription(userId, { subscriptionId, status, plan, periodEnd }) {
+    // status, plan, cancelAtPeriodEnd } } with what the account held before.
+    async writeSubscription(userId, { subscriptionId, status, plan, periodEnd, cancelAtPeriodEnd = false }) {
       const [row] = await sql`
         with prior as (
-          select user_id, subscription_id, subscription_status, subscription_plan
+          select user_id, subscription_id, subscription_status, subscription_plan, subscription_cancel_at_period_end
           from accounts where user_id = ${userId} for update
         ),
         changed as (
           update accounts a
           set subscription_id = ${subscriptionId}, subscription_status = ${status},
-              subscription_plan = ${plan}, subscription_period_end = ${periodEnd}
+              subscription_plan = coalesce(${plan}, a.subscription_plan), subscription_period_end = ${periodEnd},
+              subscription_cancel_at_period_end = ${Boolean(cancelAtPeriodEnd)}
           from prior
           where a.user_id = prior.user_id
             and (prior.subscription_id is null or prior.subscription_id = ${subscriptionId}
                  or ${isLive(status)}::boolean or not coalesce(prior.subscription_status = any(${[...PLUS_STATUSES]}::text[]), false))
           returning a.user_id
         )
-        select prior.subscription_id, prior.subscription_status, prior.subscription_plan,
+        select prior.subscription_id, prior.subscription_status, prior.subscription_plan, prior.subscription_cancel_at_period_end,
                exists (select 1 from changed) as written
         from prior`;
       if (!row) return null;
       return {
         written: Boolean(row.written),
-        prior: { subscriptionId: row.subscription_id ?? null, status: row.subscription_status ?? null, plan: row.subscription_plan ?? null },
+        prior: {
+          subscriptionId: row.subscription_id ?? null,
+          status: row.subscription_status ?? null,
+          plan: row.subscription_plan ?? null,
+          cancelAtPeriodEnd: Boolean(row.subscription_cancel_at_period_end),
+        },
       };
     },
 

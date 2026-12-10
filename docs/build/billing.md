@@ -40,7 +40,9 @@ Vercel's environment variables and your local `.env` only.
 - [ ] Settings → Billing → **Customer portal**: turn it on. Allow canceling,
       updating the payment method, viewing invoices and switching between the
       three Afterword Plus prices. Set the default return link to
-      `https://afterword.fyi/account#plan`.
+      `https://afterword.fyi/account?billing=portal` (Afterword sends every
+      portal session there anyway). Stripe's return URLs never carry a
+      `#fragment`; `/account` adds `#plan` itself.
 - [ ] In Vercel (Preview first), set `STRIPE_SECRET_KEY` (the site's
       restricted key), `STRIPE_WEBHOOK_SECRET` (the `whsec_…`) and, if not
       hello@, `BILLING_NOTIFY_EMAIL`.
@@ -52,14 +54,19 @@ Vercel's environment variables and your local `.env` only.
       puts everyone on their trial until 14 days after it.
 - [ ] Deploy, then test with a sandbox card (`4242 4242 4242 4242`, any
       future date, any CVC):
-  - [ ] Subscribe yearly from `/account#plan`. You come back to
-        `/account?billing=done#plan` with "Thanks for subscribing"; after a
+  - [ ] Subscribe yearly from `/account#plan`. You come back through
+        `/account?billing=done` to `/account?plan=done#plan` with "Thanks
+        for subscribing"; after a
         reload the card says Afterword Plus, billed yearly, with the renewal
         date and Manage billing.
   - [ ] The perk email arrives at `BILLING_NOTIFY_EMAIL`; `npm run perk` lists
         the perk; `npm run perk -- <email>` marks it sent.
-  - [ ] Manage billing opens the portal; cancel there. When the period ends
-        (or cancel immediately in the dashboard) the card goes back to Starter.
+  - [ ] Manage billing opens the portal; cancel there. Back on
+        `/account?plan=portal#plan`, the card says the plan ends on its date
+        instead of renewing. When the period ends (or cancel immediately in
+        the dashboard) the card goes back to Starter.
+  - [ ] In a second tab opened before paying, choose a plan again after the
+        first tab paid: it opens Manage billing, not a second Checkout.
   - [ ] Stripe's webhook page shows every delivery answered 200. In PostHog:
         `checkout_started`, `subscription_started`, `perk_owed`,
         `billing_portal_opened`, `subscription_ended`, `perk_sent`.

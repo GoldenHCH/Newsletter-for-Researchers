@@ -104,7 +104,7 @@ describe("find_papers with the paywall on", () => {
     expect(logCall).toHaveBeenCalledWith(expect.objectContaining({ caller: `user:${USER}`, callerLimit: STARTER.callsPerHour, ipLimit: Infinity }));
     expect(referrals.usePlan).toHaveBeenCalledWith(USER, expect.any(Function), { count: true });
     expect(referrals.use).not.toHaveBeenCalled();
-    expect(ok.tool[0].properties).toMatchObject({ tier: "starter", reason: null });
+    expect(ok.tool[0].properties).toMatchObject({ tier: "starter", plan_reason: null });
 
     const env = { ...ON, MEETING_URL: "https://cal.example/afterword" };
     const stopped = await call("find_papers", ABOUT, { deps: { env, log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }) } });
@@ -113,7 +113,7 @@ describe("find_papers with the paywall on", () => {
       `${accountLimited(3)} The user can raise it: Afterword Plus raises it to 30 an hour, at ${ORIGIN}/account#plan; or a short call with the people who make Afterword, booked at ${ORIGIN}/meet?from=limit, adds 30 days of Afterword Plus once the call has happened; or each colleague who joins Afterword through their invite link, ${ORIGIN}/invite/AbCd1234, and uses it raises it by half on Starter.`,
     );
     expect(stopped.text).not.toContain("cal.example");
-    expect(stopped.tool[0].properties).toMatchObject({ outcome: "limited", tier: "starter", reason: null });
+    expect(stopped.tool[0].properties).toMatchObject({ outcome: "limited", tier: "starter", plan_reason: null });
   });
 
   it("offers no call once one is recorded, and no invite link at the most invites", async () => {
@@ -130,13 +130,13 @@ describe("find_papers with the paywall on", () => {
     const logCall = vi.fn().mockResolvedValue({ limited: false });
     const ok = await call("find_papers", ABOUT, { deps: { log: () => ({ logCall }), referrals: () => fakeReferrals(PLUS_ROW) } });
     expect(logCall.mock.calls[0][0].callerLimit).toBe(PLUS.callsPerHour);
-    expect(ok.tool[0].properties).toMatchObject({ tier: "plus", reason: "trial" });
+    expect(ok.tool[0].properties).toMatchObject({ tier: "plus", plan_reason: "trial" });
 
     const referrals = fakeReferrals(SUBSCRIBED_ROW);
     const stopped = await call("find_papers", ABOUT, { deps: { env: { ...ON, MEETING_URL: "https://cal.example/a" }, referrals: () => referrals, log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }) } });
     expect(stopped.text).toBe(accountLimited(30));
     expect(referrals.code).not.toHaveBeenCalled();
-    expect(stopped.tool[0].properties).toMatchObject({ tier: "plus", reason: "subscription" });
+    expect(stopped.tool[0].properties).toMatchObject({ tier: "plus", plan_reason: "subscription" });
   });
 
   it("caps a signed-out caller at Starter's searches an hour, but keeps an assistant's shared address cap", async () => {
@@ -158,7 +158,7 @@ describe("find_papers with the paywall on", () => {
     const stopped = await call("find_papers", ABOUT, { signedIn: false, deps: { log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: true }) }) } });
     expect(stopped.text).toBe(ANON_LIMITED);
     expect(stopped.text).not.toMatch(/\d/);
-    expect(stopped.tool[0].properties).toMatchObject({ signed_in: false, tier: null, reason: null });
+    expect(stopped.tool[0].properties).toMatchObject({ signed_in: false, tier: null, plan_reason: null });
   });
 
   it("marks vettable papers by the reader's plan", async () => {
@@ -182,7 +182,7 @@ describe("record_work with the paywall on", () => {
     expect(ok.result.isError).toBeUndefined();
     expect(notes.record).toHaveBeenCalledWith(USER, "dcr_x", expect.anything(), { perDay: STARTER.notesPerDay, open: STARTER.openNotes });
     expect(referrals.usePlan).toHaveBeenCalledWith(USER, expect.any(Function), { count: true });
-    expect(ok.tool[0].properties).toMatchObject({ tier: "starter", reason: null });
+    expect(ok.tool[0].properties).toMatchObject({ tier: "starter", plan_reason: null });
 
     const day = await call("record_work", NOTE, { deps: { notes: () => fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) }) } });
     expect(day.text).toBe(
@@ -192,6 +192,24 @@ describe("record_work with the paywall on", () => {
 
     const open = await call("record_work", NOTE, { deps: { notes: () => fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "open" }) }) } });
     expect(open.text).toBe(`${openLimit(`${ORIGIN}/account`, 20)} The user can raise it: Afterword Plus raises it to 300, at ${ORIGIN}/account#plan; or each colleague who joins Afterword through their invite link, ${ORIGIN}/invite/AbCd1234, and uses it raises it by half on Starter.`);
+  });
+
+  it("counts the referral only once the pause and note checks pass, as with the paywall off", async () => {
+    for (const [notes, args, outcome] of [
+      [fakeNotes({ paused: vi.fn().mockResolvedValue(true) }), NOTE, "paused"],
+      [fakeNotes(), { kind: "stuck" }, "tool_error"],
+    ]) {
+      const referrals = fakeReferrals();
+      const res = await call("record_work", args, { deps: { notes: () => notes, referrals: () => referrals } });
+      expect(res.tool[0].properties).toMatchObject({ outcome, tier: "starter", plan_reason: null });
+      expect(referrals.usePlan).toHaveBeenCalledTimes(1);
+      expect(referrals.usePlan).toHaveBeenCalledWith(USER, undefined, { count: false });
+      expect(notes.record).not.toHaveBeenCalled();
+    }
+    const referrals = fakeReferrals();
+    await call("record_work", NOTE, { deps: { referrals: () => referrals } });
+    expect(referrals.usePlan).toHaveBeenCalledTimes(1);
+    expect(referrals.usePlan).toHaveBeenCalledWith(USER, expect.any(Function), { count: true });
   });
 
   it("gives a Plus reader 45 notes a day and 300 open notes", async () => {
@@ -226,7 +244,7 @@ describe("record_work with the paywall on", () => {
     const referrals = fakeReferrals(PLUS_ROW);
     const res = await call("get_work_context", {}, { deps: { referrals: () => referrals } });
     expect(referrals.usePlan).toHaveBeenCalledWith(USER, undefined, { count: false });
-    expect(res.tool[0].properties).toMatchObject({ tool: "get_work_context", tier: "plus", reason: "trial" });
+    expect(res.tool[0].properties).toMatchObject({ tool: "get_work_context", tier: "plus", plan_reason: "trial" });
   });
 });
 
@@ -266,7 +284,7 @@ describe("vet_paper with the paywall on", () => {
     );
     expect(await t.store.vetsToday(USER)).toBe(0);
     expect(t.vet.vetPaper).not.toHaveBeenCalled();
-    expect(res.tool[0].properties).toMatchObject({ tool: "vet_paper", outcome: "plan_required", tier: "starter", reason: null });
+    expect(res.tool[0].properties).toMatchObject({ tool: "vet_paper", outcome: "plan_required", tier: "starter", plan_reason: null });
     expect(res.events.some((e) => e.event === "vet_paper_called")).toBe(false);
     const mcp = res.events.find((e) => e.event === "$mcp_tool_call");
     expect(mcp.properties).toMatchObject({ outcome: "plan_required", $mcp_is_error: true, $mcp_error_type: "permission" });
@@ -276,13 +294,19 @@ describe("vet_paper with the paywall on", () => {
     expect((await met.run("2410.05229v2")).text).toBe(planRequired(`${ORIGIN}/account#plan`));
   });
 
+  it("keeps the tool's own reason beside the plan's plan_reason", async () => {
+    const t = vetSetup(PLUS_ROW);
+    const res = await t.run("not a paper");
+    expect(res.tool[0].properties).toMatchObject({ tool: "vet_paper", reason: "not_arxiv", tier: "plus", plan_reason: "trial" });
+  });
+
   it("lets a Plus reader vet up to 30 new papers a day", async () => {
     const t = vetSetup(PLUS_ROW);
     await t.fill(PLUS.vetsPerDay - 1);
     const ok = await t.run("2410.05229v2");
     expect(ok.result.isError).toBeUndefined();
     expect(ok.text).toContain("Vet card for arXiv:2410.05229v2");
-    expect(ok.tool[0].properties).toMatchObject({ outcome: "ok", tier: "plus", reason: "trial" });
+    expect(ok.tool[0].properties).toMatchObject({ outcome: "ok", tier: "plus", plan_reason: "trial" });
 
     const stopped = await t.run("2410.05230v1");
     expect(stopped.result.isError).toBe(true);
@@ -320,12 +344,12 @@ describe("tool descriptions with the paywall on", () => {
 });
 
 describe("connector_tool_called with the paywall on", () => {
-  it("carries tier and reason, and the plan_required outcome", () => {
+  it("carries tier and plan_reason, and the plan_required outcome", () => {
     const plan = planFor(PLUS_ROW, { now: NOW, env: ON });
-    expect(connectorToolEvent({ userId: USER, tool: "vet_paper", outcome: "plan_required", props: { tier: "starter", reason: null } })).toEqual({
+    expect(connectorToolEvent({ userId: USER, tool: "vet_paper", outcome: "plan_required", props: { tier: "starter", plan_reason: null } })).toEqual({
       distinctId: USER,
       event: "connector_tool_called",
-      properties: { tool: "vet_paper", outcome: "plan_required", signed_in: true, client: null, assistant: null, tier: "starter", reason: null },
+      properties: { tool: "vet_paper", outcome: "plan_required", signed_in: true, client: null, assistant: null, tier: "starter", plan_reason: null },
     });
     expect(plan).toMatchObject({ tier: "plus", reason: "trial" });
     expect(mcpToolCallEvent({ userId: USER, sessionId: "s", client: {}, tool: "vet_paper", outcome: "plan_required", durationMs: 5 }).properties).toMatchObject({
@@ -337,13 +361,13 @@ describe("connector_tool_called with the paywall on", () => {
   it("sends no plan properties with the paywall off", async () => {
     const res = await call("find_papers", ABOUT, { deps: { env: {} } });
     expect(res.tool[0].properties).not.toHaveProperty("tier");
-    expect(res.tool[0].properties).not.toHaveProperty("reason");
+    expect(res.tool[0].properties).not.toHaveProperty("plan_reason");
   });
 });
 
 // --- The stores' usePlan ---
 
-const PLAN_KEYS = ["userId", "createdAt", "metAt", "subscriptionStatus", "subscriptionPlan", "subscriptionPeriodEnd", "counted", "invited"].sort();
+const PLAN_KEYS = ["userId", "createdAt", "metAt", "subscriptionStatus", "subscriptionPlan", "subscriptionPeriodEnd", "subscriptionCancelAtPeriodEnd", "counted", "invited"].sort();
 
 const fakeSql = (answer) => {
   const queries = [];
@@ -356,18 +380,18 @@ const fakeSql = (answer) => {
 };
 
 describe("referrals.usePlan (Neon)", () => {
-  const ROW = { counted: 2, invited: true, just_counted: true, created_at: new Date("2026-09-01"), met_at: null, subscription_status: "active", subscription_plan: "annual", subscription_period_end: "2027-09-01T00:00:00Z" };
+  const ROW = { counted: 2, invited: true, just_counted: true, created_at: new Date("2026-09-01"), met_at: null, subscription_status: "active", subscription_plan: "annual", subscription_period_end: "2027-09-01T00:00:00Z", subscription_cancel_at_period_end: true };
 
   it("reads the plan's fields in one query, counting the referral on first use", async () => {
     const { sql, queries } = fakeSql(() => [ROW]);
     const onCounted = vi.fn();
     const row = await createReferralStore(sql).usePlan(USER, onCounted);
     expect(Object.keys(row).sort()).toEqual(PLAN_KEYS);
-    expect(row).toEqual({ userId: USER, createdAt: new Date("2026-09-01"), metAt: null, subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-09-01T00:00:00Z"), counted: 2, invited: true });
+    expect(row).toEqual({ userId: USER, createdAt: new Date("2026-09-01"), metAt: null, subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-09-01T00:00:00Z"), subscriptionCancelAtPeriodEnd: true, counted: 2, invited: true });
     expect(onCounted).toHaveBeenCalledTimes(1);
     expect(queries).toHaveLength(1);
     expect(queries[0].text).toContain("update referrals set counted_at = now()");
-    expect(queries[0].text).toContain("a.subscription_status, a.subscription_plan, a.subscription_period_end");
+    expect(queries[0].text).toContain("a.subscription_status, a.subscription_plan, a.subscription_period_end, a.subscription_cancel_at_period_end");
     expect(queries[0].values).toContain(true);
   });
 
@@ -387,14 +411,28 @@ describe("referrals.usePlan (Neon)", () => {
       return [{ counted: 1, invited: false, just_counted: false, created_at: "2026-09-01T00:00:00Z", met_at: null }];
     });
     const row = await createReferralStore(sql).usePlan(USER);
-    expect(queries).toHaveLength(2);
-    expect(row).toMatchObject({ createdAt: new Date("2026-09-01T00:00:00Z"), subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, counted: 1 });
+    expect(queries).toHaveLength(3);
+    expect(row).toMatchObject({ createdAt: new Date("2026-09-01T00:00:00Z"), subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 1 });
     expect(planFor(row, { now: NOW, env: ON }).tier).toBe("starter");
     // Any other error is the caller's to handle.
     const broken = fakeSql(() => {
       throw new Error("connection refused");
     });
     await expect(createReferralStore(broken.sql).usePlan(USER)).rejects.toThrow("connection refused");
+  });
+});
+
+describe("referrals.usePlan before migration 014", () => {
+  it("reads the subscription without the cancel flag, so a subscriber keeps Plus", async () => {
+    const missing = Object.assign(new Error("column a.subscription_cancel_at_period_end does not exist"), { code: "42703" });
+    const { sql, queries } = fakeSql((text) => {
+      if (text.includes("subscription_cancel_at_period_end")) throw missing;
+      return [{ counted: 0, invited: false, just_counted: false, created_at: "2026-09-01T00:00:00Z", met_at: null, subscription_status: "active", subscription_plan: "monthly", subscription_period_end: null }];
+    });
+    const row = await createReferralStore(sql).usePlan(USER);
+    expect(queries).toHaveLength(2);
+    expect(row).toMatchObject({ subscriptionStatus: "active", subscriptionCancelAtPeriodEnd: false });
+    expect(planFor(row, { now: NOW, env: ON })).toMatchObject({ tier: "plus", subscription: { cancelAtPeriodEnd: false } });
   });
 });
 
@@ -425,7 +463,7 @@ describe("referrals.usePlan (Firestore)", () => {
 
     const bo = await store.usePlan(BO, onCounted);
     expect(Object.keys(bo).sort()).toEqual(PLAN_KEYS);
-    expect(bo).toEqual({ userId: BO, createdAt: new Date("2026-11-21T12:00:00Z"), metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, counted: 0, invited: true });
+    expect(bo).toEqual({ userId: BO, createdAt: new Date("2026-11-21T12:00:00Z"), metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: true });
     expect(onCounted).toHaveBeenCalledTimes(1);
     await store.usePlan(BO, onCounted);
     expect(onCounted).toHaveBeenCalledTimes(1);
@@ -440,6 +478,6 @@ describe("referrals.usePlan (Firestore)", () => {
 
   it("gives nulls for a reader with no account document", async () => {
     const { store } = await setup();
-    expect(await store.usePlan("uidNobody0000000000000000009")).toEqual({ userId: "uidNobody0000000000000000009", createdAt: null, metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, counted: 0, invited: false });
+    expect(await store.usePlan("uidNobody0000000000000000009")).toEqual({ userId: "uidNobody0000000000000000009", createdAt: null, metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: false });
   });
 });

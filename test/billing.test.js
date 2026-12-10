@@ -71,6 +71,7 @@ function fakeStripe({ subs = {}, fail = null } = {}) {
     checkout: { sessions: { create: vi.fn(async () => ({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" })) } },
     billingPortal: { sessions: { create: vi.fn(async () => ({ url: "https://billing.stripe.com/p/session/test_1" })) } },
     subscriptions: {
+      list: vi.fn(async ({ customer }) => ({ data: Object.values(stripe.subs).filter((one) => one.customer === customer) })),
       retrieve: vi.fn(async (id) => {
         if (fail) throw fail;
         if (!stripe.subs[id]) throw Object.assign(new Error(`No such subscription: '${id}'`), { type: "StripeInvalidRequestError" });
@@ -150,9 +151,14 @@ describe("POST /billing/checkout", () => {
         line_items: [{ price: `price_${plan}`, quantity: 1 }],
         subscription_data: { metadata: { user_id: ANN } },
         metadata: { user_id: ANN, plan },
-        success_url: "https://afterword.fyi/account?billing=done#plan",
-        cancel_url: "https://afterword.fyi/account#plan",
+        success_url: "https://afterword.fyi/account?billing=done",
+        cancel_url: "https://afterword.fyi/account?billing=cancel",
       });
+      // Stripe's URLs carry no #fragment: api/account.js adds #plan.
+      const [params] = t.stripe.checkout.sessions.create.mock.calls[0];
+      for (const url of [params.success_url, params.cancel_url]) expect(url).not.toContain("#");
+      // A new customer has no subscriptions to ask Stripe about.
+      expect(t.stripe.subscriptions.list).not.toHaveBeenCalled();
       // No Stripe-side trial: the trial is Afterword's own.
       expect(JSON.stringify(t.stripe.checkout.sessions.create.mock.calls)).not.toContain("trial");
       expect((await t.billing.state(ANN)).customerId).toBe("cus_new");
@@ -168,7 +174,36 @@ describe("POST /billing/checkout", () => {
     const res = await t.run(formReq("checkout", { plan: "annual" }));
     expect(res.headers.location).toBe("https://checkout.stripe.com/c/pay/cs_test_1");
     expect(t.stripe.customers.create).not.toHaveBeenCalled();
+    expect(t.stripe.subscriptions.list).toHaveBeenCalledWith({ customer: "cus_ann", status: "all", limit: 100 });
     expect(t.stripe.checkout.sessions.create.mock.calls[0][0].customer).toBe("cus_ann");
+  });
+
+  it("asks Stripe first, so a second tab can't make a second subscription", async () => {
+    for (const status of ["active", "trialing", "past_due", "paused"]) {
+      const t = await setup();
+      await t.billing.linkCustomer(ANN, "cus_ann");
+      // The first tab's subscription exists at Stripe; its webhook hasn't arrived.
+      t.stripe.subs.sub_tab1 = sub({ id: "sub_tab1", status, customer: "cus_ann" });
+      t.stripe.subs.sub_other = sub({ id: "sub_other", status: "active", customer: "cus_someone_else" });
+      const res = await t.run(formReq("checkout", { plan: "monthly" }));
+      expect(res.headers.location).toBe("https://billing.stripe.com/p/session/test_1");
+      expect(t.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(t.events).toEqual([{ distinctId: ANN, event: "billing_portal_opened", properties: {} }]);
+    }
+    // Ended ones don't count.
+    const t = await setup();
+    await t.billing.linkCustomer(ANN, "cus_ann");
+    t.stripe.subs.sub_old = sub({ id: "sub_old", status: "canceled", customer: "cus_ann" });
+    t.stripe.subs.sub_inc = sub({ id: "sub_inc", status: "incomplete_expired", customer: "cus_ann" });
+    expect((await t.run(formReq("checkout", { plan: "monthly" }))).headers.location).toBe("https://checkout.stripe.com/c/pay/cs_test_1");
+  });
+
+  it("sends a reader whose subscription on file is paused to the portal", async () => {
+    const t = await setup();
+    await t.billing.linkCustomer(ANN, "cus_ann");
+    await t.billing.writeSubscription(ANN, { subscriptionId: "sub_1", status: "paused", plan: "monthly", periodEnd: null });
+    expect((await t.run(formReq("checkout", { plan: "annual" }))).headers.location).toBe("https://billing.stripe.com/p/session/test_1");
+    expect(t.stripe.subscriptions.list).not.toHaveBeenCalled();
   });
 
   it("sends a reader who already subscribes to the portal instead", async () => {
@@ -178,7 +213,7 @@ describe("POST /billing/checkout", () => {
     const res = await t.run(formReq("checkout", { plan: "annual" }));
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toBe("https://billing.stripe.com/p/session/test_1");
-    expect(t.stripe.billingPortal.sessions.create).toHaveBeenCalledWith({ customer: "cus_ann", return_url: "https://afterword.fyi/account#plan" });
+    expect(t.stripe.billingPortal.sessions.create).toHaveBeenCalledWith({ customer: "cus_ann", return_url: "https://afterword.fyi/account?billing=portal" });
     expect(t.stripe.checkout.sessions.create).not.toHaveBeenCalled();
     expect(t.events).toEqual([{ distinctId: ANN, event: "billing_portal_opened", properties: {} }]);
   });
@@ -248,7 +283,7 @@ describe("POST /billing/checkout", () => {
     stripe.checkout.sessions.create.mockRejectedValue(Object.assign(new Error("Stripe is down"), { type: "StripeAPIError" }));
     const t = await setup({ stripe });
     const res = await t.run(formReq("checkout", { plan: "monthly" }));
-    expect(res.headers.location).toBe("/account?billing=error#plan");
+    expect(res.headers.location).toBe("/account?billing=error");
     expect(t.events).toEqual([]);
 
     const noRow = await setup({ w: await world({ users: [{ uid: BO, email: "bo@uni.edu" }] }) });
@@ -269,7 +304,7 @@ describe("POST /billing/portal", () => {
     await handler(formReq("portal"), res);
     expect(res.statusCode).toBe(303);
     expect(res.headers.location).toBe("https://billing.stripe.com/p/session/test_1");
-    expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith({ customer: "cus_ann", return_url: "https://afterword.fyi/account#plan" });
+    expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith({ customer: "cus_ann", return_url: "https://afterword.fyi/account?billing=portal" });
     expect(events).toEqual([{ distinctId: ANN, event: "billing_portal_opened", properties: {} }]);
 
     // No customer yet, cross-site, signed out: nothing opened.
@@ -330,7 +365,7 @@ describe("POST /billing/webhook", () => {
     const res = await t.post(evt("evt_1", "customer.subscription.created", sub({ status: "incomplete" })));
     expect(res).toEqual({ status: 200, json: { received: true } });
     expect(t.stripe.subscriptions.retrieve).toHaveBeenCalledWith("sub_1");
-    expect(await t.billing.state(ANN)).toEqual({ customerId: null, subscriptionId: "sub_1", status: "active", plan: "annual", periodEnd: new Date(PERIOD_END * 1000) });
+    expect(await t.billing.state(ANN)).toEqual({ customerId: null, subscriptionId: "sub_1", status: "active", plan: "annual", periodEnd: new Date(PERIOD_END * 1000), cancelAtPeriodEnd: false });
     expect(t.events).toEqual([{ distinctId: ANN, event: "subscription_started", properties: { plan: "annual" } }]);
   });
 
@@ -395,7 +430,7 @@ describe("POST /billing/webhook", () => {
     expect(await plan()).toMatchObject({ tier: "starter", reason: null, subscription: { status: "canceled" } });
     expect(t.events).toEqual([
       { distinctId: ANN, event: "subscription_started", properties: { plan: "monthly" } },
-      { distinctId: ANN, event: "subscription_changed", properties: { plan: "annual", status: "past_due" } },
+      { distinctId: ANN, event: "subscription_changed", properties: { plan: "annual", status: "past_due", cancel_at_period_end: false } },
       { distinctId: ANN, event: "subscription_ended", properties: { plan: "annual" } },
     ]);
   });
@@ -577,8 +612,12 @@ describe("handleEvent", () => {
   it("reads the subscription's period end from its items, and its plan from the price's lookup_key", () => {
     const s = sub({ plan: "quarterly" });
     s.items.data.push({ price: { lookup_key: LOOKUP_KEYS.quarterly }, current_period_end: PERIOD_END + 10 });
-    expect(subscriptionState(s)).toEqual({ subscriptionId: "sub_1", customerId: "cus_ann", status: "active", plan: "quarterly", periodEnd: new Date((PERIOD_END + 10) * 1000), userId: ANN });
-    expect(subscriptionState({ id: "sub_2", customer: { id: "cus_x" }, status: "canceled", items: { data: [] } })).toEqual({ subscriptionId: "sub_2", customerId: "cus_x", status: "canceled", plan: null, periodEnd: null, userId: null });
+    expect(subscriptionState(s)).toEqual({ subscriptionId: "sub_1", customerId: "cus_ann", status: "active", plan: "quarterly", periodEnd: new Date((PERIOD_END + 10) * 1000), cancelAtPeriodEnd: false, userId: ANN });
+    expect(subscriptionState({ id: "sub_2", customer: { id: "cus_x" }, status: "canceled", items: { data: [] } })).toEqual({ subscriptionId: "sub_2", customerId: "cus_x", status: "canceled", plan: null, periodEnd: null, cancelAtPeriodEnd: false, userId: null });
+    // Cancelled at period end, or with a cancel_at no later than it; a cancel_at further out still renews first.
+    expect(subscriptionState({ ...sub(), cancel_at_period_end: true }).cancelAtPeriodEnd).toBe(true);
+    expect(subscriptionState({ ...sub(), cancel_at: PERIOD_END }).cancelAtPeriodEnd).toBe(true);
+    expect(subscriptionState({ ...sub(), cancel_at: PERIOD_END + 86400 * 90 }).cancelAtPeriodEnd).toBe(false);
   });
 
   it("names the analytics event for each change", () => {
@@ -587,7 +626,10 @@ describe("handleEvent", () => {
     expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "incomplete", plan: "monthly" }, next)?.event).toBe("subscription_started");
     expect(subscriptionEvent(ANN, { subscriptionId: "sub_0", status: "active", plan: "monthly" }, next)?.event).toBe("subscription_started");
     expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "active", plan: "monthly" }, next)).toBeNull();
-    expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "active", plan: "monthly" }, { ...next, plan: "annual" })).toEqual({ distinctId: ANN, event: "subscription_changed", properties: { plan: "annual", status: "active" } });
+    expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "active", plan: "monthly" }, { ...next, plan: "annual" })).toEqual({ distinctId: ANN, event: "subscription_changed", properties: { plan: "annual", status: "active", cancel_at_period_end: false } });
+    expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "active", plan: "monthly", cancelAtPeriodEnd: false }, { ...next, cancelAtPeriodEnd: true })).toEqual({ distinctId: ANN, event: "subscription_changed", properties: { plan: "monthly", status: "active", cancel_at_period_end: true } });
+    // A price that isn't ours keeps the plan on file in the event too.
+    expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "active", plan: "monthly" }, { ...next, plan: null, status: "canceled" })).toEqual({ distinctId: ANN, event: "subscription_ended", properties: { plan: "monthly" } });
     expect(subscriptionEvent(ANN, { subscriptionId: "sub_1", status: "trialing", plan: "monthly" }, { ...next, status: "unpaid" })).toEqual({ distinctId: ANN, event: "subscription_ended", properties: { plan: "monthly" } });
   });
 
@@ -634,8 +676,8 @@ describe("billing stores (Neon and Firestore) return the same shapes", () => {
 
     const neon = createBillingStore(
       fakeSql((text) => {
-        if (text.startsWith("select stripe_customer_id")) return [{ stripe_customer_id: "cus_ann", subscription_id: "sub_1", subscription_status: "active", subscription_plan: "annual", subscription_period_end: new Date(PERIOD_END * 1000) }];
-        if (text.startsWith("with prior")) return [{ subscription_id: null, subscription_status: null, subscription_plan: null, written: true }];
+        if (text.startsWith("select stripe_customer_id")) return [{ stripe_customer_id: "cus_ann", subscription_id: "sub_1", subscription_status: "active", subscription_plan: "annual", subscription_period_end: new Date(PERIOD_END * 1000), subscription_cancel_at_period_end: false }];
+        if (text.startsWith("with prior")) return [{ subscription_id: null, subscription_status: null, subscription_plan: null, subscription_cancel_at_period_end: false, written: true }];
         if (text.startsWith("insert into perks")) return [neonPerk];
         if (text.startsWith("select p.id")) return [{ ...neonPerk, email: "ann@uni.edu" }];
         if (text.startsWith("select a.user_id")) return [{ user_id: ANN }];
@@ -692,7 +734,7 @@ describe("billing stores (Neon and Firestore) return the same shapes", () => {
     expect(await billing.recordEvent("evt_1", "invoice.paid")).toBe(true);
 
     await billing.writeSubscription(ANN, { subscriptionId: "sub_live", status: "active", plan: "monthly", periodEnd: null });
-    expect(await billing.writeSubscription(ANN, { subscriptionId: "sub_old", status: "canceled", plan: "annual", periodEnd: null })).toEqual({ written: false, prior: { subscriptionId: "sub_live", status: "active", plan: "monthly" } });
+    expect(await billing.writeSubscription(ANN, { subscriptionId: "sub_old", status: "canceled", plan: "annual", periodEnd: null })).toEqual({ written: false, prior: { subscriptionId: "sub_live", status: "active", plan: "monthly", cancelAtPeriodEnd: false } });
     expect(await billing.writeSubscription(ANN, { subscriptionId: "sub_new", status: "trialing", plan: "annual", periodEnd: null })).toMatchObject({ written: true });
     expect(await billing.writeSubscription("uidNobody0000000000000000001", { subscriptionId: "sub_x", status: "active", plan: "monthly", periodEnd: null })).toBeNull();
 
@@ -713,7 +755,7 @@ describe("billing stores (Neon and Firestore) return the same shapes", () => {
 const planOf = (row, env = ENV) => planFor({ userId: ANN, createdAt: new Date("2026-09-01"), ...row }, { now: NOW, env });
 const STARTER = () => planOf({});
 const SUBSCRIBED = () => planOf({ subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-12-01T18:00:00Z") });
-const ON = { configured: true, done: false, error: false, perk: null };
+const ON = { configured: true, notice: null, perk: null };
 const noFree = (html) => expect(html).not.toMatch(/\bfree\b/i);
 
 describe("the plan card's billing actions", () => {
@@ -746,6 +788,8 @@ describe("the plan card's billing actions", () => {
     expect(html).toContain("Your plan: Afterword Plus");
     expect(html).toContain("You subscribe to Afterword Plus, billed yearly. It renews Dec 1, 2027.");
     expect(html).toContain('<form method="post" action="/billing/portal"><button class="linkbutton" type="submit">Manage billing</button></form>');
+    expect(html).toContain("It renews until you cancel it. Manage or cancel your subscription in Manage billing.");
+    expect(html).not.toMatch(/invoices|card there/);
     expect(html).not.toContain("/billing/checkout");
     noFree(html);
     expect(planBlock(planOf({ subscriptionStatus: "past_due", subscriptionPlan: "monthly" }), ON)).toContain("Manage billing");
@@ -753,9 +797,12 @@ describe("the plan card's billing actions", () => {
   });
 
   it("says the plan may take a moment after Checkout, and when Checkout couldn't open", () => {
-    const done = planBlock(STARTER(), { ...ON, done: true });
+    const done = planBlock(STARTER(), { ...ON, notice: "done" });
     expect(done).toContain("Thanks for subscribing. Your plan may take a moment to show here");
-    expect(planBlock(STARTER(), { ...ON, error: true })).toContain("We couldn’t open the payment page just now.");
+    expect(planBlock(STARTER(), { ...ON, notice: "error" })).toContain("We couldn’t open the payment page just now.");
+    expect(planBlock(STARTER(), { ...ON, notice: "cancel" })).toContain("You left the payment page before paying, so nothing changed.");
+    expect(planBlock(SUBSCRIBED(), { ...ON, notice: "portal" })).toContain("Back from Manage billing. A change you made there may take a moment to show here.");
+    expect(planBlock(STARTER(), { ...ON, notice: "nonsense" })).not.toContain('class="next"');
     noFree(done);
   });
 
@@ -772,9 +819,78 @@ describe("the plan card's billing actions", () => {
     const page = (plan, billing) =>
       renderAccountPage({ email: "ann@uni.edu", account: { unsubscribed_at: null }, follows: [], next: { label: "Monday, Dec 14" }, invite: { code: "AbCd1234", counted: 0, waiting: 0, invited: false, met: false, multiplier: 1 }, plan, billing });
     for (const plan of [STARTER(), SUBSCRIBED(), planOf({ createdAt: new Date("2026-12-01") })]) {
-      for (const billing of [null, ON, { ...ON, configured: false }, { ...ON, done: true, perk: { months: 1, plan: "quarterly", sentAt: null } }]) noFree(page(plan, billing));
+      for (const billing of [null, ON, { ...ON, configured: false }, { ...ON, notice: "done", perk: { months: 1, plan: "quarterly", sentAt: null } }]) noFree(page(plan, billing));
     }
     expect(page(STARTER(), ON)).toContain('id="plan"');
+  });
+});
+
+describe("the plan card after a cancel, and for paused and unfinished subscriptions", () => {
+  it("says a cancelled subscription ends on its date instead of renewing", () => {
+    const plan = planOf({ subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-12-01T18:00:00Z"), subscriptionCancelAtPeriodEnd: true });
+    const html = planBlock(plan, ON);
+    expect(html).toContain("You subscribe to Afterword Plus, billed yearly. You cancelled it, so it ends Dec 1, 2027 at 12:00 PM CST instead of renewing.");
+    expect(html).not.toContain("renews");
+    expect(html).toContain("Manage your subscription in Manage billing.");
+  });
+
+  it("says ended only for canceled, unpaid and incomplete_expired", () => {
+    for (const status of ["canceled", "unpaid", "incomplete_expired"]) {
+      expect(planBlock(planOf({ subscriptionStatus: status, subscriptionPlan: "monthly" }), ON)).toContain("Your Afterword Plus subscription has ended.");
+    }
+    const incomplete = planBlock(planOf({ subscriptionStatus: "incomplete", subscriptionPlan: "monthly" }), ON);
+    expect(incomplete).toContain("Your Afterword Plus subscription isn’t active yet: its first payment hasn’t gone through. Choose a plan below to pay again.");
+    expect(incomplete).toContain("/billing/checkout");
+    expect(incomplete).not.toContain("has ended");
+    const paused = planBlock(planOf({ subscriptionStatus: "paused", subscriptionPlan: "monthly" }), ON);
+    expect(paused).toContain("Your Afterword Plus subscription is paused. Manage billing below shows it.");
+    expect(paused).toContain("/billing/portal");
+    expect(paused).not.toContain("/billing/checkout");
+    // Without the buttons, no pointer to them.
+    const off = planBlock(planOf({ subscriptionStatus: "paused", subscriptionPlan: "monthly" }), { ...ON, configured: false });
+    expect(off).toContain("Your Afterword Plus subscription is paused.");
+    expect(off).not.toContain("below");
+  });
+});
+
+describe("the cancel flag end to end", () => {
+  let t;
+  afterEach(async () => t?.close());
+
+  it("is written from Stripe, read by usePlan and shown by the card", async () => {
+    t = await webhookWorld();
+    t.stripe.subs.sub_1 = { ...sub({ status: "active", plan: "annual" }), cancel_at_period_end: true };
+    await t.post(evt("evt_1", "customer.subscription.updated", t.stripe.subs.sub_1));
+    expect((await t.billing.state(ANN)).cancelAtPeriodEnd).toBe(true);
+    const plan = planFor(await t.referrals.usePlan(ANN, undefined, { count: false }), { now: NOW, env: ENV });
+    expect(plan).toMatchObject({ tier: "plus", subscription: { cancelAtPeriodEnd: true } });
+    expect(planBlock(plan, ON)).toContain("You cancelled it, so it ends");
+    expect(t.events).toEqual([{ distinctId: ANN, event: "subscription_started", properties: { plan: "annual" } }]);
+    // Renewed again in the portal.
+    t.stripe.subs.sub_1 = sub({ status: "active", plan: "annual" });
+    await t.post(evt("evt_2", "customer.subscription.updated", t.stripe.subs.sub_1));
+    expect(t.events.at(-1)).toEqual({ distinctId: ANN, event: "subscription_changed", properties: { plan: "annual", status: "active", cancel_at_period_end: false } });
+  });
+});
+
+describe("a price that isn't ours on the subscription on file", () => {
+  let t;
+  afterEach(async () => t?.close());
+
+  it("still writes its status, keeping the plan, so a cancelled reader loses Plus", async () => {
+    t = await webhookWorld();
+    t.stripe.subs.sub_1 = sub({ status: "active", plan: "monthly" });
+    await t.post(evt("evt_1", "customer.subscription.created", t.stripe.subs.sub_1));
+    // The price was replaced by one without our lookup_key, then the reader cancelled.
+    t.stripe.subs.sub_1 = sub({ status: "canceled", plan: "retired" });
+    expect(await t.post(evt("evt_2", "customer.subscription.deleted", t.stripe.subs.sub_1))).toEqual({ status: 200, json: { received: true } });
+    expect(await t.billing.state(ANN)).toMatchObject({ subscriptionId: "sub_1", status: "canceled", plan: "monthly" });
+    expect(planFor(await t.referrals.usePlan(ANN, undefined, { count: false }), { now: NOW, env: ENV }).tier).toBe("starter");
+    expect(t.events.at(-1)).toEqual({ distinctId: ANN, event: "subscription_ended", properties: { plan: "monthly" } });
+    // A different subscription with a foreign price is still left alone.
+    t.stripe.subs.sub_2 = sub({ id: "sub_2", status: "active", plan: "retired" });
+    await t.post(evt("evt_3", "customer.subscription.created", t.stripe.subs.sub_2));
+    expect((await t.billing.state(ANN)).subscriptionId).toBe("sub_1");
   });
 });
 
@@ -819,7 +935,7 @@ describe("/account with billing configured", () => {
 
   it("shows the choices, the done line and an owed perk, and account_viewed carries tier and reason", async () => {
     const d = deps(ENV, { months: 3, plan: "annual", sentAt: null });
-    const res = await view(d, { billing: "done" });
+    const res = await view(d, { plan: "done" });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('action="/billing/checkout"');
     expect(res.body).toContain("Thanks for subscribing.");
@@ -827,7 +943,23 @@ describe("/account with billing configured", () => {
     noFree(res.body);
     const [[viewed]] = d.analytics.mock.calls;
     expect(viewed.event).toBe("account_viewed");
-    expect(viewed.properties).toMatchObject({ tier: "starter", reason: null });
+    expect(viewed.properties).toMatchObject({ tier: "starter", plan_reason: null });
+  });
+
+  it("sends a return from Stripe on to the plan card, without a loop", async () => {
+    const d = deps(ENV);
+    for (const notice of ["done", "cancel", "portal", "error"]) {
+      const res = await view(d, { billing: notice });
+      expect(res.statusCode).toBe(303);
+      expect(res.headers.location).toBe(`/account?plan=${notice}#plan`);
+    }
+    // The page it lands on shows the line and doesn't redirect again.
+    const landed = await view(d, { plan: "cancel" });
+    expect(landed.statusCode).toBe(200);
+    expect(landed.body).toContain("You left the payment page before paying, so nothing changed.");
+    // Anything else is the plain page.
+    expect((await view(d, { billing: "nonsense" })).statusCode).toBe(200);
+    expect(d.analytics).toHaveBeenCalledTimes(2);
   });
 
   it("still shows the page when the perk can't be read, and shows no buttons without Stripe keys", async () => {
@@ -838,7 +970,7 @@ describe("/account with billing configured", () => {
     const d = deps({ PAYWALL_START: "2026-11-01" });
     const off = await view(d);
     expect(off.body).not.toContain("/billing/");
-    expect(d.analytics.mock.calls[0][0].properties).toMatchObject({ tier: "starter", reason: null });
+    expect(d.analytics.mock.calls[0][0].properties).toMatchObject({ tier: "starter", plan_reason: null });
   });
 
   it("with PAYWALL_START unset the page and account_viewed are as before", async () => {
