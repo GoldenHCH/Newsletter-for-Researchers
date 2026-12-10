@@ -143,9 +143,9 @@ describe("the three sides agree", () => {
   const functionsConstants = read("../functions/src/projects/project-plan.constants.ts");
   const appConstants = read("../app/src/app/projects/project-plan.constants.ts");
 
-  it("the functions ask this endpoint, and the gate ships off", () => {
+  it("the functions ask this endpoint, and the gate is on", () => {
     expect(functionsConstants).toContain("ENDPOINT: 'https://afterword.fyi/api/plan'");
-    expect(functionsConstants).toMatch(/ENABLED: false,/);
+    expect(functionsConstants).toMatch(/ENABLED: true,/);
     expect(appConstants).toContain("URL: '/api/plan'");
   });
 
