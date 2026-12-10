@@ -14,10 +14,12 @@ import { AlertBannerComponent } from '../../shared/components/alert-banner/alert
 import { SidePanelComponent } from '../../shared/components/side-panel/side-panel.component';
 import { SkeletonListComponent } from '../../shared/components/skeleton-list/skeleton-list.component';
 import { CreateProjectFormComponent } from '../create-project-form/create-project-form.component';
+import { PlusNoticeComponent } from '../plus-notice/plus-notice.component';
 import { addToProjectCopy, projectInputLimits, projectRoutes } from '../projects.constants';
 import { projectErrorMessage } from '../projects.helper';
 import { IAddToProjectResult } from '../projects.interfaces';
 import { IAddToProjectStep } from '../projects.types';
+import { ProjectPlanService } from '../services/project-plan.service';
 import { ProjectsService } from '../services/projects.service';
 
 type IProject = Afterword.Firestore.Project.IProject;
@@ -37,6 +39,7 @@ type ILibraryItem = Afterword.Firestore.Library.ILibraryItem;
     MatSelectModule,
     ReactiveFormsModule,
     RouterLink,
+    PlusNoticeComponent,
     SidePanelComponent,
     SkeletonListComponent,
   ],
@@ -61,6 +64,7 @@ export class AddToProjectPanelComponent implements OnChanges {
   public isSubmitting = false;
   public isCreating = false;
   public result: IAddToProjectResult | null = null;
+  public needsPlus = false;
 
   public readonly form = inject(FormBuilder).nonNullable.group({
     projectId: ['', Validators.required],
@@ -68,6 +72,10 @@ export class AddToProjectPanelComponent implements OnChanges {
   });
 
   constructor() {
+    inject(ProjectPlanService)
+      .needsPlus$.pipe(takeUntilDestroyed())
+      .subscribe((needsPlus) => (this.needsPlus = needsPlus));
+
     this._isOpen$
       .pipe(
         distinctUntilChanged(),

@@ -1,17 +1,19 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { POSTHOG_PROJECT_TOKEN } from '../../secrets.constants';
+import { gatedProjectSecrets } from '../../secrets.constants';
 import { isDocumentId } from '../../library/library.helper';
 import { AnalyticsService } from '../../shared/analytics.service';
 import { errorMessage } from '../../shared/error.helper';
 import { projectJoinLinkResetEvent } from '../project-analytics.helper';
 import { ProjectMembershipService } from '../project-membership.service';
+import { projectPlanActions, projectPlanFeatures } from '../project-plan.constants';
+import { ProjectPlanService } from '../project-plan.service';
 import { ProjectError } from '../project.error';
 import { projectErrors } from '../projects.constants';
 
 export const resetProjectJoinLink = onCall<Afterword.Types.IResetProjectJoinLinkRequest, Promise<Afterword.Types.IResetProjectJoinLinkResponse>>(
-  { secrets: [POSTHOG_PROJECT_TOKEN], timeoutSeconds: 30 },
+  { secrets: gatedProjectSecrets, timeoutSeconds: 30 },
   async (request) => {
     const userId = request.auth?.uid;
 
@@ -24,6 +26,8 @@ export const resetProjectJoinLink = onCall<Afterword.Types.IResetProjectJoinLink
     if (!isDocumentId(projectId)) {
       throw new HttpsError('invalid-argument', projectErrors.PROJECT_ID_REQUIRED);
     }
+
+    await new ProjectPlanService().require(userId, projectPlanFeatures.TEAMS, projectPlanActions.RESET_JOIN_LINK, projectId);
 
     try {
       const token = await new ProjectMembershipService().resetJoinLink(userId, projectId);

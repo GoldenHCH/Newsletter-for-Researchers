@@ -1,5 +1,7 @@
 import { analyticsEvents } from '../shared/analytics.constants';
 import { IAnalyticsEvent } from '../shared/analytics.interfaces';
+import { IProjectPlanDecision } from './project-plan.interfaces';
+import { ProjectPlanAction, ProjectPlanFeature } from './project-plan.types';
 
 export function projectCreatedEvent(userId: string, projectId: string): IAnalyticsEvent {
   return { userId, event: analyticsEvents.PROJECT_CREATED, properties: { project_id: projectId } };
@@ -56,4 +58,24 @@ export function projectCommentAddedEvent(userId: string, projectId: string): IAn
 
 export function projectCommentDeletedEvent(userId: string, projectId: string): IAnalyticsEvent {
   return { userId, event: analyticsEvents.PROJECT_COMMENT_DELETED, properties: { project_id: projectId } };
+}
+
+export function projectPlanRefusedEvent(
+  userId: string,
+  action: ProjectPlanAction,
+  feature: ProjectPlanFeature,
+  decision: IProjectPlanDecision,
+  projectId?: string,
+): IAnalyticsEvent {
+  return {
+    userId,
+    event: analyticsEvents.PROJECT_PLAN_REFUSED,
+    properties: {
+      action,
+      feature,
+      tier: decision.tier,
+      plan_unread: decision.unread,
+      ...(projectId ? { project_id: projectId } : {}),
+    },
+  };
 }

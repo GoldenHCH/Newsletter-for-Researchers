@@ -1,7 +1,7 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { POSTHOG_PROJECT_TOKEN } from '../../secrets.constants';
+import { gatedProjectSecrets } from '../../secrets.constants';
 import { isDocumentId } from '../../library/library.helper';
 import { AnalyticsService } from '../../shared/analytics.service';
 import { errorMessage } from '../../shared/error.helper';
@@ -9,11 +9,13 @@ import { memberDisplayName } from '../project-access.helper';
 import { projectPaperAddedEvent } from '../project-analytics.helper';
 import { ProjectPaperService } from '../project-paper.service';
 import { cleanPaperNote } from '../project-text.helper';
+import { projectPlanActions, projectPlanFeatures } from '../project-plan.constants';
+import { ProjectPlanService } from '../project-plan.service';
 import { ProjectError } from '../project.error';
 import { projectErrors } from '../projects.constants';
 
 export const addProjectPaper = onCall<Afterword.Types.IAddProjectPaperRequest, Promise<Afterword.Types.IAddProjectPaperResponse>>(
-  { secrets: [POSTHOG_PROJECT_TOKEN], timeoutSeconds: 30 },
+  { secrets: gatedProjectSecrets, timeoutSeconds: 30 },
   async (request) => {
     const userId = request.auth?.uid;
 
@@ -38,6 +40,8 @@ export const addProjectPaper = onCall<Afterword.Types.IAddProjectPaperRequest, P
     if (note === null) {
       throw new HttpsError('invalid-argument', projectErrors.NOTE_INVALID);
     }
+
+    await new ProjectPlanService().require(userId, projectPlanFeatures.PROJECTS, projectPlanActions.ADD_PAPER, projectId);
 
     try {
       const author = { addedBy: userId, addedByName: memberDisplayName(request.auth?.token.name) };

@@ -328,8 +328,8 @@ describe("discovery metadata", () => {
     expect(rewrites).toContainEqual({ source: "/mcp", destination: "/api/mcp" });
     expect(rewrites).toContainEqual({ source: "/account/mcp", destination: "/api/mcp?account=1" });
     expect(rewrites).toContainEqual({ source: "/.well-known/oauth-protected-resource/account/mcp", destination: "/api/mcp?oauth=account-resource" });
-    // 13 since api/billing.js (the project is on Vercel Pro); a new function file is a deliberate choice.
-    expect(readdirSync(new URL("../api/", import.meta.url)).filter((file) => file.endsWith(".js"))).toHaveLength(13);
+    // 14 since api/billing.js and api/plan.js (the project is on Vercel Pro); a new function file is a deliberate choice.
+    expect(readdirSync(new URL("../api/", import.meta.url)).filter((file) => file.endsWith(".js"))).toHaveLength(14);
   });
 
   it("the build writes the discovery documents the handler serves, since Vercel won't rewrite /.well-known", async () => {

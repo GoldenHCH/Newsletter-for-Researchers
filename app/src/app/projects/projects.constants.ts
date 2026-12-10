@@ -152,6 +152,7 @@ export const humanProjectErrorCodes = [
   'functions/failed-precondition',
   'functions/resource-exhausted',
   'functions/unauthenticated',
+  'functions/unavailable',
 ] as const;
 
 export const badJoinLinkErrorCodes = [

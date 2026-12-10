@@ -116,6 +116,7 @@ function returns.
 | `project_paper_note_saved` | `setProjectPaperNote` | The member who added a paper saves their note on it | `project_id`, `has_note` |
 | `project_comment_added` | `addProjectComment` | A member comments on a paper in a project | `project_id` |
 | `project_comment_deleted` | `deleteProjectComment` | A comment's author, or the owner, deletes it | `project_id` |
+| `project_plan_refused` | `createProject`, `joinProject`, `addProjectPaper`, `setProjectPaperNote`, `addProjectComment`, `resetProjectJoinLink` | A projects action that adds something is refused for the reader's plan. Only with the plan gate on (`functions/src/projects/project-plan.constants.ts`); nothing is written and the action's own event is not sent | `action` (`create_project` \| `join_project` \| `add_paper` \| `set_paper_note` \| `add_comment` \| `reset_join_link`), `feature` (`projects` \| `teams`), `tier` (`starter`; null when the plan couldn't be read), `plan_unread` (the plan couldn't be read, so the action was refused as unavailable), `project_id` (not on `create_project` or `join_project`) |
 | `work_described` | `describeWork` | The app turns the reader's words into a note draft (welcome or Notes) | `saved` (the welcome flow saves it at once), `kind` |
 | `briefing_built` | `buildFirstBriefing`, `buildBriefingNow`, `weeklyBriefing` | A briefing build finishes for a reader | `trigger` (`first` \| `now` \| `weekly`), `status` (`ready` \| `failed` \| …), `emailed` (Resend accepted the briefing email), `note_source` (`first` only: `app` \| `mcp`) |
 
@@ -149,6 +150,7 @@ name is sent as a person property.
 | `welcome_text_copied` | `WelcomePageComponent.onCopied` | A welcome step's text (server URL, prompt, …) is copied | `key`, `assistant` |
 | `project_join_link_copied` | the project page | The owner copies the join link | `project_id` |
 | `project_copied_for_notion` | the project page | A member copies the project as Markdown to paste into Notion | `project_id`, `paper_count` |
+| `project_plus_link_clicked` | the Afterword Plus line on the Projects pages | A Starter reader follows the link to `/account#plan` from the line that stands in for the create, join and add controls | `place` (`projects` \| `project` \| `comments` \| `library` \| `join`) |
 
 `scripts/send.js` also sends a PostHog alias per new email: `email:<token>` →
 the reader's uid (see "Weekly email links" above). It is not an event.

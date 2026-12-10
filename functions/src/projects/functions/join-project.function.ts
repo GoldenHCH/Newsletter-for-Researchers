@@ -1,23 +1,27 @@
 import * as logger from 'firebase-functions/logger';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { POSTHOG_PROJECT_TOKEN } from '../../secrets.constants';
+import { gatedProjectSecrets } from '../../secrets.constants';
 import { AnalyticsService } from '../../shared/analytics.service';
 import { errorMessage } from '../../shared/error.helper';
 import { memberDisplayName } from '../project-access.helper';
 import { projectJoinedEvent } from '../project-analytics.helper';
 import { ProjectMembershipService } from '../project-membership.service';
+import { projectPlanActions, projectPlanFeatures } from '../project-plan.constants';
+import { ProjectPlanService } from '../project-plan.service';
 import { ProjectError } from '../project.error';
 import { projectErrors } from '../projects.constants';
 
 export const joinProject = onCall<Afterword.Types.IJoinProjectRequest, Promise<Afterword.Types.IJoinProjectResponse>>(
-  { secrets: [POSTHOG_PROJECT_TOKEN], timeoutSeconds: 30 },
+  { secrets: gatedProjectSecrets, timeoutSeconds: 30 },
   async (request) => {
     const userId = request.auth?.uid;
 
     if (!userId) {
       throw new HttpsError('unauthenticated', projectErrors.SIGN_IN);
     }
+
+    await new ProjectPlanService().require(userId, projectPlanFeatures.TEAMS, projectPlanActions.JOIN_PROJECT);
 
     try {
       const displayName = memberDisplayName(request.auth?.token.name);
