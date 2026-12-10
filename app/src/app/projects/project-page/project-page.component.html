@@ -1,0 +1,328 @@
+@if (isAccessLost) {
+  <aw-screen-toolbar [title]="copy.NO_ACCESS_TITLE" [backLink]="listRoute"></aw-screen-toolbar>
+  <section class="aw-empty" role="alert">
+    <p class="aw-empty-text">{{ copy.NO_ACCESS_TEXT }}</p>
+    <a mat-stroked-button class="aw-link-plain aw-empty-action" [routerLink]="listRoute">
+      <div class="aw-btn-content">
+        <mat-icon>groups</mat-icon>
+        <span>{{ copy.BACK_TO_PROJECTS }}</span>
+      </div>
+    </a>
+  </section>
+} @else if (loadError) {
+  <aw-screen-toolbar [title]="copy.PAGE_TITLE" [backLink]="listRoute"></aw-screen-toolbar>
+  <aw-alert-banner [message]="loadError"></aw-alert-banner>
+} @else if (!hasLoaded || !project) {
+  <aw-skeleton-list [count]="3" [label]="copy.LOADING"></aw-skeleton-list>
+} @else {
+  <aw-screen-toolbar [title]="project.name" [subtitle]="subtitle" [backLink]="listRoute">
+    <aw-copy-button
+      [text]="notionMarkdown"
+      [label]="copy.COPY_FOR_NOTION"
+      [isProminent]="true"
+      [disabled]="!hasLoadedPapers"
+      (copied)="onNotionCopied()"
+      (copyFailed)="onCopyFailed()"
+    ></aw-copy-button>
+  </aw-screen-toolbar>
+
+  @if (actionError) {
+    <div class="banner-gap">
+      <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
+    </div>
+  }
+
+  @if (infoMessage) {
+    <div class="banner-gap">
+      <aw-alert-banner kind="info" [message]="infoMessage" (dismissed)="infoMessage = ''"></aw-alert-banner>
+    </div>
+  }
+
+  <section class="section" aria-labelledby="members-kicker">
+    <p id="members-kicker" class="aw-kicker">{{ copy.MEMBERS_KICKER }}</p>
+    <ul class="members">
+      @for (member of members; track member.uid) {
+        <li class="member">
+          <div class="member-row">
+            <span class="member-name">
+              {{ member.displayName }}
+              @if (member.isOwner) {
+                <span class="member-tag">{{ copy.OWNER_LABEL }}</span>
+              }
+              @if (member.isYou) {
+                <span class="member-tag">{{ copy.YOU_LABEL }}</span>
+              }
+            </span>
+            @if (isOwner && !member.isYou && confirmingRemoveUid !== member.uid) {
+              <button mat-button type="button" class="member-action" (click)="onAskRemoveMember(member)">
+                {{ copy.REMOVE_MEMBER }}
+              </button>
+            }
+          </div>
+          @if (confirmingRemoveUid === member.uid) {
+            <div class="confirm">
+              <p class="confirm-text">{{ removeMemberQuestion(member) }}</p>
+              <div class="confirm-actions">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="confirm-yes"
+                  [disabled]="removingMemberUid === member.uid"
+                  (click)="onRemoveMember(member)"
+                >
+                  @if (removingMemberUid === member.uid) {
+                    <mat-spinner diameter="20"></mat-spinner>
+                  } @else {
+                    {{ copy.REMOVE_MEMBER_YES }}
+                  }
+                </button>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="removingMemberUid === member.uid"
+                  (click)="confirmingRemoveUid = null"
+                >
+                  {{ copy.CANCEL }}
+                </button>
+              </div>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+
+    @if (!isOwner) {
+      @if (isConfirmingLeave) {
+        <div class="confirm">
+          <p class="confirm-text">{{ copy.LEAVE_CONFIRM }}</p>
+          <div class="confirm-actions">
+            <button mat-stroked-button type="button" class="confirm-yes" [disabled]="isLeavingNow" (click)="onLeave()">
+              @if (isLeavingNow) {
+                <mat-spinner diameter="20"></mat-spinner>
+              } @else {
+                {{ copy.LEAVE_YES }}
+              }
+            </button>
+            <button mat-button type="button" [disabled]="isLeavingNow" (click)="isConfirmingLeave = false">
+              {{ copy.CANCEL }}
+            </button>
+          </div>
+        </div>
+      } @else {
+        <button mat-button type="button" class="leave-button" (click)="isConfirmingLeave = true">
+          <div class="aw-btn-content">
+            <mat-icon>logout</mat-icon>
+            <span>{{ copy.LEAVE }}</span>
+          </div>
+        </button>
+      }
+    }
+  </section>
+
+  @if (isOwner) {
+    <section class="section" aria-labelledby="invite-kicker">
+      <p id="invite-kicker" class="aw-kicker">{{ copy.INVITE_KICKER }}</p>
+      <p class="section-text">{{ copy.INVITE_TEXT }}</p>
+      @if (joinLink) {
+        <p class="join-link">{{ joinLink }}</p>
+      } @else if (joinLinkError) {
+        <p class="section-text section-text--error" role="alert">{{ copy.JOIN_LINK_ERROR }}</p>
+      } @else {
+        <p class="section-text section-text--muted" role="status">{{ copy.JOIN_LINK_LOADING }}</p>
+      }
+      @if (joinLink || joinLinkError) {
+        <div class="invite-actions">
+          @if (joinLink) {
+            <aw-copy-button
+              [text]="joinLink"
+              [label]="copy.COPY_JOIN_LINK"
+              [isProminent]="true"
+              (copied)="onJoinLinkCopied()"
+              (copyFailed)="onCopyFailed()"
+            ></aw-copy-button>
+          }
+          @if (!isConfirmingReset) {
+            <button mat-button type="button" (click)="isConfirmingReset = true">
+              <div class="aw-btn-content">
+                <mat-icon>autorenew</mat-icon>
+                <span>{{ copy.RESET_LINK }}</span>
+              </div>
+            </button>
+          }
+        </div>
+        @if (isConfirmingReset) {
+          <div class="confirm">
+            <p class="confirm-text">{{ copy.RESET_CONFIRM }}</p>
+            <div class="confirm-actions">
+              <button mat-stroked-button type="button" class="confirm-yes" [disabled]="isResetting" (click)="onResetLink()">
+                @if (isResetting) {
+                  <mat-spinner diameter="20"></mat-spinner>
+                } @else {
+                  {{ copy.RESET_YES }}
+                }
+              </button>
+              <button mat-button type="button" [disabled]="isResetting" (click)="isConfirmingReset = false">
+                {{ copy.CANCEL }}
+              </button>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  }
+
+  <section class="section section--papers" aria-labelledby="papers-kicker">
+    <p id="papers-kicker" class="aw-kicker">{{ copy.PAPERS_KICKER }}</p>
+
+    @if (!hasLoadedPapers) {
+      <aw-skeleton-list [count]="2" [label]="copy.LOADING"></aw-skeleton-list>
+    } @else if (papers.length === 0) {
+      <section class="aw-empty papers-empty">
+        <h2 class="aw-empty-title">{{ copy.EMPTY_TITLE }}</h2>
+        <p class="aw-empty-text">{{ copy.EMPTY_TEXT }}</p>
+        <a mat-stroked-button class="aw-link-plain aw-empty-action" [routerLink]="libraryRoute">
+          <div class="aw-btn-content">
+            <mat-icon>bookmarks</mat-icon>
+            <span>{{ copy.EMPTY_LINK }}</span>
+          </div>
+        </a>
+      </section>
+    } @else {
+      <ul class="aw-card-grid">
+        @for (paper of papers; track paper.id) {
+          <li>
+            <mat-card class="aw-card" appearance="outlined">
+              <mat-card-content>
+                <p class="item-meta">
+                  <span class="item-kind">
+                    <mat-icon class="item-kind-icon" aria-hidden="true">{{ kindIcons[paper.kind] }}</mat-icon>
+                    {{ kindNames[paper.kind] }}
+                  </span>
+                  @if (byline(paper)) {
+                    <span class="item-meta-item">{{ byline(paper) }}</span>
+                  }
+                </p>
+                <h3 class="item-heading">
+                  @if (paper.url) {
+                    <a class="item-title" [href]="paper.url" target="_blank" rel="noopener">{{ paper.title }}</a>
+                  } @else {
+                    <span class="item-title">{{ paper.title }}</span>
+                  }
+                </h3>
+                <p class="added-by">
+                  {{ copy.ADDED_BY }} {{ paper.addedByName }}
+                  @if (addedOn(paper)) {
+                    <span class="item-meta-item">{{ addedOn(paper) }}</span>
+                  }
+                </p>
+
+                @if (editingItemId === paper.id) {
+                  <div class="note-edit">
+                    <mat-form-field appearance="outline" class="note-field">
+                      <mat-label>{{ copy.NOTE_LABEL }}</mat-label>
+                      <textarea matInput [formControl]="noteControl" rows="3"></textarea>
+                      <mat-hint>{{ copy.NOTE_HINT }}</mat-hint>
+                      @if (noteControl.hasError('maxlength')) {
+                        <mat-error>{{ copy.NOTE_TOO_LONG }}</mat-error>
+                      }
+                    </mat-form-field>
+                    <div class="confirm-actions">
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        class="confirm-yes"
+                        [disabled]="noteControl.invalid || savingNoteItemId === paper.id"
+                        (click)="onSaveNote(paper)"
+                      >
+                        @if (savingNoteItemId === paper.id) {
+                          <mat-spinner diameter="20"></mat-spinner>
+                        } @else {
+                          {{ copy.SAVE_NOTE }}
+                        }
+                      </button>
+                      <button mat-button type="button" [disabled]="savingNoteItemId === paper.id" (click)="onCancelNote()">
+                        {{ copy.CANCEL }}
+                      </button>
+                    </div>
+                  </div>
+                } @else if (paper.note) {
+                  <p class="paper-note">{{ paper.note }}</p>
+                }
+
+                <div class="item-footer">
+                  <button mat-button type="button" class="footer-button" (click)="onOpenThread(paper)">
+                    <div class="aw-btn-content">
+                      <mat-icon>forum</mat-icon>
+                      <span>{{ commentLabel(paper.commentCount) }}</span>
+                    </div>
+                  </button>
+                  <div class="footer-actions">
+                    @if (canEditNote(paper) && editingItemId !== paper.id) {
+                      <button mat-button type="button" class="footer-button" (click)="onEditNote(paper)">
+                        <div class="aw-btn-content">
+                          <mat-icon>edit</mat-icon>
+                          <span>{{ paper.note ? copy.EDIT_NOTE : copy.ADD_NOTE }}</span>
+                        </div>
+                      </button>
+                    }
+                    @if (canRemovePaper(paper) && confirmingRemoveItemId !== paper.id) {
+                      <button
+                        mat-button
+                        type="button"
+                        class="footer-button remove-button"
+                        (click)="confirmingRemoveItemId = paper.id ?? null"
+                      >
+                        <div class="aw-btn-content">
+                          <mat-icon>remove_circle_outline</mat-icon>
+                          <span>{{ copy.REMOVE_PAPER }}</span>
+                        </div>
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                @if (canRemovePaper(paper) && confirmingRemoveItemId === paper.id) {
+                  <div class="confirm confirm--paper">
+                    <p class="confirm-text">{{ removePaperText(paper.commentCount) }}</p>
+                    <div class="confirm-actions">
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        class="confirm-yes"
+                        [disabled]="isRemovingPaper(paper)"
+                        (click)="onRemovePaper(paper)"
+                      >
+                        @if (isRemovingPaper(paper)) {
+                          <mat-spinner diameter="20"></mat-spinner>
+                        } @else {
+                          {{ copy.REMOVE_PAPER_YES }}
+                        }
+                      </button>
+                      <button
+                        mat-button
+                        type="button"
+                        [disabled]="isRemovingPaper(paper)"
+                        (click)="confirmingRemoveItemId = null"
+                      >
+                        {{ copy.CANCEL }}
+                      </button>
+                    </div>
+                  </div>
+                }
+              </mat-card-content>
+            </mat-card>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <aw-comments-panel
+    [open]="isThreadOpen"
+    [projectId]="projectId"
+    [paper]="threadPaper"
+    [currentUid]="uid"
+    [isOwner]="isOwner"
+    (closed)="onCloseThread()"
+  ></aw-comments-panel>
+}

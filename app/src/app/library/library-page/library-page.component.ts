@@ -7,6 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { RouterLink } from '@angular/router';
 
+import { AddToProjectPanelComponent } from '../../projects/add-to-project-panel/add-to-project-panel.component';
 import { AlertBannerComponent } from '../../shared/components/alert-banner/alert-banner.component';
 import { ScreenToolbarComponent } from '../../shared/components/screen-toolbar/screen-toolbar.component';
 import { SkeletonListComponent } from '../../shared/components/skeleton-list/skeleton-list.component';
@@ -24,6 +25,7 @@ type ILibraryItem = Afterword.Firestore.Library.ILibraryItem;
   selector: 'aw-library-page',
   standalone: true,
   imports: [
+    AddToProjectPanelComponent,
     AlertBannerComponent,
     MatButtonModule,
     MatCardModule,
@@ -56,6 +58,8 @@ export class LibraryPageComponent {
   public loadError = '';
   public actionError = '';
   public removingItemIds = new Set<string>();
+  public addToProjectItem: ILibraryItem | null = null;
+  public isAddToProjectOpen = false;
 
   constructor() {
     this._loadingService.show();
@@ -105,6 +109,15 @@ export class LibraryPageComponent {
     } else {
       event.source.select();
     }
+  }
+
+  public onOpenAddToProject(item: ILibraryItem): void {
+    this.addToProjectItem = item;
+    this.isAddToProjectOpen = true;
+  }
+
+  public onCloseAddToProject(): void {
+    this.isAddToProjectOpen = false;
   }
 
   public isRemoving(item: ILibraryItem): boolean {

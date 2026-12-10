@@ -54,4 +54,86 @@ declare namespace Afterword.Types {
     items: number;
     briefings: number;
   }
+
+  interface ICreateProjectRequest {
+    name: string;
+  }
+
+  interface ICreateProjectResponse {
+    projectId: string;
+  }
+
+  interface IJoinProjectRequest {
+    token: string;
+  }
+
+  interface IJoinProjectResponse {
+    projectId: string;
+    alreadyMember: boolean;
+  }
+
+  interface ILeaveProjectRequest {
+    projectId: string;
+  }
+
+  interface ILeaveProjectResponse {}
+
+  interface IRemoveProjectMemberRequest {
+    projectId: string;
+    userId: string;
+  }
+
+  interface IRemoveProjectMemberResponse {}
+
+  interface IResetProjectJoinLinkRequest {
+    projectId: string;
+  }
+
+  interface IResetProjectJoinLinkResponse {
+    token: string;
+  }
+
+  interface IAddProjectPaperRequest {
+    projectId: string;
+    libraryItemId: string;
+    note?: string;
+  }
+
+  interface IAddProjectPaperResponse {
+    itemId: string;
+    added: boolean;
+  }
+
+  interface IRemoveProjectPaperRequest {
+    projectId: string;
+    itemId: string;
+  }
+
+  interface IRemoveProjectPaperResponse {}
+
+  interface ISetProjectPaperNoteRequest {
+    projectId: string;
+    itemId: string;
+    note: string;
+  }
+
+  interface ISetProjectPaperNoteResponse {}
+
+  interface IAddProjectCommentRequest {
+    projectId: string;
+    itemId: string;
+    text: string;
+  }
+
+  interface IAddProjectCommentResponse {
+    commentId: string;
+  }
+
+  interface IDeleteProjectCommentRequest {
+    projectId: string;
+    itemId: string;
+    commentId: string;
+  }
+
+  interface IDeleteProjectCommentResponse {}
 }

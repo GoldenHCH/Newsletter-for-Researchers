@@ -65,22 +65,30 @@
                   <p class="item-why">{{ item.whyThis }}</p>
                   <div class="item-footer">
                     <p class="item-saved">{{ copy.SAVED_ON }} {{ formatDate(item.savedAt) }}</p>
-                    <button
-                      mat-button
-                      type="button"
-                      class="remove-button"
-                      [disabled]="isRemoving(item)"
-                      (click)="onRemove(item)"
-                    >
-                      @if (isRemoving(item)) {
-                        <mat-spinner diameter="20"></mat-spinner>
-                      } @else {
+                    <div class="item-actions">
+                      <button mat-button type="button" class="project-button" (click)="onOpenAddToProject(item)">
                         <div class="aw-btn-content">
-                          <mat-icon>bookmark_remove</mat-icon>
-                          <span>{{ copy.REMOVE_BUTTON }}</span>
+                          <mat-icon>group_add</mat-icon>
+                          <span>{{ copy.ADD_TO_PROJECT_BUTTON }}</span>
                         </div>
-                      }
-                    </button>
+                      </button>
+                      <button
+                        mat-button
+                        type="button"
+                        class="remove-button"
+                        [disabled]="isRemoving(item)"
+                        (click)="onRemove(item)"
+                      >
+                        @if (isRemoving(item)) {
+                          <mat-spinner diameter="20"></mat-spinner>
+                        } @else {
+                          <div class="aw-btn-content">
+                            <mat-icon>bookmark_remove</mat-icon>
+                            <span>{{ copy.REMOVE_BUTTON }}</span>
+                          </div>
+                        }
+                      </button>
+                    </div>
                   </div>
                 </mat-card-content>
               </mat-card>
@@ -91,3 +99,9 @@
     }
   }
 }
+
+<aw-add-to-project-panel
+  [open]="isAddToProjectOpen"
+  [item]="addToProjectItem"
+  (closed)="onCloseAddToProject()"
+></aw-add-to-project-panel>
