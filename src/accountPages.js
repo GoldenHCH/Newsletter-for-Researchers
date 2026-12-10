@@ -5,7 +5,8 @@ import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 import { MAX_MULTIPLIER, inviteUrl, multiplier, scaled } from "./referrals.js";
-import { CALL_DAYS, PLUS, TIER_NAMES, TRIAL_DAYS, starterLimits } from "./plan.js";
+import { CALL_DAYS, PLUS, PLUS_STATUSES, SUBSCRIPTION_PLANS, TIER_NAMES, TRIAL_DAYS, starterLimits } from "./plan.js";
+import { PERK_MONTHS, priceText } from "./billing.js";
 import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
@@ -204,19 +205,55 @@ export function planReason(plan) {
   return `You’re on ${TIER_NAMES.starter}.${ended ? ` ${ended}` : ""} ${TIER_NAMES.plus} raises your assistant’s limits to ${planLimitsText(PLUS)}.`;
 }
 
-// PLAN ACTIONS: where the subscribe and manage-billing buttons go. The
-// billing change fills this in (subscribe on Starter, manage billing with a
-// subscription); until then it adds nothing to the page.
-export function planActions(plan) {
-  void plan;
-  return "";
+// The three ways to pay for Afterword Plus (src/billing.js), as the plan
+// card names them.
+const PLAN_CHOICES = {
+  monthly: { name: "Monthly", button: "Subscribe monthly", perk: "monthly subscription" },
+  quarterly: { name: "Every 3 months", button: "Subscribe every 3 months", perk: "3-month subscription" },
+  annual: { name: "Yearly", button: "Subscribe yearly", perk: "yearly subscription" },
+};
+const months = (n) => `${n} ${n === 1 ? "month" : "months"}`;
+
+// PLAN ACTIONS: the subscribe and Manage billing buttons (api/billing.js).
+// billing: null (nothing shown), or { configured: STRIPE_SECRET_KEY and
+// STRIPE_WEBHOOK_SECRET are set, done: back from Checkout (?billing=done),
+// error: Checkout or the portal couldn't be opened (?billing=error), perk:
+// the reader's Claude Pro perk from the billing store, or null }.
+// Subscribed (a live status): Manage billing. Otherwise the three choices,
+// each its own form, with the perk line where the reader can still earn it.
+// The reviewer's account is always on Plus and gets neither.
+export function planActions(plan, billing = null) {
+  if (!billing) return "";
+  const lines = [];
+  if (billing.done) lines.push(`<p class="next">Thanks for subscribing. Your plan may take a moment to show here: reload the page in a minute if it hasn’t changed.</p>`);
+  if (billing.error) lines.push(`<p class="next">We couldn’t open the payment page just now. Try again in a few minutes.</p>`);
+  if (billing.perk && !billing.perk.sentAt) lines.push(`<p class="meta">${escapeHtml(`Your ${months(billing.perk.months)} of Claude Pro will be emailed to you.`)}</p>`);
+  if (!billing.configured || plan.reason === "reviewer") return lines.join("\n");
+  const terms = "It renews until you cancel it. You can cancel any time in Manage billing.";
+  if (plan.subscription && PLUS_STATUSES.includes(plan.subscription.status)) {
+    lines.push(`<form method="post" action="/billing/portal"><button class="linkbutton" type="submit">Manage billing</button></form>
+<p class="meta">${escapeHtml(`${terms} Change your plan, card or invoices there too.`)}</p>`);
+    return lines.join("\n");
+  }
+  const choices = SUBSCRIPTION_PLANS.map((key) => {
+    const choice = PLAN_CHOICES[key];
+    const perk = !billing.perk && PERK_MONTHS[key] ? ` Your first ${choice.perk} also brings ${months(PERK_MONTHS[key])} of Claude Pro, which we email to you.` : "";
+    return `<li><h2>${escapeHtml(choice.name)}</h2><p class="meta">${escapeHtml(`${priceText(key)}, in US dollars.${perk}`)}</p>
+<form method="post" action="/billing/checkout">${hidden("plan", key)}<button class="linkbutton" type="submit">${escapeHtml(choice.button)}</button></form></li>`;
+  });
+  lines.push(`<p>${escapeHtml(`Subscribe to ${TIER_NAMES.plus} and pay with Stripe. ${terms}`)}</p>
+<ul class="papers">
+${choices.join("\n")}
+</ul>`);
+  return lines.join("\n");
 }
 
-// "Your plan" (/account#plan): the tier, why, and the limits now.
-export function planBlock(plan) {
+// "Your plan" (/account#plan): the tier, why, and the limits now, then the
+// billing actions when billing is passed.
+export function planBlock(plan, billing = null) {
   if (!plan?.paywall) return "";
   const vets = plan.limits.vetsPerDay ? "" : ` Reading papers in full is part of ${TIER_NAMES.plus}.`;
-  const actions = planActions(plan);
+  const actions = planActions(plan, billing);
   return `<h2 class="title" id="plan">Your plan: ${escapeHtml(TIER_NAMES[plan.tier])}</h2>
 <p>${escapeHtml(planReason(plan))}</p>
 <p class="meta">${escapeHtml(`Your assistant’s limits now: ${planLimitsText(plan.limits)}.${vets}`)}</p>${actions ? `\n${actions}` : ""}`;
@@ -304,7 +341,8 @@ function planMeetingBlock(invite, meet, plan) {
 // deployment's origin, for the invite link. serverUrl: this deployment's /mcp.
 // meet: the link that books a call (/meet), or null. plan: the reader's plan
 // (src/plan.js) when PAYWALL_START is set, else null and the page reads as
-// before plans.
+// before plans. billing: what the plan card's billing actions need (see
+// planActions), or null for none.
 export function renderAccountPage({
   email,
   account,
@@ -318,6 +356,7 @@ export function renderAccountPage({
   serverUrl = resourceUrl(PRODUCTION_ORIGIN),
   meet = null,
   plan = null,
+  billing = null,
 }) {
   const list = follows.length
     ? `<ul class="papers">
@@ -343,7 +382,7 @@ ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
 ${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
 ${notesBlock(connector)}
-${plan?.paywall ? `${planBlock(plan)}\n` : ""}${meetingBlock(invite, meet, plan)}
+${plan?.paywall ? `${planBlock(plan, billing)}\n` : ""}${meetingBlock(invite, meet, plan)}
 ${inviteBlock(invite, origin, plan)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
@@ -373,7 +412,7 @@ export const PRIVACY_DESCRIPTION =
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export const PRIVACY_UPDATED = "7 December 2026";
+export const PRIVACY_UPDATED = "9 December 2026";
 
 // appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
 // through the app's searchPapers function (Paperclip, then OpenAlex if it
@@ -455,6 +494,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
 <li>if you connect an AI assistant: the notes it saves, stored in the Afterword app’s database (Google Firebase) with the notes you add in the app, kept until you delete them one by one on your account page or in the app, and whether you’ve paused saving. Notes saved by an earlier version of Afterword may still sit in our older database, which your account page and your assistant no longer reach; write to us and we’ll delete them;</li>
 <li>your invite code, made when you first see it on your account page. If someone joins through your link, we store that they did, whether they’ve used Afterword in their assistant yet, and a one-way hash of their email address with dots and “+” tags removed, so one inbox counts once. You see only how many joined, never who. If you joined through someone’s link, the same row records that.</li>
+<li>if you subscribe to ${TIER_NAMES.plus}: your Stripe customer and subscription IDs, which plan you chose, its status and when it renews, and, when your first purchase brings months of Claude Pro, that they are owed and when we sent them. Never your card or bank details;</li>
 <li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>
@@ -494,7 +534,8 @@ ${
 <li>making an account: how you signed up, how many papers you followed, whether you came through an invite, and when that invite is counted for the person who sent it;</li>
 <li>each time your assistant uses Afterword: which tool it called, whether it worked, how long it took, which assistant app and version it was, and counts such as how many papers came back. When an assistant first opens a connection or asks which tools Afterword has, that is recorded too, with the app’s name and version;</li>
 <li>connecting or disconnecting an assistant, declining to connect one, pausing saving, and deleting a note on your account page;</li>
-<li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps;</li>
+<li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps, and which plan you are on and why;</li>
+<li>subscribing to ${TIER_NAMES.plus}: opening the payment page (which plan you picked), opening Manage billing, your subscription starting, changing or ending (its plan and status), and months of Claude Pro being owed and sent. Never your email address, card details or Stripe IDs;</li>
 <li>answering or skipping “What are you working on now?”;</li>
 <li>the weekly email: that one was written for you and how many ideas it held, each paper link you open (its kind and place in the email) and unsubscribing;</li>
 <li>paper cards: asking your assistant to vet a paper and how that request started, whether a card was made (or the reason it wasn’t), a card being emailed to you, opening a card’s page, reporting something wrong on a card and stopping card emails. Never the paper, its quotes, your notes or what you wrote in a report;</li>
@@ -514,6 +555,7 @@ ${
 <li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, and writes paper cards from a paper’s text and your saved notes, never your email address.</li>
 <li><strong>Paperclip</strong> receives the search phrases made from your notes${appSearch ? " and from your assistant’s searches" : ""}, never your email address.</li>
 <li><strong>PostHog</strong> receives ${posthogGets.join("; ")}.</li>
+<li><strong>Stripe</strong> takes payment if you subscribe to ${TIER_NAMES.plus}. It receives your email address and the payment details you enter on its checkout page, which Afterword never sees or stores. Stripe renews your subscription until you cancel it, and its billing page, opened from Manage billing on your account page, is where you cancel, change plan or card, and see invoices.</li>
 <li><strong>Resend</strong> sends the weekly emails, app briefings and card emails, and the “Something on this card is wrong” reports to Afterword.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>

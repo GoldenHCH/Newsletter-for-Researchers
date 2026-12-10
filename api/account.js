@@ -7,7 +7,8 @@ import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
-import { fallbackPlan, paywallOn, planFor } from "../src/plan.js";
+import { billingConfigured, defaultBillingStore } from "../src/billing.js";
+import { fallbackPlan, paywallOn, planFor, planProps } from "../src/plan.js";
 import { escapeHtml } from "../src/site.js";
 import { MEET_FROM, defaultReferralStore, isCode, meetPath, meetingUrl, refCookie } from "../src/referrals.js";
 import { defaultVetStore, isToken } from "../src/vetStore.js";
@@ -99,8 +100,15 @@ import {
 // Every POST must come from this site (src/accounts.js sameOriginPost):
 // wrong and stop answer 403 otherwise.
 //
+// The plan card (PAYWALL_START set) also carries the billing actions
+// (src/accountPages.js planActions, api/billing.js): subscribe or Manage
+// billing when STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set, a line
+// for ?billing=done (back from Checkout) or ?billing=error, and the reader's
+// Claude Pro perk while it is owed (src/billing.js).
+//
 // PostHog (docs/analytics/events.md), keyed by the reader's uid and sent
-// without waiting: account_viewed (counts only), note_deleted,
+// without waiting: account_viewed (counts, and with PAYWALL_START set the
+// reader's tier and reason), note_deleted,
 // note_saving_changed and connector_disconnected for the connector controls.
 // An invite link opened sends invite_link_opened with no reader. The card
 // routes send vet_card_opened, vet_card_wrong_reported and
@@ -127,6 +135,7 @@ export function createHandler({
   env = process.env,
   analytics = trackLater,
   vet = () => defaultVetStore(env),
+  billing = () => defaultBillingStore(env),
   notify = (message) => sendWithResend(message, { env: { ...env, EMAIL_FROM: CARD_SENDER } }),
 } = {}) {
   const report = (event) => {
@@ -236,6 +245,23 @@ export function createHandler({
       console.error(`[account] plan: ${err.message}`);
       return fallbackPlan(userId, { env });
     }
+  }
+
+  // What the plan card's billing actions need (src/accountPages.js
+  // planActions), only with the plan card shown. The perk is null when it
+  // can't be read (before migration 014), so the rest still shows.
+  async function billingCard(userId, plan, query) {
+    if (!plan?.paywall) return null;
+    const configured = billingConfigured(env);
+    let perk = null;
+    if (configured) {
+      try {
+        perk = await billing().perk(userId);
+      } catch (err) {
+        console.error(`[account] perk: ${err.message}`);
+      }
+    }
+    return { configured, done: query?.billing === "done", error: query?.billing === "error", perk };
   }
 
   async function connectorAction(userId, body) {
@@ -430,6 +456,7 @@ export function createHandler({
       const card = await connector(user.user_id);
       const invited = await invite(user.user_id);
       const readerPlan = await plan(user.user_id);
+      const billed = await billingCard(user.user_id, readerPlan, req.query);
       readerEvent(user.user_id, "account_viewed", {
         follow_count: follows.length,
         subscribed: Boolean(account) && !account.unsubscribed_at,
@@ -438,6 +465,7 @@ export function createHandler({
         saving_paused: card ? Boolean(card.paused) : null,
         invites_counted: invited ? invited.counted : null,
         met: invited ? Boolean(invited.met) : null,
+        ...planProps(readerPlan, env),
       });
       return send(res, 200, {
         html: renderAccountPage({
@@ -453,6 +481,7 @@ export function createHandler({
           serverUrl: resourceUrl(connectorOrigin(req, env)),
           meet: meetingUrl(env) ? meetPath("account") : null,
           plan: readerPlan,
+          billing: billed,
         }),
         headers: NO_FRAME,
       });

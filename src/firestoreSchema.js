@@ -22,6 +22,9 @@ export const COLLECTIONS = {
   scans: "scans",
   clicks: "clicks",
   emailClicks: "emailClicks",
+  stripeCustomers: "stripeCustomers",
+  stripeEvents: "stripeEvents",
+  perks: "perks",
 };
 
 // The collections that carry an expireAt TTL field.

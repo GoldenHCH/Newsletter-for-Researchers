@@ -25,6 +25,8 @@
     "request:ready": "node scripts/request-ready.js",
     "meeting": "node scripts/meeting.js",
     "review": "node scripts/review.js",
+    "stripe:setup": "node scripts/stripe-setup.js",
+    "perk": "node scripts/perk.js",
     "mcp": "node mcp/server.js"
   },
   "dependencies": {
@@ -40,6 +42,7 @@
     "pdfkit": "^0.17.2",
     "posthog-node": "^5.21.2",
     "qrcode": "^1.5.4",
+    "stripe": "^23.3.0",
     "zod": "^3.25.76"
   },
   "engines": {
