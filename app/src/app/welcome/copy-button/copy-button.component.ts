@@ -16,6 +16,7 @@ export class CopyButtonComponent {
   @Input({ required: true }) public text = '';
   @Input({ required: true }) public label = '';
   @Input() public isProminent = false;
+  @Input() public disabled = false;
   @Output() public readonly copied = new EventEmitter<void>();
   @Output() public readonly copyFailed = new EventEmitter<void>();
 
@@ -29,6 +30,10 @@ export class CopyButtonComponent {
   }
 
   public async onCopy(): Promise<void> {
+    if (this.disabled) {
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(this.text);
       this.isCopied = true;

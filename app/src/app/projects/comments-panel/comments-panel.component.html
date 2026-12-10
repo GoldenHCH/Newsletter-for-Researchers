@@ -1,0 +1,70 @@
+<aw-side-panel [open]="open" [title]="copy.TITLE" [closable]="!isSubmitting" (closed)="onClose()">
+  @if (paper) {
+    <p class="thread-paper">{{ paper.title }}</p>
+  }
+
+  @if (loadError) {
+    <aw-alert-banner [message]="loadError"></aw-alert-banner>
+  } @else if (!hasLoaded) {
+    <aw-skeleton-list [count]="2" [label]="copy.LOADING"></aw-skeleton-list>
+  } @else {
+    @if (comments.length === 0) {
+      <p class="thread-empty">{{ copy.EMPTY }}</p>
+    } @else {
+      <ol class="thread">
+        @for (comment of comments; track comment.id) {
+          <li class="comment">
+            <p class="comment-meta">
+              <span class="comment-author">{{ comment.authorName }}</span>
+              @if (commentDate(comment)) {
+                <span class="comment-date">{{ commentDate(comment) }}</span>
+              }
+            </p>
+            <p class="comment-text">{{ comment.text }}</p>
+            @if (canDelete(comment)) {
+              <button
+                mat-button
+                type="button"
+                class="comment-delete"
+                [disabled]="isDeleting(comment)"
+                (click)="onDelete(comment)"
+              >
+                @if (isDeleting(comment)) {
+                  <mat-spinner diameter="18"></mat-spinner>
+                } @else {
+                  {{ copy.DELETE_BUTTON }}
+                }
+              </button>
+            }
+          </li>
+        }
+      </ol>
+    }
+
+    <form class="comment-form" [formGroup]="form" (ngSubmit)="onSubmit()">
+      <mat-form-field appearance="outline" class="comment-field">
+        <mat-label>{{ copy.TEXT_LABEL }}</mat-label>
+        <textarea matInput formControlName="text" rows="3"></textarea>
+        @if (form.controls.text.hasError('maxlength')) {
+          <mat-error>{{ copy.TEXT_TOO_LONG }}</mat-error>
+        } @else if (form.controls.text.hasError('required')) {
+          <mat-error>{{ copy.TEXT_REQUIRED }}</mat-error>
+        }
+      </mat-form-field>
+
+      @if (actionError) {
+        <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
+      }
+
+      <div class="comment-actions">
+        <button mat-flat-button type="submit" class="comment-submit" [disabled]="form.invalid || isSubmitting">
+          @if (isSubmitting) {
+            <mat-spinner diameter="20"></mat-spinner>
+          } @else {
+            {{ copy.ADD_BUTTON }}
+          }
+        </button>
+      </div>
+    </form>
+  }
+</aw-side-panel>

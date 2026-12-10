@@ -1,0 +1,13 @@
+.joining {
+  display: flex;
+  align-items: center;
+  gap: var(--aw-space-3);
+  max-width: var(--aw-column);
+  padding: var(--aw-space-5) 0;
+}
+
+.joining-text {
+  margin: 0;
+  font-size: var(--aw-text-base);
+  color: var(--aw-theme--text-muted);
+}

@@ -15,6 +15,7 @@ export const libraryCopy = {
   LOAD_ERROR: "We couldn't load your library. Check your connection and refresh.",
   REMOVE_ERROR: "We couldn't remove that item. Please try again.",
   REMOVE_BUTTON: 'Remove',
+  ADD_TO_PROJECT_BUTTON: 'Add to project',
   OTHER_GROUP: 'Other saves',
   ET_AL: 'et al.',
 } as const;

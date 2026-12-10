@@ -28,6 +28,10 @@ export const routes: Routes = [
         loadChildren: () => import('./briefings/briefings.routes').then((module) => module.briefingsRoutes),
       },
       { path: 'library', loadChildren: () => import('./library/library.routes').then((module) => module.libraryRoutes) },
+      {
+        path: 'projects',
+        loadChildren: () => import('./projects/projects.routes').then((module) => module.projectsRoutes),
+      },
       { path: '', pathMatch: 'full', redirectTo: 'notes' },
     ],
   },

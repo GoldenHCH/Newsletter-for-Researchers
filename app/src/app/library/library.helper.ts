@@ -21,7 +21,7 @@ export function groupByNote(items: ILibraryItem[], filter: ILibraryFilter): ILib
   return otherGroup ? [...noteGroups, otherGroup] : noteGroups;
 }
 
-export function formatByline(item: ILibraryItem): string {
+export function formatByline(item: Pick<ILibraryItem, 'kind' | 'authors' | 'sourceHandle'>): string {
   if (item.kind === 'post' && item.sourceHandle) {
     return `@${item.sourceHandle.replace(/^@/, '')}`;
   }

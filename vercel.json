@@ -129,6 +129,18 @@
     {
       "source": "/library",
       "destination": "/"
+    },
+    {
+      "source": "/projects",
+      "destination": "/"
+    },
+    {
+      "source": "/projects/join/:token",
+      "destination": "/"
+    },
+    {
+      "source": "/projects/:id",
+      "destination": "/"
     }
   ],
   "redirects": [

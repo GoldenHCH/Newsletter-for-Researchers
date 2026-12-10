@@ -16,7 +16,7 @@
     "reviewer:dry": "node dist/seed/reviewer-dry-run.js",
     "reviewer:seed": "node dist/seed/reviewer-seed-live.js",
     "reviewer:off": "node dist/seed/reviewer-seed-live.js --off",
-    "test": "node --test dist/find/services/*.test.js dist/brief/*.test.js dist/notes/*.test.js dist/library/*.test.js dist/mcp/*.test.js dist/seed/services/*.test.js dist/shared/*.test.js"
+    "test": "node --test dist/find/services/*.test.js dist/brief/*.test.js dist/notes/*.test.js dist/library/*.test.js dist/mcp/*.test.js dist/seed/services/*.test.js dist/shared/*.test.js dist/projects/*.test.js"
   },
   "dependencies": {
     "firebase-admin": "14.5.0",
