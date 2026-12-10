@@ -4,6 +4,7 @@ import { accountMcpUrl, claudeInstallUrl, connectGuides, cursorInstallUrl } from
 import { CALLS_PER_HOUR } from "./connector.js";
 import { PRODUCTION_ORIGIN, resourceUrl } from "./oauth.js";
 import { VETS_PER_DAY } from "./vet.js";
+import { PLUS, STARTER, TIER_NAMES, paywallOn } from "./plan.js";
 import { socialTags } from "./indexPage.js";
 
 // /connect (public/connect.html, written by scripts/build-site.js): how to add
@@ -186,14 +187,23 @@ ${sections}
 // doesn't arrive, the tools don't show up, a limit is hit or the person wants
 // the daily sync off. The Claude Connectors Directory asks a listing's
 // documentation to say how to troubleshoot (policy 3C); the listing points
-// here. The limits come from the code that enforces them.
+// here. The limits come from the code that enforces them; with the paywall
+// on (PAYWALL_START, src/plan.js) they are each plan's.
 export const TROUBLE_ID = "trouble";
-function troubleshooting() {
+export function limitsHelp(paywall = false) {
+  if (!paywall) return `Each account gets ${CALLS_PER_HOUR} paper searches an hour and ${VETS_PER_DAY} new paper vets a day. The tool says when to try again.`;
+  return (
+    `On ${TIER_NAMES.starter}, an account gets ${STARTER.callsPerHour} paper searches an hour, ${STARTER.notesPerDay} notes a day and ${STARTER.openNotes} open notes, and invites raise them. ` +
+    `${TIER_NAMES.plus} gets ${PLUS.callsPerHour} paper searches an hour, ${PLUS.notesPerDay} notes a day, ${PLUS.openNotes} open notes and ${PLUS.vetsPerDay} new paper vets a day. ` +
+    `The tool says when to try again, and <a href="/account#plan">your account page</a> shows your plan.`
+  );
+}
+function troubleshooting(paywall = false) {
   return `<details class="more trouble" id="${TROUBLE_ID}">
 <summary>Trouble connecting?</summary>
 <p><strong>No code by email?</strong> Check your spam folder. Codes expire after a few minutes, so ask for a new one if it’s late.</p>
 <p><strong>Your assistant can’t see Afterword’s tools?</strong> In Claude, open Customize → Connectors and check Afterword is connected and turned on for the chat. If it asks you to sign in, choose Connect and sign in again.</p>
-<p><strong>A tool says you’ve hit a limit?</strong> Each account gets ${CALLS_PER_HOUR} paper searches an hour and ${VETS_PER_DAY} new paper vets a day. The tool says when to try again.</p>
+<p><strong>A tool says you’ve hit a limit?</strong> ${limitsHelp(paywall)}</p>
 <p><strong>Daily sync not saving?</strong> In Claude it’s a scheduled task, which needs a paid plan. Allow Afterword’s tools when Claude asks: if they’re set to “Always ask”, the task can’t save.</p>
 <p><strong>Want the daily sync off?</strong> Turn off Daily sync on <a href="/notes">your Notes page</a>, or delete the “${SYNC_TASK_NAME}” task in your assistant. Pause saving on <a href="/account">your account page</a> stops every app from saving notes, and Disconnect there removes an app.</p>
 <p><strong>Still stuck?</strong> Write to <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
@@ -202,7 +212,9 @@ function troubleshooting() {
 
 // analytics: the PostHog <script> from src/webAnalytics.js, which only a
 // production build passes. Empty by default, so tests and previews send nothing.
-export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "" }) {
+// paywall: PAYWALL_START is set at build time (src/plan.js). The page is
+// built once per deploy, so changing PAYWALL_START needs a redeploy for it.
+export function renderConnectPage({ serverUrl = resourceUrl(PRODUCTION_ORIGIN), accountUrl = accountMcpUrl(serverUrl), qrSvg, pageUrl = connectUrl(), analytics = "", paywall = paywallOn() }) {
   const body = `<h1 class="title">${CONNECT_TITLE}</h1>
 <p class="meta">Choose your AI assistant, then follow its steps.</p>
 ${panels(accountUrl, connectUrl(new URL(serverUrl).origin))}
@@ -213,7 +225,7 @@ ${panels(accountUrl, connectUrl(new URL(serverUrl).origin))}
 ${connectGuides(serverUrl, accountUrl, { skipIds: CONNECT_APPS.map((app) => app.id) })}
 <p class="note">Each app asks you to sign in to Afterword when you add it: we email you a 6-digit code. See or delete your notes on <a href="/account">your account page</a>.</p>
 </details>
-${troubleshooting()}
+${troubleshooting(paywall)}
 <section class="qr desktop-only" aria-labelledby="qr-heading">
 <h2 id="qr-heading">On your phone?</h2>
 <div class="qr-code" role="img" aria-label="QR code for ${escapeHtml(pageUrl)}">${qrSvg}</div>

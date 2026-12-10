@@ -4,7 +4,8 @@ import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
 import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
-import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
+import { MAX_MULTIPLIER, inviteUrl, multiplier, scaled } from "./referrals.js";
+import { CALL_DAYS, PLUS, TIER_NAMES, TRIAL_DAYS, starterLimits } from "./plan.js";
 import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
@@ -61,6 +62,8 @@ function openSignupBlock(request, email) {
 
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
 const shortDate = (value) => SHORT_DATE.format(new Date(value));
+const LONG_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric" });
+const longDate = (value) => LONG_DATE.format(new Date(value));
 const action = (name, fields, label, aria = label) =>
   `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
 
@@ -168,11 +171,64 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const limitsText = (m) =>
   `${scaled(CALLS_PER_HOUR, m)} paper searches an hour, ${scaled(NOTES_PER_DAY, m)} notes a day and ${scaled(OPEN_NOTES, m)} open notes`;
 
+// --- Plans (src/plan.js), shown only with the paywall on ---
+// Each function below takes the reader's plan from planFor (or fallbackPlan),
+// and the page passes plan only when PAYWALL_START is set. Without one the
+// invite and call cards read as they did before plans.
+
+// A plan's limits in words: "3 paper searches an hour, 5 notes a day and 20
+// open notes", with papers read in full when the plan has any.
+export function planLimitsText(limits) {
+  const base = [`${limits.callsPerHour} paper searches an hour`, `${limits.notesPerDay} notes a day`, `${limits.openNotes} open notes`];
+  if (limits.vetsPerDay) return `${base.join(", ")} and ${limits.vetsPerDay} papers read in full a day`;
+  return `${base.slice(0, -1).join(", ")} and ${base.at(-1)}`;
+}
+
+const BILLED = { monthly: "monthly", quarterly: "every three months", annual: "yearly" };
+
+// Why the reader is on their plan, in one or two sentences.
+export function planReason(plan) {
+  const ends = plan.endsAt ? longDate(plan.endsAt) : null;
+  const sub = plan.subscription;
+  if (plan.reason === "reviewer") return `This is the Claude directory review account, which is always on ${TIER_NAMES.plus}.`;
+  if (plan.reason === "subscription") {
+    const billed = sub.plan ? `, billed ${BILLED[sub.plan]}` : "";
+    const renews = sub.periodEnd ? (sub.status === "trialing" ? ` Your first payment is due ${longDate(sub.periodEnd)}.` : ` It renews ${longDate(sub.periodEnd)}.`) : "";
+    const late = sub.status === "past_due" ? ` Your last payment didn’t go through. ${TIER_NAMES.plus} stays on while it’s tried again.` : "";
+    return `You subscribe to ${TIER_NAMES.plus}${billed}.${renews}${late}`;
+  }
+  if (plan.reason === "call") return `Your call with us added ${CALL_DAYS} days of ${TIER_NAMES.plus}. It runs until ${ends}.`;
+  if (plan.reason === "trial") return `You’re on your trial: ${TRIAL_DAYS} days of ${TIER_NAMES.plus}, until ${ends}.`;
+  if (plan.unread) return `Your plan can’t be shown just now, so your assistant has ${TIER_NAMES.starter}’s limits. Try again in a few minutes.`;
+  const ended = sub ? `Your ${TIER_NAMES.plus} subscription has ended.` : plan.trialEndsAt ? `Your ${plan.met ? `trial and the ${CALL_DAYS} days from your call` : `${TRIAL_DAYS} days of ${TIER_NAMES.plus}`} ended ${longDate(plan.trialEndsAt)}.` : "";
+  return `You’re on ${TIER_NAMES.starter}.${ended ? ` ${ended}` : ""} ${TIER_NAMES.plus} raises your assistant’s limits to ${planLimitsText(PLUS)}.`;
+}
+
+// PLAN ACTIONS: where the subscribe and manage-billing buttons go. The
+// billing change fills this in (subscribe on Starter, manage billing with a
+// subscription); until then it adds nothing to the page.
+export function planActions(plan) {
+  void plan;
+  return "";
+}
+
+// "Your plan" (/account#plan): the tier, why, and the limits now.
+export function planBlock(plan) {
+  if (!plan?.paywall) return "";
+  const vets = plan.limits.vetsPerDay ? "" : ` Reading papers in full is part of ${TIER_NAMES.plus}.`;
+  const actions = planActions(plan);
+  return `<h2 class="title" id="plan">Your plan: ${escapeHtml(TIER_NAMES[plan.tier])}</h2>
+<p>${escapeHtml(planReason(plan))}</p>
+<p class="meta">${escapeHtml(`Your assistant’s limits now: ${planLimitsText(plan.limits)}.${vets}`)}</p>${actions ? `\n${actions}` : ""}`;
+}
+
 // "Invite a colleague": the reader's invite link, what it has earned and
 // their limits now. invite is referrals.summary(), or null when it couldn't
-// be loaded (the section is left out then).
-export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
+// be loaded (the section is left out then). plan: the reader's plan with the
+// paywall on, else null: invites then raise Starter's limits only.
+export function inviteBlock(invite, origin = PRODUCTION_ORIGIN, plan = null) {
   if (!invite?.code) return "";
+  if (plan?.paywall) return planInviteBlock(invite, origin);
   const { code, counted, waiting, invited, multiplier: m } = invite;
   const earned = [
     counted ? `${plural(counted, "colleague")} joined and used Afterword` : "",
@@ -190,12 +246,32 @@ export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
 <p class="meta">${escapeHtml(meta.join(" "))}</p>`;
 }
 
+function planInviteBlock(invite, origin) {
+  const { code, counted, waiting, invited } = invite;
+  const m = multiplier({ counted, invited });
+  const earned = [
+    counted ? `${plural(counted, "colleague")} joined and used Afterword` : "",
+    waiting ? `${plural(waiting, "colleague")} joined and ${waiting === 1 ? "hasn’t" : "haven’t"} used it yet` : "",
+    invited ? "you joined through an invite" : "",
+  ].filter(Boolean);
+  const meta = [
+    earned.length ? `${earned.join(" · ")}.` : "",
+    `${TIER_NAMES.starter} with your invites: ${planLimitsText(starterLimits(m))}.`,
+    m >= MAX_MULTIPLIER ? "That’s the most invites can raise them." : "",
+  ].filter(Boolean);
+  return `<h2 class="title" id="invite">Invite a colleague</h2>
+<p>Send a labmate your link. Each colleague who joins through it and uses Afterword in their assistant raises your ${TIER_NAMES.starter} limits by half, up to ${MAX_MULTIPLIER} times ${TIER_NAMES.starter}’s. They start with half again on theirs. Invites don’t change ${TIER_NAMES.plus}, and they don’t add papers read in full.</p>
+<p class="server"><code>${escapeHtml(inviteUrl(origin, code))}</code></p>
+<p class="meta">${escapeHtml(meta.join(" "))}</p>`;
+}
+
 // "Talk to us": a call raises the reader's limits to the most, vets included
 // (src/referrals.js). invite: referrals.summary(), for whether they have had
 // theirs, or null. meet: the link that books one (/meet), or null when no
 // call is on offer. Left out when there is nothing to say.
-export function meetingBlock(invite, meet = null) {
+export function meetingBlock(invite, meet = null, plan = null) {
   if (!invite) return "";
+  if (plan?.paywall) return planMeetingBlock(invite, meet, plan);
   const most = `${limitsText(MAX_MULTIPLIER)}, and ${scaled(VETS_PER_DAY, MAX_MULTIPLIER)} papers vetted a day`;
   if (invite.met) {
     return `<h2 class="title" id="meet">Talk to us</h2>
@@ -207,11 +283,28 @@ export function meetingBlock(invite, meet = null) {
 <p><a class="button" href="${escapeHtml(meet)}">Book a call</a></p>`;
 }
 
+// With the paywall on a call adds CALL_DAYS of Afterword Plus (src/plan.js).
+// A subscriber or the reviewer gets nothing more from one, so they are only
+// asked to talk.
+function planMeetingBlock(invite, meet, plan) {
+  if (invite.met) {
+    return `<h2 class="title" id="meet">Talk to us</h2>
+<p class="meta">Thanks for the call. It added ${CALL_DAYS} days of ${TIER_NAMES.plus} to your account.</p>`;
+  }
+  if (!meet) return "";
+  const adds = plan.reason === "subscription" || plan.reason === "reviewer" ? "" : ` A call adds ${CALL_DAYS} days of ${TIER_NAMES.plus}: ${planLimitsText(PLUS)}.`;
+  return `<h2 class="title" id="meet">Talk to us</h2>
+<p>Book a short call and tell us how you use Afterword.${adds}</p>
+<p><a class="button" href="${escapeHtml(meet)}">Book a call</a></p>`;
+}
+
 // openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
 // connector: { notes, paused, connections } for the notes block, or null when
 // they couldn't be loaded. invite: referrals.summary(), or null. origin: this
 // deployment's origin, for the invite link. serverUrl: this deployment's /mcp.
-// meet: the link that books a call (/meet), or null.
+// meet: the link that books a call (/meet), or null. plan: the reader's plan
+// (src/plan.js) when PAYWALL_START is set, else null and the page reads as
+// before plans.
 export function renderAccountPage({
   email,
   account,
@@ -224,6 +317,7 @@ export function renderAccountPage({
   origin = PRODUCTION_ORIGIN,
   serverUrl = resourceUrl(PRODUCTION_ORIGIN),
   meet = null,
+  plan = null,
 }) {
   const list = follows.length
     ? `<ul class="papers">
@@ -249,8 +343,8 @@ ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
 ${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
 ${notesBlock(connector)}
-${meetingBlock(invite, meet)}
-${inviteBlock(invite, origin)}
+${plan?.paywall ? `${planBlock(plan)}\n` : ""}${meetingBlock(invite, meet, plan)}
+${inviteBlock(invite, origin, plan)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });

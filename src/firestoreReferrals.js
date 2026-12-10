@@ -1,4 +1,4 @@
-import { COLLECTIONS, stamp, userOrNull } from "./firestoreSchema.js";
+import { COLLECTIONS, stamp, toDate, userOrNull } from "./firestoreSchema.js";
 import { canonicalEmail, emailKey, isCode, multiplier, newCode } from "./referrals.js";
 
 // The Firestore version of createReferralStore (src/referrals.js). Same
@@ -7,6 +7,10 @@ import { canonicalEmail, emailKey, isCode, multiplier, newCode } from "./referra
 // Documents:
 //   accounts/{uid}.referralCode   the reader's invite code, made on first need
 //   accounts/{uid}.metAt          when their call with us was recorded (meet)
+//   accounts/{uid}.createdAt      when the account was made (src/firestoreAccounts.js)
+//   accounts/{uid}.subscriptionStatus, .subscriptionPlan, .subscriptionPeriodEnd
+//                                 the reader's subscription (migration 013's
+//                                 columns), read by usePlan; nothing here writes them
 //   referrals/{refereeUid}        referrerId, emailKey, createdAt, countedAt
 //
 // The SQL makes email_key unique with a constraint. Here attribute checks it
@@ -68,6 +72,33 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
       });
       const [counted, met] = await Promise.all([countedBy(uid), hasMet(uid)]);
       return multiplier({ counted: counted.data().count, invited, met });
+    },
+
+    // What src/plan.js planFor needs, counting the reader's own referral the
+    // first time as `use` does (count: false reads without counting).
+    // onCounted runs when this call is the one that counted it. Same return
+    // shape as the Neon store's usePlan.
+    async usePlan(uid, onCounted, { count = true } = {}) {
+      const ref = col("referrals").doc(uid);
+      const { invited, justCounted } = await firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const fresh = count && snap.exists && snap.data().countedAt === null;
+        if (fresh) tx.update(ref, { countedAt: stamp(now()) });
+        return { invited: snap.exists, justCounted: fresh };
+      });
+      if (justCounted) onCounted?.();
+      const [counted, account] = await Promise.all([countedBy(uid), col("accounts").doc(uid).get()]);
+      const a = account.data() ?? {};
+      return {
+        userId: uid,
+        createdAt: toDate(a.createdAt ?? null),
+        metAt: toDate(a.metAt ?? null),
+        subscriptionStatus: a.subscriptionStatus ?? null,
+        subscriptionPlan: a.subscriptionPlan ?? null,
+        subscriptionPeriodEnd: toDate(a.subscriptionPeriodEnd ?? null),
+        counted: counted.data().count,
+        invited,
+      };
     },
 
     // Whether the reader has had a call with us (vet_paper's cap).

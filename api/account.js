@@ -7,6 +7,7 @@ import { isUnverified } from "../src/identity.js";
 import { defaultNoteStore } from "../src/notes.js";
 import { bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
+import { fallbackPlan, paywallOn, planFor } from "../src/plan.js";
 import { escapeHtml } from "../src/site.js";
 import { MEET_FROM, defaultReferralStore, isCode, meetPath, meetingUrl, refCookie } from "../src/referrals.js";
 import { defaultVetStore, isToken } from "../src/vetStore.js";
@@ -224,6 +225,19 @@ export function createHandler({
     }
   }
 
+  // The reader's plan for the page's plan card (src/plan.js), only with
+  // PAYWALL_START set; null without it, so the page reads as before. Read
+  // without counting a referral. Starter's limits when it can't be read.
+  async function plan(userId) {
+    if (!paywallOn(env)) return null;
+    try {
+      return planFor(await referrals().usePlan(userId, undefined, { count: false }), { now: now(), env });
+    } catch (err) {
+      console.error(`[account] plan: ${err.message}`);
+      return fallbackPlan(userId, { env });
+    }
+  }
+
   async function connectorAction(userId, body) {
     if (body.action === "delete_note") {
       // Passed on as a string: a Neon row id or a Firestore document id, and
@@ -415,6 +429,7 @@ export function createHandler({
       const request = openSignup ? await db.pageRequest(user.user_id) : null;
       const card = await connector(user.user_id);
       const invited = await invite(user.user_id);
+      const readerPlan = await plan(user.user_id);
       readerEvent(user.user_id, "account_viewed", {
         follow_count: follows.length,
         subscribed: Boolean(account) && !account.unsubscribed_at,
@@ -437,6 +452,7 @@ export function createHandler({
           origin: connectorOrigin(req, env),
           serverUrl: resourceUrl(connectorOrigin(req, env)),
           meet: meetingUrl(env) ? meetPath("account") : null,
+          plan: readerPlan,
         }),
         headers: NO_FRAME,
       });
