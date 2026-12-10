@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { MAX_MULTIPLIER, createReferralStore, meetLink, meetPath, meetingUrl, multiplier } from "../src/referrals.js";
+import { MAX_MULTIPLIER, createReferralStore, createUidByEmail, meetLink, meetPath, meetingUrl, multiplier } from "../src/referrals.js";
 import { meetingBlock, renderAccountPage } from "../src/accountPages.js";
 import { VETS_AFTER_CALL, accountLimited, dayLimit, openLimit, vetLimited } from "../api/mcp.js";
 import { createHandler as accountHandler } from "../api/account.js";
 import { recordMeeting } from "../scripts/meeting.js";
 
 // A call with us raises a reader's limits to the most (src/referrals.js,
-// db/migrations/012_meetings.sql).
+// db/migrations/013_meetings_table.sql).
 
 const USER = "uidAnn000000000000000000001";
 const NEON_ID = "8f4e2c1a-0000-4000-8000-000000000001";
@@ -63,7 +63,8 @@ describe("the store", () => {
   it("use and summary count the call, and met reads it", async () => {
     const used = fakeSql({ with: () => [{ counted: 0, invited: false, met: true }] });
     expect(await createReferralStore(used.sql).use(USER)).toBe(MAX_MULTIPLIER);
-    expect(used.queries[0].text).toContain("from accounts where user_id = ? and met_at is not null) as met");
+    expect(used.queries[0].text).toContain("exists (select 1 from meetings where user_id = ?) as met");
+    expect(used.queries[0].text).not.toContain("met_at");
 
     const summed = fakeSql({
       "update accounts set referral_code": () => [{ referral_code: "AbCd1234" }],
@@ -71,19 +72,22 @@ describe("the store", () => {
     });
     expect(await createReferralStore(summed.sql).summary(USER)).toEqual({ code: "AbCd1234", counted: 1, waiting: 0, invited: false, met: true, multiplier: MAX_MULTIPLIER });
 
-    expect(await createReferralStore(fakeSql({ "select met_at": () => [{ met: true }] }).sql).met(USER)).toBe(true);
-    expect(await createReferralStore(fakeSql({ "select met_at": () => [{ met: false }] }).sql).met(USER)).toBe(false);
+    expect(await createReferralStore(fakeSql({ "select exists": () => [{ met: true }] }).sql).met(USER)).toBe(true);
+    expect(await createReferralStore(fakeSql({ "select exists": () => [{ met: false }] }).sql).met(USER)).toBe(false);
     expect(await createReferralStore(fakeSql().sql).met(USER)).toBe(false);
   });
 
   it("meet records the call once, by the account's address, under the reader's uid", async () => {
     const resolveUid = vi.fn(async () => USER);
-    const first = fakeSql({ "select a.user_id": () => [{ user_id: NEON_ID }], "update accounts set met_at": () => [{ user_id: USER }] });
-    expect(await createReferralStore(first.sql, { resolveUid }).meet(" Ann@UMN.edu ")).toEqual({ userId: USER, already: false });
+    const uidByEmail = vi.fn(async () => null);
+    const first = fakeSql({ "select a.user_id": () => [{ user_id: NEON_ID }], "insert into meetings": () => [{ user_id: USER }] });
+    expect(await createReferralStore(first.sql, { resolveUid, uidByEmail }).meet(" Ann@UMN.edu ")).toEqual({ userId: USER, already: false });
     expect(first.queries[0].values).toEqual(["ann@umn.edu"]);
     expect(resolveUid).toHaveBeenCalledWith(NEON_ID);
-    expect(first.queries[1].text).toContain("where user_id = ? and met_at is null");
+    expect(uidByEmail).not.toHaveBeenCalled();
+    expect(first.queries[1].text).toContain("insert into meetings (user_id) values (?) on conflict (user_id) do nothing returning user_id");
     expect(first.queries[1].values).toEqual([USER]);
+    expect(first.queries.some((q) => /(insert into|update) accounts/.test(q.text))).toBe(false);
 
     const again = fakeSql({ "select a.user_id": () => [{ user_id: USER }] });
     expect(await createReferralStore(again.sql).meet("ann@umn.edu")).toEqual({ userId: USER, already: true });
@@ -91,6 +95,30 @@ describe("the store", () => {
     const nobody = fakeSql();
     expect(await createReferralStore(nobody.sql).meet("nobody@umn.edu")).toBeNull();
     expect(nobody.queries).toHaveLength(1);
+  });
+
+  it("meet finds a reader with no accounts row by their Firebase user, and makes them no accounts row", async () => {
+    const uidByEmail = vi.fn(async () => USER);
+    const app = fakeSql({ "insert into meetings": () => [{ user_id: USER }] });
+    expect(await createReferralStore(app.sql, { uidByEmail }).meet(" Ann@UMN.edu ")).toEqual({ userId: USER, already: false });
+    expect(uidByEmail).toHaveBeenCalledWith("ann@umn.edu");
+    expect(app.queries[1].values).toEqual([USER]);
+    expect(app.queries.some((q) => /(insert into|update) accounts/.test(q.text))).toBe(false);
+  });
+
+  it("the Firebase lookup takes only a verified address", async () => {
+    const users = { "ann@umn.edu": { uid: USER, emailVerified: true }, "cy@umn.edu": { uid: "uidCy", emailVerified: false } };
+    const auth = {
+      getUserByEmail: vi.fn(async (email) => {
+        if (!users[email]) throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
+        return users[email];
+      }),
+    };
+    const uidByEmail = createUidByEmail(auth);
+    expect(await uidByEmail("ann@umn.edu")).toBe(USER);
+    expect(await uidByEmail("cy@umn.edu")).toBeNull();
+    expect(await uidByEmail("nobody@umn.edu")).toBeNull();
+    await expect(createUidByEmail({ getUserByEmail: async () => Promise.reject(new Error("firebase down")) })("ann@umn.edu")).rejects.toThrow("firebase down");
   });
 });
 

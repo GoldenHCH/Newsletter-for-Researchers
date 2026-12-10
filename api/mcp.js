@@ -899,7 +899,7 @@ export function createServer({
   const meetFor = (m) => (m >= MAX_MULTIPLIER ? null : meet);
   // vet_paper's cap for this reader: MAX_MULTIPLIER times the usual once they
   // have had a call with us (invites don't raise it). The usual when it
-  // can't be read (before migration 012).
+  // can't be read (before migration 013).
   async function vetCapFor(userId) {
     try {
       return (await referrals().met(userId)) ? VETS_AFTER_CALL : VETS_PER_DAY;
