@@ -265,26 +265,50 @@
                         </div>
                       </button>
                     }
-                    @if (canRemovePaper(paper)) {
+                    @if (canRemovePaper(paper) && confirmingRemoveItemId !== paper.id) {
                       <button
                         mat-button
                         type="button"
                         class="footer-button remove-button"
+                        (click)="confirmingRemoveItemId = paper.id ?? null"
+                      >
+                        <div class="aw-btn-content">
+                          <mat-icon>remove_circle_outline</mat-icon>
+                          <span>{{ copy.REMOVE_PAPER }}</span>
+                        </div>
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                @if (canRemovePaper(paper) && confirmingRemoveItemId === paper.id) {
+                  <div class="confirm confirm--paper">
+                    <p class="confirm-text">{{ removePaperText(paper.commentCount) }}</p>
+                    <div class="confirm-actions">
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        class="confirm-yes"
                         [disabled]="isRemovingPaper(paper)"
                         (click)="onRemovePaper(paper)"
                       >
                         @if (isRemovingPaper(paper)) {
                           <mat-spinner diameter="20"></mat-spinner>
                         } @else {
-                          <div class="aw-btn-content">
-                            <mat-icon>remove_circle_outline</mat-icon>
-                            <span>{{ copy.REMOVE_PAPER }}</span>
-                          </div>
+                          {{ copy.REMOVE_PAPER_YES }}
                         }
                       </button>
-                    }
+                      <button
+                        mat-button
+                        type="button"
+                        [disabled]="isRemovingPaper(paper)"
+                        (click)="confirmingRemoveItemId = null"
+                      >
+                        {{ copy.CANCEL }}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                }
               </mat-card-content>
             </mat-card>
           </li>

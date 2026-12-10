@@ -80,6 +80,16 @@ export function commentCountLabel(count: number): string {
   return count === 1 ? projectCopy.COMMENT_ONE : `${count} ${projectCopy.COMMENT_MANY}`;
 }
 
+export function removePaperQuestion(commentCount: number): string {
+  if (commentCount <= 0) {
+    return `${projectCopy.REMOVE_PAPER_QUESTION} ${projectCopy.REMOVE_PAPER_NOTE_ONLY}`;
+  }
+
+  const comments = countLabel(commentCount, projectCopy.REMOVE_PAPER_COMMENT_ONE, projectCopy.REMOVE_PAPER_COMMENT_MANY);
+
+  return `${projectCopy.REMOVE_PAPER_QUESTION} ${projectCopy.REMOVE_PAPER_NOTE_AND} ${comments} ${projectCopy.REMOVE_PAPER_DELETED}`;
+}
+
 export function joinUrl(origin: string, projectId: string, secret: string): string {
   return `${origin}${projectRoutes.JOIN_PATH}${projectId}.${secret}`;
 }

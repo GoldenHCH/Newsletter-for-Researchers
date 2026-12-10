@@ -32,6 +32,7 @@ import {
   projectErrorMessage,
   projectSummary,
   projectUrl,
+  removePaperQuestion,
   toMarkdownPapers,
 } from '../projects.helper';
 import { IJoinLinkState, IPapersState, IProjectMemberView, IProjectState } from '../projects.interfaces';
@@ -78,6 +79,7 @@ export class ProjectPageComponent {
   public readonly kindNames = itemKindNames;
   public readonly byline = formatByline;
   public readonly commentLabel = commentCountLabel;
+  public readonly removePaperText = removePaperQuestion;
   public projectId = '';
   public uid: string | null = null;
   public project: IProject | null = null;
@@ -101,6 +103,7 @@ export class ProjectPageComponent {
   public editingItemId: string | null = null;
   public savingNoteItemId: string | null = null;
   public removingItemIds = new Set<string>();
+  public confirmingRemoveItemId: string | null = null;
   public threadPaper: IProjectPaper | null = null;
   public isThreadOpen = false;
 
@@ -327,6 +330,10 @@ export class ProjectPageComponent {
 
     try {
       await this._projectsService.removePaper(this.projectId, paper.id);
+
+      if (this.confirmingRemoveItemId === paper.id) {
+        this.confirmingRemoveItemId = null;
+      }
     } catch (error) {
       console.error('Failed to remove paper from project', error);
       this.actionError = projectErrorMessage(error, projectCopy.REMOVE_PAPER_ERROR);
@@ -367,6 +374,7 @@ export class ProjectPageComponent {
     this.isConfirmingReset = false;
     this.isResetting = false;
     this.removingItemIds = new Set<string>();
+    this.confirmingRemoveItemId = null;
     this.isThreadOpen = false;
     this.threadPaper = null;
     this.joinLink = null;
