@@ -1,5 +1,5 @@
 export const projectPlanGate = {
-  ENABLED: false,
+  ENABLED: true,
   ENDPOINT: 'https://afterword.fyi/api/plan',
   TIMEOUT_MS: 4000,
 } as const;
