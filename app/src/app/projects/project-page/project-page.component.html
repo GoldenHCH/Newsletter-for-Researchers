@@ -26,6 +26,10 @@
     ></aw-copy-button>
   </aw-screen-toolbar>
 
+  @if (needsPlus) {
+    <aw-plus-notice place="project"></aw-plus-notice>
+  }
+
   @if (actionError) {
     <div class="banner-gap">
       <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
@@ -141,7 +145,7 @@
               (copyFailed)="onCopyFailed()"
             ></aw-copy-button>
           }
-          @if (!isConfirmingReset) {
+          @if (!isConfirmingReset && !needsPlus) {
             <button mat-button type="button" (click)="isConfirmingReset = true">
               <div class="aw-btn-content">
                 <mat-icon>autorenew</mat-icon>
@@ -323,6 +327,7 @@
     [paper]="threadPaper"
     [currentUid]="uid"
     [isOwner]="isOwner"
+    [canAdd]="!needsPlus"
     (closed)="onCloseThread()"
   ></aw-comments-panel>
 }

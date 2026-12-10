@@ -1,0 +1,13 @@
+.plus-notice {
+  max-width: var(--aw-column);
+  margin: var(--aw-space-3) 0;
+  padding: var(--aw-space-3) var(--aw-space-4);
+  border-left: 3px solid var(--aw-theme--primary);
+  background: var(--aw-theme--surface);
+  font-size: var(--aw-text-base);
+  line-height: 1.5;
+}
+
+.plus-notice-link {
+  white-space: nowrap;
+}

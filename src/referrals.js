@@ -22,6 +22,10 @@ import { defaultResolver } from "./identity.js";
 // (api/mcp.js). The call is booked at MEETING_URL, reached through /meet
 // (api/account.js), and recorded after it by `npm run meeting -- <email>`
 // (scripts/meeting.js). With MEETING_URL unset nothing offers the call.
+//
+// All of the above is with the paywall off. With PAYWALL_START set
+// (src/plan.js), usePlan reads what the reader's plan needs instead: invites
+// scale only Starter's limits, and a call adds 30 days of Afterword Plus.
 
 export const STEP = 0.5;
 export const MAX_MULTIPLIER = 3;
@@ -58,6 +62,13 @@ export const meetPath = (from) => (MEET_FROM.has(from) ? `/meet?from=${from}` : 
 export const meetLink = (origin, from, env = process.env) => (meetingUrl(env) ? `${origin}${meetPath(from)}` : null);
 
 export const scaled = (base, m = 1) => Math.floor(base * m);
+
+// A timestamp column as a Date, or null.
+const asDate = (value) => {
+  if (value == null) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 // One inbox, however it is spelled: lowercase, no +tag, and for Gmail no dots.
 export function canonicalEmail(email) {
@@ -125,6 +136,81 @@ export function createReferralStore(sql, { resolveUid = async (id) => id } = {})
                exists (select 1 from counted) as just_counted`;
       if (row?.just_counted) onCounted?.();
       return multiplier(row);
+    },
+
+    // What src/plan.js planFor needs, in one round trip, counting the
+    // reader's own referral the first time as `use` does (count: false reads
+    // without counting, for /account). → { userId, createdAt, metAt,
+    // subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd,
+    // subscriptionCancelAtPeriodEnd, counted, invited }, dates as Date or
+    // null; every account field null (the cancel flag false) when there is no
+    // account row. A column a migration hasn't added yet makes the read fail
+    // with undefined_column, and it runs again with less: without 014's
+    // cancel flag (false), then without 013's subscription columns (null), so
+    // readers still get their trial.
+    async usePlan(userId, onCounted, { count = true } = {}) {
+      const read = (level) =>
+        level === 2
+          ? sql`
+            with counted as (
+              update referrals set counted_at = now()
+              where referee_id = ${userId} and counted_at is null and ${count}::boolean
+              returning referee_id
+            )
+            select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
+                   exists (select 1 from referrals where referee_id = ${userId}) as invited,
+                   exists (select 1 from counted) as just_counted,
+                   a.created_at, a.met_at, a.subscription_status, a.subscription_plan, a.subscription_period_end,
+                   a.subscription_cancel_at_period_end
+            from (select 1) as one left join accounts a on a.user_id = ${userId}`
+          : level === 1
+          ? sql`
+            with counted as (
+              update referrals set counted_at = now()
+              where referee_id = ${userId} and counted_at is null and ${count}::boolean
+              returning referee_id
+            )
+            select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
+                   exists (select 1 from referrals where referee_id = ${userId}) as invited,
+                   exists (select 1 from counted) as just_counted,
+                   a.created_at, a.met_at, a.subscription_status, a.subscription_plan, a.subscription_period_end
+            from (select 1) as one left join accounts a on a.user_id = ${userId}`
+          : sql`
+            with counted as (
+              update referrals set counted_at = now()
+              where referee_id = ${userId} and counted_at is null and ${count}::boolean
+              returning referee_id
+            )
+            select (select count(*) from referrals where referrer_id = ${userId} and counted_at is not null)::int as counted,
+                   exists (select 1 from referrals where referee_id = ${userId}) as invited,
+                   exists (select 1 from counted) as just_counted,
+                   a.created_at, a.met_at
+            from (select 1) as one left join accounts a on a.user_id = ${userId}`;
+      let rows;
+      for (let level = 2; ; level--) {
+        try {
+          rows = await read(level);
+          break;
+        } catch (err) {
+          // 42703: undefined_column, a migration not run yet. The failed
+          // statement changed nothing, so the referral is counted by the retry.
+          if (err?.code !== "42703" || level === 0) throw err;
+          console.error(`[referrals] usePlan: ${level === 2 ? "cancel column missing (run migration 014)" : "subscription columns missing (run migration 013)"}`);
+        }
+      }
+      const row = rows?.[0] ?? {};
+      if (row.just_counted) onCounted?.();
+      return {
+        userId,
+        createdAt: asDate(row.created_at),
+        metAt: asDate(row.met_at),
+        subscriptionStatus: row.subscription_status ?? null,
+        subscriptionPlan: row.subscription_plan ?? null,
+        subscriptionPeriodEnd: asDate(row.subscription_period_end),
+        subscriptionCancelAtPeriodEnd: Boolean(row.subscription_cancel_at_period_end),
+        counted: Number(row.counted) || 0,
+        invited: Boolean(row.invited),
+      };
     },
 
     // Whether the reader has had a call with us (vet_paper's cap, api/mcp.js).

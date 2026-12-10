@@ -118,6 +118,8 @@
 
 ### Move Afterword to Vercel Pro before any revenue
 
+**Status (2026-12-09):** Done. The project is on Vercel Pro, which also lifts the 12-function cap: `api/billing.js` is the 13th function. Comments elsewhere that say all 12 Hobby functions are taken are out of date. Left: nothing.
+
 **What:** Switch the Afterword Vercel project from Hobby to Pro before launching any paid tier, tip or donation link, or ads.
 
 **Why:** Vercel's fair use guidelines (vercel.com/docs/limits/fair-use-guidelines) restrict Hobby to non-commercial personal use. Any deployment used for financial gain, including taking payment from visitors, requires Pro or Enterprise.
@@ -129,6 +131,8 @@
 **Depends on:** A decision to charge (after the Nov 9 retention read)
 
 ### Reader payments
+
+**Status (2026-12-09):** Built, not live. Stripe Checkout subscriptions for Afterword Plus ($12 a month, $36 every 3 months, $100 a year) from the `/account` plan card, Manage billing through Stripe's portal, a webhook that writes the subscription for `src/plan.js`, the Claude Pro perk (recorded, emailed to `BILLING_NOTIFY_EMAIL`, `npm run perk`), Stripe on `/privacy`, and PostHog events. Left: the owner steps in `docs/build/billing.md` (sandbox key, `npm run stripe:setup`, webhook endpoint, customer portal, Vercel env vars, migrations 013 and 014, `PAYWALL_START`, a sandbox test, then live). There is no terms page; the renewal and cancel facts are on the plan card and `/privacy`.
 
 **What:** Take payment through Stripe on top of the reader accounts that launch at SIGDOC.
 

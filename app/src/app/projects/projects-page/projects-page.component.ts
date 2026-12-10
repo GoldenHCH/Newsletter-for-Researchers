@@ -11,8 +11,10 @@ import { SidePanelComponent } from '../../shared/components/side-panel/side-pane
 import { SkeletonListComponent } from '../../shared/components/skeleton-list/skeleton-list.component';
 import { LoadingService } from '../../shared/services/loading.service';
 import { CreateProjectFormComponent } from '../create-project-form/create-project-form.component';
+import { PlusNoticeComponent } from '../plus-notice/plus-notice.component';
 import { projectRoutes, projectsCopy } from '../projects.constants';
 import { projectSummary } from '../projects.helper';
+import { ProjectPlanService } from '../services/project-plan.service';
 import { ProjectsService } from '../services/projects.service';
 
 type IProject = Afterword.Firestore.Project.IProject;
@@ -26,6 +28,7 @@ type IProject = Afterword.Firestore.Project.IProject;
     MatButtonModule,
     MatCardModule,
     MatIconModule,
+    PlusNoticeComponent,
     RouterLink,
     ScreenToolbarComponent,
     SidePanelComponent,
@@ -48,8 +51,13 @@ export class ProjectsPageComponent {
   public loadError = '';
   public isCreateOpen = false;
   public isCreating = false;
+  public needsPlus = false;
 
   constructor() {
+    inject(ProjectPlanService)
+      .needsPlus$.pipe(takeUntilDestroyed())
+      .subscribe((needsPlus) => (this.needsPlus = needsPlus));
+
     this._loadingService.show();
     this._isLoadingShown = true;
     inject(DestroyRef).onDestroy(() => this._hideLoading());

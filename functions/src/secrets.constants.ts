@@ -1,6 +1,7 @@
 import { SecretParam, defineSecret } from 'firebase-functions/params';
 
 import { contentSources } from './find/find.constants';
+import { projectPlanGate } from './projects/project-plan.constants';
 
 type ISecretReader = Pick<SecretParam, 'value'>;
 
@@ -28,3 +29,6 @@ export const PAPERCLIP_API_KEY = defineOptionalSecret('PAPERCLIP_API_KEY', conte
 export const X_BEARER_TOKEN = defineOptionalSecret('X_BEARER_TOKEN', contentSources.POST === 'x');
 
 export const optionalSourceSecrets: readonly SecretParam[] = optionalSecrets;
+export const gatedProjectSecrets: SecretParam[] = projectPlanGate.ENABLED
+  ? [POSTHOG_PROJECT_TOKEN, MCP_SHARED_KEY]
+  : [POSTHOG_PROJECT_TOKEN];

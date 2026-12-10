@@ -3,10 +3,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { maskEmail } from "../src/accounts.js";
 import { MAX_MULTIPLIER } from "../src/referrals.js";
+import { CALL_DAYS, TIER_NAMES, paywallOn } from "../src/plan.js";
 
 // Records that a reader has had their call with us, which raises their
 // assistant's limits to the most (src/referrals.js, migration 012): 3x paper
-// searches an hour, notes a day, open notes and papers vetted a day.
+// searches an hour, notes a day, open notes and papers vetted a day. With
+// PAYWALL_START set (src/plan.js) it adds 30 days of Afterword Plus instead,
+// counted from the call or from the end of their trial, whichever is later.
 //   npm run meeting -- <email>
 // Run it after the call, with the address of their Afterword account. A
 // second run for the same reader changes nothing and sends nothing.
@@ -17,12 +20,18 @@ import { MAX_MULTIPLIER } from "../src/referrals.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // store: { meet(email) } (src/referrals.js); send: (event) => Promise, one PostHog event.
-export async function recordMeeting(email, { store, send, log = console.log }) {
+// env: for PAYWALL_START, which changes what the call gives.
+export async function recordMeeting(email, { store, send, log = console.log, env = process.env }) {
   const met = await store.meet(email);
   if (!met) throw new Error(`no Afterword account for ${maskEmail(email)}: check the address they signed up with`);
   if (met.already) {
     log(`[meeting] ${maskEmail(email)} was already recorded; nothing changed`);
     return { granted: false };
+  }
+  if (paywallOn(env)) {
+    await send({ distinctId: met.userId, event: "meeting_boost_granted", properties: { plus_days: CALL_DAYS } });
+    log(`[meeting] recorded: ${maskEmail(email)} gets ${CALL_DAYS} days of ${TIER_NAMES.plus}, from today or from the end of their trial, whichever is later`);
+    return { granted: true };
   }
   await send({ distinctId: met.userId, event: "meeting_boost_granted", properties: { multiplier: MAX_MULTIPLIER } });
   log(`[meeting] recorded: ${maskEmail(email)} is now at ${MAX_MULTIPLIER}x limits`);

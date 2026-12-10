@@ -9,7 +9,11 @@
     @if (isBadLink) {
       <h2 class="aw-empty-title">{{ copy.ERROR_TITLE }}</h2>
     }
-    <p class="aw-empty-text">{{ errorMessage }}</p>
+    @if (needsPlus) {
+      <aw-plus-notice place="join"></aw-plus-notice>
+    } @else {
+      <p class="aw-empty-text">{{ errorMessage }}</p>
+    }
     <a mat-stroked-button class="aw-link-plain aw-empty-action" [routerLink]="listRoute">
       <div class="aw-btn-content">
         <mat-icon>groups</mat-icon>

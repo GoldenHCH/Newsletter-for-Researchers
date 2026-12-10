@@ -51,6 +51,18 @@
       "destination": "/api/account?meet=1"
     },
     {
+      "source": "/billing/checkout",
+      "destination": "/api/billing?route=checkout"
+    },
+    {
+      "source": "/billing/portal",
+      "destination": "/api/billing?route=portal"
+    },
+    {
+      "source": "/billing/webhook",
+      "destination": "/api/billing?route=webhook"
+    },
+    {
       "source": "/card/:token",
       "destination": "/api/account?card=:token"
     },

@@ -12,6 +12,7 @@ import {
   projectPaperAddedEvent,
   projectPaperNoteSavedEvent,
   projectPaperRemovedEvent,
+  projectPlanRefusedEvent,
 } from './project-analytics.helper';
 
 test('every project event has its fixed name, the caller as distinct id, and only its documented properties', () => {
@@ -67,4 +68,23 @@ test('every project event has its fixed name, the caller as distinct id, and onl
     assert.equal(testCase.built.event, testCase.name);
     assert.deepEqual(testCase.built.properties, testCase.properties);
   }
+});
+
+test('a plan refusal carries the action, the feature, the tier and whether the plan was unread, and a project id only when there is one', () => {
+  assert.deepEqual(
+    projectPlanRefusedEvent('uid_ann', 'add_paper', 'projects', { allowed: false, tier: 'starter', unread: false }, 'proj_1'),
+    {
+      userId: 'uid_ann',
+      event: 'project_plan_refused',
+      properties: { action: 'add_paper', feature: 'projects', tier: 'starter', plan_unread: false, project_id: 'proj_1' },
+    },
+  );
+  assert.deepEqual(
+    projectPlanRefusedEvent('uid_ann', 'join_project', 'teams', { allowed: false, tier: null, unread: true }),
+    {
+      userId: 'uid_ann',
+      event: 'project_plan_refused',
+      properties: { action: 'join_project', feature: 'teams', tier: null, plan_unread: true },
+    },
+  );
 });

@@ -8,6 +8,8 @@ import { Observable, catchError, distinctUntilChanged, finalize, from, map, of, 
 
 import { ScreenToolbarComponent } from '../../shared/components/screen-toolbar/screen-toolbar.component';
 import { LoadingService } from '../../shared/services/loading.service';
+import { PlusNoticeComponent } from '../plus-notice/plus-notice.component';
+import { isPlanRequiredError } from '../project-plan.helper';
 import { joinCopy, projectRoutes } from '../projects.constants';
 import { isBadJoinLinkError, projectErrorMessage } from '../projects.helper';
 import { IJoinResult } from '../projects.interfaces';
@@ -16,7 +18,14 @@ import { ProjectsService } from '../services/projects.service';
 @Component({
   selector: 'aw-join-page',
   standalone: true,
-  imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule, RouterLink, ScreenToolbarComponent],
+  imports: [
+    MatButtonModule,
+    MatIconModule,
+    MatProgressSpinnerModule,
+    PlusNoticeComponent,
+    RouterLink,
+    ScreenToolbarComponent,
+  ],
   templateUrl: './join-page.component.html',
   styleUrl: './join-page.component.scss',
 })
@@ -29,6 +38,7 @@ export class JoinPageComponent {
   public readonly listRoute = projectRoutes.LIST;
   public isJoining = true;
   public isBadLink = false;
+  public needsPlus = false;
   public errorMessage = '';
 
   constructor() {
@@ -45,6 +55,7 @@ export class JoinPageComponent {
   private _join(token: string): Observable<IJoinResult> {
     this.isJoining = true;
     this.isBadLink = false;
+    this.needsPlus = false;
     this.errorMessage = '';
 
     if (!token) {
@@ -58,7 +69,11 @@ export class JoinPageComponent {
       catchError((error: unknown) => {
         console.error('Failed to join project', error);
 
-        return of<IJoinResult>({ projectId: null, error, isBadLink: isBadJoinLinkError(error) });
+        return of<IJoinResult>({
+          projectId: null,
+          error,
+          isBadLink: !isPlanRequiredError(error) && isBadJoinLinkError(error),
+        });
       }),
       finalize(() => this._loadingService.hide()),
     );
@@ -72,6 +87,7 @@ export class JoinPageComponent {
     }
 
     this.isJoining = false;
+    this.needsPlus = isPlanRequiredError(result.error);
     this.isBadLink = result.isBadLink;
     this.errorMessage = result.isBadLink ? joinCopy.BAD_LINK : projectErrorMessage(result.error, joinCopy.FAILED);
   }

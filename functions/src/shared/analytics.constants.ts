@@ -18,6 +18,7 @@ export const analyticsEvents = {
   PROJECT_PAPER_NOTE_SAVED: 'project_paper_note_saved',
   PROJECT_COMMENT_ADDED: 'project_comment_added',
   PROJECT_COMMENT_DELETED: 'project_comment_deleted',
+  PROJECT_PLAN_REFUSED: 'project_plan_refused',
 } as const;
 
 export const briefingTriggers = {

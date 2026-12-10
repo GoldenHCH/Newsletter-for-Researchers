@@ -12,6 +12,7 @@ import { AlertBannerComponent } from '../../shared/components/alert-banner/alert
 import { SidePanelComponent } from '../../shared/components/side-panel/side-panel.component';
 import { SkeletonListComponent } from '../../shared/components/skeleton-list/skeleton-list.component';
 import { formatShortDate } from '../../shared/helpers/date.helper';
+import { PlusNoticeComponent } from '../plus-notice/plus-notice.component';
 import { commentsCopy, projectInputLimits } from '../projects.constants';
 import { isAccessLostError, isCommentsFullError, projectErrorMessage, trimmedRequired } from '../projects.helper';
 import { ICommentsState } from '../projects.interfaces';
@@ -30,6 +31,7 @@ type IProjectComment = Afterword.Firestore.Project.IProjectComment;
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    PlusNoticeComponent,
     ReactiveFormsModule,
     SidePanelComponent,
     SkeletonListComponent,
@@ -48,6 +50,7 @@ export class CommentsPanelComponent implements OnChanges {
   @Input() public paper: IProjectPaper | null = null;
   @Input() public currentUid: string | null = null;
   @Input() public isOwner = false;
+  @Input() public canAdd = true;
   @Output() public readonly closed = new EventEmitter<void>();
 
   public readonly copy = commentsCopy;

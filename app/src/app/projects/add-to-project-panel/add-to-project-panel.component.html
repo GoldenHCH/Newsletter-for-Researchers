@@ -17,6 +17,11 @@
         <button mat-button type="button" (click)="onClose()">{{ copy.DONE_BUTTON }}</button>
       </div>
     </div>
+  } @else if (needsPlus) {
+    <aw-plus-notice place="library"></aw-plus-notice>
+    <div class="panel-actions">
+      <button mat-button type="button" (click)="onClose()">{{ copy.CANCEL_BUTTON }}</button>
+    </div>
   } @else if (step === 'create') {
     <aw-create-project-form
       (created)="onCreated($event)"

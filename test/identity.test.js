@@ -4,7 +4,8 @@ import vercelConfig from "../vercel.json";
 import { createHandler as accountHandler } from "../api/account.js";
 import { createStore, hash } from "../src/accounts.js";
 import { FIREBASE_SESSION_COOKIE, RECENT_SIGNIN_S, SESSION_DAYS, SESSION_S, SHORT_SESSION_S, SessionError, createFirebaseSession, firebaseSessionCookie, rejected } from "../src/firebaseSession.js";
-import { UnverifiedEmailError, createResolver, isNeonId, isUnverified, migrateUser } from "../src/identity.js";
+import { LIVE_STATUSES, UnverifiedEmailError, createResolver, isNeonId, isUnverified, migrateUser } from "../src/identity.js";
+import { PLUS_STATUSES } from "../src/plan.js";
 import { createOAuthStore } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
 
@@ -152,7 +153,43 @@ describe("migrate on touch", () => {
     for (const table of ["oauth_families", "oauth_codes", "oauth_tokens"]) {
       expect(steps[at(new RegExp(`^update ${table} set user_id = \\? where user_id = \\?$`))].values).toEqual([UID, NEON]);
     }
-    expect(steps).toHaveLength(12);
+    expect(steps).toHaveLength(14);
+  });
+
+  it("carries billing in a merge, so a paying reader keeps Plus, and re-points perks", async () => {
+    const { sql, queries, transactions } = fakeSql([{ match: /^select exists/, rows: [{ found: true }] }]);
+    await migrateUser(sql, NEON, UID, "ann@umn.edu");
+    expect(queries[0].text).toContain("from perks where user_id = ?");
+    const steps = transactions[0];
+    const at = (pattern) => steps.findIndex((s) => pattern.test(s.text));
+
+    // A legacy row renamed (no uid row) takes every column with it, billing included.
+    expect(steps[at(/^update accounts set user_id = \?/)].text).not.toContain("subscription");
+
+    // Merged: the six billing columns move as one set, chosen by one rule.
+    const merge = steps[at(/^with legacy as \(delete from accounts/)];
+    expect(merge.text).toContain(
+      "(subscription_id, subscription_status, subscription_plan, subscription_period_end, subscription_cancel_at_period_end, stripe_customer_id) = (",
+    );
+    const rule =
+      "legacy.subscription_id is not null and not coalesce(a.subscription_status = any(?::text[]), false) and (coalesce(legacy.subscription_status = any(?::text[]), false) or a.subscription_id is null)";
+    expect(merge.text).toContain(`${rule} as wins`);
+    expect(merge.text).toContain(`not (${rule})`);
+    expect(merge.text).toContain("coalesce(legacy.stripe_customer_id, a.stripe_customer_id) as stripe_customer_id");
+    expect(merge.text).toContain("coalesce(a.stripe_customer_id, legacy.stripe_customer_id)");
+    expect(merge.text).toContain(") s where s.wins )");
+    expect(merge.values.filter((v) => Array.isArray(v))).toEqual(Array(4).fill(["active", "trialing", "past_due"]));
+
+    // perks: the uid's own perk of a kind wins, then the rest are re-pointed.
+    const drop = steps[at(/^delete from perks p where p.user_id = \?/)];
+    expect(drop.text).toContain("and exists (select 1 from perks q where q.user_id = ? and q.kind = p.kind)");
+    expect(drop.values).toEqual([NEON, UID]);
+    expect(steps[at(/^update perks set user_id = \? where user_id = \?$/)].values).toEqual([UID, NEON]);
+    expect(at(/^delete from perks/)).toBeLessThan(at(/^update perks/));
+  });
+
+  it("knows the same live statuses as src/plan.js", () => {
+    expect([...LIVE_STATUSES]).toEqual([...PLUS_STATUSES]);
   });
 });
 

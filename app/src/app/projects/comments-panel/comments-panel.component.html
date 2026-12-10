@@ -41,30 +41,38 @@
       </ol>
     }
 
-    <form class="comment-form" [formGroup]="form" (ngSubmit)="onSubmit()">
-      <mat-form-field appearance="outline" class="comment-field">
-        <mat-label>{{ copy.TEXT_LABEL }}</mat-label>
-        <textarea matInput formControlName="text" rows="3"></textarea>
-        @if (form.controls.text.hasError('maxlength')) {
-          <mat-error>{{ copy.TEXT_TOO_LONG }}</mat-error>
-        } @else if (form.controls.text.hasError('required')) {
-          <mat-error>{{ copy.TEXT_REQUIRED }}</mat-error>
-        }
-      </mat-form-field>
+    @if (canAdd) {
+      <form class="comment-form" [formGroup]="form" (ngSubmit)="onSubmit()">
+        <mat-form-field appearance="outline" class="comment-field">
+          <mat-label>{{ copy.TEXT_LABEL }}</mat-label>
+          <textarea matInput formControlName="text" rows="3"></textarea>
+          @if (form.controls.text.hasError('maxlength')) {
+            <mat-error>{{ copy.TEXT_TOO_LONG }}</mat-error>
+          } @else if (form.controls.text.hasError('required')) {
+            <mat-error>{{ copy.TEXT_REQUIRED }}</mat-error>
+          }
+        </mat-form-field>
 
+        @if (actionError) {
+          <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
+        }
+
+        <div class="comment-actions">
+          <button mat-flat-button type="submit" class="comment-submit" [disabled]="form.invalid || isSubmitting">
+            @if (isSubmitting) {
+              <mat-spinner diameter="20"></mat-spinner>
+            } @else {
+              {{ copy.ADD_BUTTON }}
+            }
+          </button>
+        </div>
+      </form>
+    } @else {
       @if (actionError) {
         <aw-alert-banner [message]="actionError" (dismissed)="actionError = ''"></aw-alert-banner>
       }
 
-      <div class="comment-actions">
-        <button mat-flat-button type="submit" class="comment-submit" [disabled]="form.invalid || isSubmitting">
-          @if (isSubmitting) {
-            <mat-spinner diameter="20"></mat-spinner>
-          } @else {
-            {{ copy.ADD_BUTTON }}
-          }
-        </button>
-      </div>
-    </form>
+      <aw-plus-notice place="comments"></aw-plus-notice>
+    }
   }
 </aw-side-panel>

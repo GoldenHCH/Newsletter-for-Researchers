@@ -22,6 +22,7 @@ import { formatShortDate } from '../../shared/helpers/date.helper';
 import { LoadingService } from '../../shared/services/loading.service';
 import { CopyButtonComponent } from '../../welcome/copy-button/copy-button.component';
 import { CommentsPanelComponent } from '../comments-panel/comments-panel.component';
+import { PlusNoticeComponent } from '../plus-notice/plus-notice.component';
 import { projectToMarkdown } from '../project-markdown.helper';
 import { projectCopy, projectInputLimits, projectRoutes } from '../projects.constants';
 import {
@@ -36,6 +37,7 @@ import {
   toMarkdownPapers,
 } from '../projects.helper';
 import { IJoinLinkState, IPapersState, IProjectMemberView, IProjectState } from '../projects.interfaces';
+import { ProjectPlanService } from '../services/project-plan.service';
 import { ProjectsService } from '../services/projects.service';
 
 type IProject = Afterword.Firestore.Project.IProject;
@@ -54,6 +56,7 @@ type IProjectPaper = Afterword.Firestore.Project.IProjectPaper;
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    PlusNoticeComponent,
     ReactiveFormsModule,
     RouterLink,
     ScreenToolbarComponent,
@@ -82,6 +85,7 @@ export class ProjectPageComponent {
   public readonly removePaperText = removePaperQuestion;
   public projectId = '';
   public uid: string | null = null;
+  public needsPlus = false;
   public project: IProject | null = null;
   public members: IProjectMemberView[] = [];
   public papers: IProjectPaper[] = [];
@@ -113,6 +117,10 @@ export class ProjectPageComponent {
   });
 
   constructor() {
+    inject(ProjectPlanService)
+      .needsPlus$.pipe(takeUntilDestroyed())
+      .subscribe((needsPlus) => (this.needsPlus = needsPlus));
+
     this._showLoading();
     inject(DestroyRef).onDestroy(() => this._hideLoading());
 
@@ -186,12 +194,16 @@ export class ProjectPageComponent {
     return paper.addedAt ? formatShortDate(paper.addedAt) : '';
   }
 
-  public canEditNote(paper: IProjectPaper): boolean {
+  public isPaperAdder(paper: IProjectPaper): boolean {
     return !!this.uid && paper.addedBy === this.uid;
   }
 
+  public canEditNote(paper: IProjectPaper): boolean {
+    return !this.needsPlus && this.isPaperAdder(paper);
+  }
+
   public canRemovePaper(paper: IProjectPaper): boolean {
-    return this.isOwner || this.canEditNote(paper);
+    return this.isOwner || this.isPaperAdder(paper);
   }
 
   public isRemovingPaper(paper: IProjectPaper): boolean {
