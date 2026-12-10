@@ -213,13 +213,18 @@ export function fakeFirestore() {
   return firestore;
 }
 
-// The slice of Firebase Auth the stores use: getUser and getUsers.
+// The slice of Firebase Auth the stores use: getUser, getUserByEmail and getUsers.
 export function fakeAuth(users = []) {
   const byUid = new Map(users.map((u) => [u.uid, { emailVerified: true, ...u }]));
   return {
     async getUser(uid) {
       if (!byUid.has(uid)) throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
       return byUid.get(uid);
+    },
+    async getUserByEmail(email) {
+      const user = [...byUid.values()].find((u) => u.email === email);
+      if (!user) throw Object.assign(new Error("no user"), { code: "auth/user-not-found" });
+      return user;
     },
     async getUsers(identifiers) {
       if (identifiers.length > 100) throw new Error("getUsers takes at most 100 identifiers");

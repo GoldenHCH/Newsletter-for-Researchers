@@ -1,0 +1,47 @@
+import dotenv from "dotenv";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import path from "node:path";
+import { maskEmail } from "../src/accounts.js";
+import { MAX_MULTIPLIER } from "../src/referrals.js";
+
+// Records that a reader has had their call with us, which raises their
+// assistant's limits to the most (src/referrals.js, migration 012): 3x paper
+// searches an hour, notes a day, open notes and papers vetted a day.
+//   npm run meeting -- <email>
+// Run it after the call, with the address of their Afterword account. A
+// second run for the same reader changes nothing and sends nothing.
+// Needs DATABASE_URL, and FIREBASE_SERVICE_ACCOUNT when the account is still
+// keyed by a Neon id (it is moved to the reader's uid first). Sends
+// meeting_boost_granted to PostHog under the reader's uid (POSTHOG_PROJECT_TOKEN).
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// store: { meet(email) } (src/referrals.js); send: (event) => Promise, one PostHog event.
+export async function recordMeeting(email, { store, send, log = console.log }) {
+  const met = await store.meet(email);
+  if (!met) throw new Error(`no Afterword account for ${maskEmail(email)}: check the address they signed up with`);
+  if (met.already) {
+    log(`[meeting] ${maskEmail(email)} was already recorded; nothing changed`);
+    return { granted: false };
+  }
+  await send({ distinctId: met.userId, event: "meeting_boost_granted", properties: { multiplier: MAX_MULTIPLIER } });
+  log(`[meeting] recorded: ${maskEmail(email)} is now at ${MAX_MULTIPLIER}x limits`);
+  return { granted: true };
+}
+
+async function main() {
+  dotenv.config({ path: path.join(ROOT, ".env") });
+  dotenv.config({ path: path.join(ROOT, ".env.local") });
+  const email = process.argv.slice(2).find((a) => !a.startsWith("--"));
+  if (!email || !email.includes("@")) throw new Error("usage: npm run meeting -- <email>");
+  const { defaultReferralStore } = await import("../src/referrals.js");
+  const { track } = await import("../src/analytics.js");
+  await recordMeeting(email, { store: defaultReferralStore(), send: track });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error("[meeting] Fatal:", err.message);
+    process.exit(1);
+  });
+}

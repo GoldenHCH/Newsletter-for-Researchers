@@ -67,8 +67,10 @@ Firestore `notes/`.
 | `connector_disconnected` | `api/account.js` | Disconnect on `/account` | `client`, `from` (`account`) |
 | `note_deleted` | `api/account.js` | A note deleted on `/account` (the assistant's deletes are `forget_work`) | `from` (`account`) |
 | `note_saving_changed` | `api/account.js` | Pause or Resume saving on `/account` | `paused`, `from` (`account`) |
-| `account_viewed` | `api/account.js` | A signed-in `/account` view | `follow_count`, `subscribed`, `note_count`, `connected_app_count`, `saving_paused`, `invites_counted` (each null when its block couldn't load) |
+| `account_viewed` | `api/account.js` | A signed-in `/account` view | `follow_count`, `subscribed`, `note_count`, `connected_app_count`, `saving_paused`, `invites_counted`, `met` (the reader has had their call with us; each null when its block couldn't load) |
 | `invite_link_opened` | `api/account.js` (`/invite/<code>`) | Anyone opens an invite link. Anonymous | `valid` |
+| `meeting_link_opened` | `api/account.js` (`/meet`) | The link to book a call that raises the reader's limits is opened, from `/account` or a limit message. Under the reader when the browser is signed in, else anonymous | `from` (`account` \| `limit` \| null), `offered` (`MEETING_URL` is set, so the click went on to the booking page) |
+| `meeting_boost_granted` | `scripts/meeting.js` (`npm run meeting -- <email>`) | Golden records a reader's call, which puts their limits at 3x. Once per reader | `multiplier` (3) |
 | `working_on_answered` | `api/profile.js` | The "What are you working on now?" step is saved or skipped | `saved` |
 | `start_step_viewed` | `api/start.js` | Each GET of `/start` (not HEAD). Anonymous | `step` (`search` \| `results` \| `author_pick` \| `email` \| `later` \| `error`), `result_count` (results), `author_count` (author_pick), `input` (`doi` \| `id`, a pasted link), `error` (`not_found` \| `no_doi` \| `empty` \| `no_author` \| `unavailable`) |
 | `briefing_email_written` | `scripts/send.js` | The weekly study-ideas email is written for a reader (not `--redo`, not a trial). Golden sends these by hand, so this is the nearest the code gets to "sent" | `idea_count`, `kinds` (`now` \| `history` \| `followed`, one per idea), `fallback_count`, `author` |

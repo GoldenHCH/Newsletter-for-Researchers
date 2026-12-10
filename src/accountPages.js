@@ -5,6 +5,7 @@ import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
 import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
+import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
 // Server-rendered pages for accounts: /account (signed in or the sign-in
@@ -189,10 +190,28 @@ export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
 <p class="meta">${escapeHtml(meta.join(" "))}</p>`;
 }
 
+// "Talk to us": a call raises the reader's limits to the most, vets included
+// (src/referrals.js). invite: referrals.summary(), for whether they have had
+// theirs, or null. meet: the link that books one (/meet), or null when no
+// call is on offer. Left out when there is nothing to say.
+export function meetingBlock(invite, meet = null) {
+  if (!invite) return "";
+  const most = `${limitsText(MAX_MULTIPLIER)}, and ${scaled(VETS_PER_DAY, MAX_MULTIPLIER)} papers vetted a day`;
+  if (invite.met) {
+    return `<h2 class="title" id="meet">Talk to us</h2>
+<p class="meta">Thanks for the call. Your assistant’s limits are at the most: ${most}.</p>`;
+  }
+  if (!meet) return "";
+  return `<h2 class="title" id="meet">Talk to us</h2>
+<p>Book a short call and tell us how you use Afterword. After it, your assistant’s limits go to ${MAX_MULTIPLIER} times the usual: ${most}.</p>
+<p><a class="button" href="${escapeHtml(meet)}">Book a call</a></p>`;
+}
+
 // openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
 // connector: { notes, paused, connections } for the notes block, or null when
 // they couldn't be loaded. invite: referrals.summary(), or null. origin: this
 // deployment's origin, for the invite link. serverUrl: this deployment's /mcp.
+// meet: the link that books a call (/meet), or null.
 export function renderAccountPage({
   email,
   account,
@@ -204,6 +223,7 @@ export function renderAccountPage({
   invite = null,
   origin = PRODUCTION_ORIGIN,
   serverUrl = resourceUrl(PRODUCTION_ORIGIN),
+  meet = null,
 }) {
   const list = follows.length
     ? `<ul class="papers">
@@ -229,6 +249,7 @@ ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
 ${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
 ${notesBlock(connector)}
+${meetingBlock(invite, meet)}
 ${inviteBlock(invite, origin)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;

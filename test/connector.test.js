@@ -1521,6 +1521,25 @@ describe("/mcp sign-in", () => {
     expect(most.code).not.toHaveBeenCalled();
   });
 
+  it("limit messages offer a call when MEETING_URL is set, until the reader is at the most", async () => {
+    const env = { MEETING_URL: "https://cal.example/afterword" };
+    const meet = `${ORIGIN}/meet?from=limit`;
+    const notes = fakeNotes({ record: vi.fn().mockResolvedValue({ limited: "day" }) });
+    const a = await callTool({ oauth: () => liveToken(), notes: () => notes, env }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
+    expect(a.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY, `${ORIGIN}/invite/AbCd1234`, meet));
+    expect(a.body.result.content[0].text).toContain(`booked at ${meet}`);
+    expect(a.body.result.content[0].text).not.toContain("cal.example");
+
+    const limited = vi.fn().mockResolvedValue({ limited: true });
+    const b = await callTool({ oauth: () => liveToken(), log: () => ({ logCall: limited }), env }, "find_papers", { about: "intercoder reliability" }, bearer);
+    expect(b.body.result.content[0].text).toBe(accountLimited(CALLS_PER_HOUR, `${ORIGIN}/invite/AbCd1234`, meet));
+
+    // A reader who has had their call (or has the most invites) is offered nothing.
+    const most = fakeReferrals({ use: vi.fn().mockResolvedValue(3) });
+    const c = await callTool({ oauth: () => liveToken(), notes: () => notes, referrals: () => most, env }, "record_work", { kind: "stuck", summary: "x y z" }, bearer);
+    expect(c.body.result.content[0].text).toBe(dayLimit(NOTES_PER_DAY * 3));
+  });
+
   it("record_work keeps the usual limits when the invites can't be read", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     const notes = fakeNotes();

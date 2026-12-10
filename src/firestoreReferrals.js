@@ -6,6 +6,7 @@ import { canonicalEmail, emailKey, isCode, multiplier, newCode } from "./referra
 //
 // Documents:
 //   accounts/{uid}.referralCode   the reader's invite code, made on first need
+//   accounts/{uid}.metAt          when their call with us was recorded (meet)
 //   referrals/{refereeUid}        referrerId, emailKey, createdAt, countedAt
 //
 // The SQL makes email_key unique with a constraint. Here attribute checks it
@@ -17,6 +18,7 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
   const col = (name) => firestore.collection(COLLECTIONS[name]);
   const countedBy = (uid) => col("referrals").where("referrerId", "==", uid).where("countedAt", "!=", null).count().get();
   const waitingFor = (uid) => col("referrals").where("referrerId", "==", uid).where("countedAt", "==", null).count().get();
+  const hasMet = async (uid) => Boolean((await col("accounts").doc(uid).get()).data()?.metAt);
 
   return {
     // The account's invite code, made the first time it is needed. Null when
@@ -64,15 +66,39 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
         if (snap.exists && snap.data().countedAt === null) tx.update(ref, { countedAt: stamp(now()) });
         return snap.exists;
       });
-      const counted = (await countedBy(uid)).data().count;
-      return multiplier({ counted, invited });
+      const [counted, met] = await Promise.all([countedBy(uid), hasMet(uid)]);
+      return multiplier({ counted: counted.data().count, invited, met });
+    },
+
+    // Whether the reader has had a call with us (vet_paper's cap).
+    met: hasMet,
+
+    // Records the call for the account with this address. Null when no
+    // account has it; else { userId, already }, already true when an earlier
+    // run recorded it (the first date is kept).
+    async meet(email) {
+      let user;
+      try {
+        user = await auth.getUserByEmail(String(email ?? "").trim().toLowerCase());
+      } catch (err) {
+        if (err?.code !== "auth/user-not-found") throw err;
+        return null;
+      }
+      const ref = col("accounts").doc(user.uid);
+      return firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return null;
+        const already = Boolean(snap.data().metAt);
+        if (!already) tx.update(ref, { metAt: stamp(now()) });
+        return { userId: user.uid, already };
+      });
     },
 
     // For /account: the invite code and what it has earned.
     async summary(uid) {
       const code = await this.code(uid);
-      const [counted, waiting, mine] = await Promise.all([countedBy(uid), waitingFor(uid), col("referrals").doc(uid).get()]);
-      const row = { counted: counted.data().count, waiting: waiting.data().count, invited: mine.exists };
+      const [counted, waiting, mine, met] = await Promise.all([countedBy(uid), waitingFor(uid), col("referrals").doc(uid).get(), hasMet(uid)]);
+      const row = { counted: counted.data().count, waiting: waiting.data().count, invited: mine.exists, met };
       return { code, ...row, multiplier: multiplier(row) };
     },
   };

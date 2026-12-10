@@ -93,7 +93,7 @@ async function serve(handler) {
 }
 
 // Everything a test needs: the store, the fakes, the events, and a call helper.
-function setup({ vetPaper, relevanceLine, fetchPaper, notes, store, waitMs = 1000, pollMs = 10, papers = [] } = {}) {
+function setup({ vetPaper, relevanceLine, fetchPaper, notes, store, waitMs = 1000, pollMs = 10, papers = [], env = {}, met } = {}) {
   const firestore = fakeFirestore();
   const vetStore = store ?? createVetStore({ firestore, now: clock() });
   const events = [];
@@ -107,11 +107,11 @@ function setup({ vetPaper, relevanceLine, fetchPaper, notes, store, waitMs = 100
   const find = vi.fn(async () => papers);
   const deps = {
     ranges,
-    env: {},
+    env,
     log: () => ({ logCall: vi.fn().mockResolvedValue({ limited: false }) }),
     find,
     oauth: () => ({ accessToken: vi.fn().mockResolvedValue(TOKEN_ROW) }),
-    referrals: () => ({ use: vi.fn().mockResolvedValue(1), code: vi.fn().mockResolvedValue("AbCd1234") }),
+    referrals: () => ({ use: vi.fn().mockResolvedValue(1), code: vi.fn().mockResolvedValue("AbCd1234"), ...(met ? { met } : {}) }),
     notes: () => noteStore,
     vets,
     vet,
@@ -222,6 +222,36 @@ describe("vet_paper: who may call it and with what", () => {
     expect(t.vet.vetPaper).not.toHaveBeenCalled();
     expect(t.named("vet_paper_called")).toEqual([]);
     expect(t.toolEvents().every((e) => e.properties.outcome === "tool_error" && e.properties.reason === "not_arxiv")).toBe(true);
+  });
+
+  it(`a reader who has had a call with us vets up to ${VETS_PER_DAY * 3} new papers a day`, async () => {
+    const met = vi.fn().mockResolvedValue(true);
+    const t = setup({ met });
+    await t.store.savePaper(PAPER);
+    const fill = async (from, to) => {
+      for (let i = from; i < to; i++) await t.store.saveCard({ uid: ANN, arxivId: `2501.${String(i).padStart(5, "0")}`, version: 1, source: "connector", origin: "direct" });
+    };
+    await fill(0, VETS_PER_DAY);
+    const res = await t.vetCall("2410.05229v2");
+    expect(res.result.isError).toBeUndefined();
+    expect(met).toHaveBeenCalledTimes(1);
+
+    await fill(VETS_PER_DAY, VETS_PER_DAY * 3 - 1);
+    const stopped = await t.vetCall("2410.05230");
+    expect(stopped.result.isError).toBe(true);
+    expect(stopped.text).toBe(`Afterword vets up to ${VETS_PER_DAY * 3} new papers a day on this account, and today's are used. Cards already made can still be fetched. Try again tomorrow.`);
+    expect(t.toolEvents().at(-1).properties.outcome).toBe("limited");
+  });
+
+  it("a reader stopped at the usual vet cap is offered the call when MEETING_URL is set", async () => {
+    const met = vi.fn().mockResolvedValue(false);
+    const t = setup({ met, env: { MEETING_URL: "https://cal.example/afterword" } });
+    for (let i = 0; i < VETS_PER_DAY; i++) await t.store.saveCard({ uid: ANN, arxivId: `2501.0000${i}`, version: 1, source: "connector", origin: "direct" });
+    const res = await t.vetCall("2410.05229v2");
+    expect(res.result.isError).toBe(true);
+    expect(res.text).toContain(`Afterword vets up to ${VETS_PER_DAY} new papers a day`);
+    expect(res.text).toMatch(/The user can raise it to 30 a day: a short call with the people who make Afterword, booked at https:\/\/[^ ]+\/meet\?from=limit, does it once the call has happened\.$/);
+    expect(res.text).not.toContain("cal.example");
   });
 
   it(`stops at ${VETS_PER_DAY} new cards a day, but still returns a card the reader holds`, async () => {

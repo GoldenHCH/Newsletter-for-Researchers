@@ -47,6 +47,10 @@
       "destination": "/api/account?invite=:code"
     },
     {
+      "source": "/meet",
+      "destination": "/api/account?meet=1"
+    },
+    {
       "source": "/card/:token",
       "destination": "/api/account?card=:token"
     },

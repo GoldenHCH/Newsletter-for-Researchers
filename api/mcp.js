@@ -9,7 +9,7 @@ import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, defaultUidFor, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
-import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, scaled } from "../src/referrals.js";
+import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, meetLink, scaled } from "../src/referrals.js";
 import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
 import { MIN_MODEL_MS, VETS_PER_DAY, VET_DEADLINE_MS, cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
@@ -353,25 +353,37 @@ export const dailySyncPaused = (notesPage) =>
   `The user paused daily sync in Afterword, so nothing was read or changed. Make no other Afterword calls in this run and stop. They can turn daily sync back on at ${notesPage}.`;
 // The note tools the sync task calls with source "daily_sync".
 const SYNC_TOOLS = new Set([RECORD_WORK.name, GET_WORK_CONTEXT.name, RESOLVE_WORK.name]);
-// A signed-in reader's limits scale with their invites (src/referrals.js), so
-// their messages say the number that applies and, below the most invites can
-// give, how to raise it. link is their invite link, or null.
-const invitePitch = (link) =>
-  link ? ` The user can raise it: each colleague who joins Afterword through their invite link, ${link}, and uses it adds half again, up to ${MAX_MULTIPLIER} times the usual.` : "";
-export const accountLimited = (n, link = null) =>
-  `Afterword answers ${n} paper searches an hour on this account, and this hour's are used. Try again in an hour.${invitePitch(link)}`;
-export const dayLimit = (n, link = null) =>
-  `Afterword saves up to ${n} notes a day on this account, and today's are used. Try again tomorrow.${invitePitch(link)}`;
+// A signed-in reader's limits scale with their invites and a call with us
+// (src/referrals.js), so their messages say the number that applies and,
+// below the most, how to raise it. link is their invite link and meet the
+// link to book a call (/meet), each null when it can't raise the limit.
+const CALL = "a short call with the people who make Afterword";
+const raisePitch = (link, meet) => {
+  const ways = [
+    meet ? `${CALL}, booked at ${meet}, takes it to ${MAX_MULTIPLIER} times the usual once the call has happened` : "",
+    link ? `each colleague who joins Afterword through their invite link, ${link}, and uses it adds half again, up to ${MAX_MULTIPLIER} times the usual` : "",
+  ].filter(Boolean);
+  return ways.length ? ` The user can raise it: ${ways.join("; or ")}.` : "";
+};
+export const accountLimited = (n, link = null, meet = null) =>
+  `Afterword answers ${n} paper searches an hour on this account, and this hour's are used. Try again in an hour.${raisePitch(link, meet)}`;
+export const dayLimit = (n, link = null, meet = null) =>
+  `Afterword saves up to ${n} notes a day on this account, and today's are used. Try again tomorrow.${raisePitch(link, meet)}`;
 export const LIBRARY_OFF = "The Library isn't connected on this deployment yet.";
 export const LIBRARY_UNAVAILABLE = "Afterword couldn't reach the Library just now. Try again in a minute.";
 export const LIBRARY_EMPTY = "Nothing in the Library matched those words yet. The user saves items from their briefing in the Afterword app.";
-export const openLimit = (account, n = OPEN_NOTES, link = null) =>
-  `This account already has ${n} open notes, the most Afterword keeps for it. Ask the user to resolve or delete some, here or at ${account}.${invitePitch(link)}`;
+export const openLimit = (account, n = OPEN_NOTES, link = null, meet = null) =>
+  `This account already has ${n} open notes, the most Afterword keeps for it. Ask the user to resolve or delete some, here or at ${account}.${raisePitch(link, meet)}`;
 
 // vet_paper's answers. arxiv is the paper as "arXiv:<id>[v<n>]".
 export const NOT_ARXIV = "vet_paper reads arXiv papers only, for now: pass an arXiv id such as 2410.05229 or 2410.05229v2, or an arXiv link. This paper can't be vetted.";
 export const VET_UNAVAILABLE = "Vetting is unavailable right now. Try again later.";
-export const vetLimited = (n = VETS_PER_DAY) => `Afterword vets up to ${n} new papers a day on this account, and today's are used. Cards already made can still be fetched. Try again tomorrow.`;
+// Invites don't raise the vet cap; a call does. meet: the link to book one,
+// or null once the reader has had theirs (or none is on offer).
+export const VETS_AFTER_CALL = scaled(VETS_PER_DAY, MAX_MULTIPLIER);
+export const vetLimited = (n = VETS_PER_DAY, meet = null) =>
+  `Afterword vets up to ${n} new papers a day on this account, and today's are used. Cards already made can still be fetched. Try again tomorrow.` +
+  (meet ? ` The user can raise it to ${VETS_AFTER_CALL} a day: ${CALL}, booked at ${meet}, does it once the call has happened.` : "");
 export const stillReading = (arxiv) =>
   `Afterword is still reading ${arxiv}. Call vet_paper again with the same paper in a moment: the vet keeps running and its card is stored.`;
 // A vet that ended without a card (src/vet.js reasons), in plain words.
@@ -471,7 +483,7 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
   return { ...text(formatPapers(papers, source, { vetLine })), meta: { props: { ...fromNote, paper_count: list.length, vettable_count: arxivIds.length } } };
 }
 
-async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor }) {
+async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor, meetFor = () => null }) {
   const db = notes();
   const account = `${origin}/account`;
   const { userId } = auth;
@@ -491,8 +503,8 @@ async function workTool(name, args, { auth, notes, settings, origin, tierOf, lin
     const m = await tierOf(userId);
     const limits = { perDay: scaled(NOTES_PER_DAY, m), open: scaled(OPEN_NOTES, m) };
     const saved = await db.record(userId, auth.clientId, daily ? { ...note, source: NOTE_SOURCE_DAILY_SYNC } : note, limits);
-    if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay, await linkFor(userId, m))), { outcome: "limited", props: { limit: "day" } });
-    if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open, await linkFor(userId, m))), { outcome: "limited", props: { limit: "open" } });
+    if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay, await linkFor(userId, m), meetFor(m))), { outcome: "limited", props: { limit: "day" } });
+    if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open, await linkFor(userId, m), meetFor(m))), { outcome: "limited", props: { limit: "open" } });
     const props = { kind: note.kind, has_angle: Boolean(note.angle), keyword_count: note.keywords?.length ?? 0, has_project: Boolean(note.project) };
     return withMeta(text(`Saved note ${saved.id} (${KIND_LABELS[note.kind].toLowerCase()}): ${note.summary}\nTell the user in one line what you saved. They can see and delete notes, or pause saving, at ${account}.`), { props });
   }
@@ -716,7 +728,9 @@ async function obtainPaper({ id, version }, { store, vet, uid, deadline, vetDead
 const EMAILED = new Set(["seeded", "weekly_email"]);
 
 // event: (built) => void, sends one event made by a src/analytics.js builder.
-async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, waitMs, pollMs, sleep, event }) {
+// vetCap: (userId) => the reader's cap on new vets a day. meet: the link to
+// book a call, shown when they are stopped at the usual cap.
+async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, waitMs, pollMs, sleep, event, vetCap = async () => VETS_PER_DAY, meet = null }) {
   const started = Date.now();
   const input = args?.paper;
   const parsed = typeof input === "string" && input.length <= PAPER_MAX ? parseArxivId(input) : null;
@@ -750,7 +764,12 @@ async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, wait
     event(vetPaperCalledEvent({ userId: uid, origin: how }));
     return { ...reply(stored, held.relevance, held.token), meta: { props: { origin: how, held: true, stored: true } } };
   }
-  if ((await store.vetsToday(uid)) >= VETS_PER_DAY) return { ...toolError(vetLimited()), meta: { outcome: "limited" } };
+  // The reader's own cap is looked up only once they pass the usual one.
+  const today = await store.vetsToday(uid);
+  if (today >= VETS_PER_DAY) {
+    const cap = await vetCap(auth.userId);
+    if (today >= cap) return { ...toolError(vetLimited(cap, cap > VETS_PER_DAY ? null : meet)), meta: { outcome: "limited" } };
+  }
 
   const how = await originOf(null);
   event(vetPaperCalledEvent({ userId: uid, origin: how }));
@@ -800,6 +819,8 @@ const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.m
 // library: () => the search_library store, or null when it isn't wired up.
 // settings: () => the reader's app settings (src/settings.js), for daily sync.
 // analytics: (event) => void, sends one PostHog event without waiting.
+// meet: the link to book a call that raises the reader's limits (/meet,
+// src/referrals.js), or null when MEETING_URL isn't set.
 // sessionId and mcpClient: this request's MCP session and calling app, for
 // the $mcp_* events (src/analytics.js).
 export function createServer({
@@ -824,6 +845,7 @@ export function createServer({
   sleep = sleepFor,
   sessionId = mcpSessionId(),
   mcpClient = {},
+  meet = null,
 }) {
   // Sends one event. Never throws: an analytics bug must not turn a good
   // answer into an error.
@@ -872,6 +894,20 @@ export function createServer({
       return null;
     }
   }
+  // The link to book a call (meet, or null when none is on offer), for a
+  // reader below the most: one who has had their call is already there.
+  const meetFor = (m) => (m >= MAX_MULTIPLIER ? null : meet);
+  // vet_paper's cap for this reader: MAX_MULTIPLIER times the usual once they
+  // have had a call with us (invites don't raise it). The usual when it
+  // can't be read (before migration 012).
+  async function vetCapFor(userId) {
+    try {
+      return (await referrals().met(userId)) ? VETS_AFTER_CALL : VETS_PER_DAY;
+    } catch (err) {
+      console.error(`[mcp] meeting: ${err.message}`);
+      return VETS_PER_DAY;
+    }
+  }
   const server = new Server({ name: MCP_SERVER.name, title: "Afterword", version: MCP_SERVER.version }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.onerror = logProtocolError;
   const tools = toolsFor(source);
@@ -892,7 +928,7 @@ export function createServer({
         const m = await tierOf(auth.userId);
         const n = scaled(CALLS_PER_HOUR, m);
         caller = { caller: `user:${auth.userId}`, callerLimit: n, ipLimit: Infinity };
-        limitedText = async () => accountLimited(n, await linkFor(auth.userId, m));
+        limitedText = async () => accountLimited(n, await linkFor(auth.userId, m), meetFor(m));
       }
       const { meta, ...result } = await findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin, vets, uidFor, limitedText });
       report(FIND_PAPERS.name, result, meta, identity.assistant, started);
@@ -919,7 +955,7 @@ export function createServer({
       const resolveUid = async (id) => (uid = await uidFor(id));
       let out;
       try {
-        out = await vetPaperTool(params.arguments, { auth, vets, notes, vet, uidFor: resolveUid, origin, waitMs, pollMs, sleep, event });
+        out = await vetPaperTool(params.arguments, { auth, vets, notes, vet, uidFor: resolveUid, origin, waitMs, pollMs, sleep, event, vetCap: vetCapFor, meet });
       } catch (err) {
         console.error(`[mcp] vet_paper: unavailable (${err.code ?? err.name})`);
         out = { ...toolError(VET_UNAVAILABLE), meta: { outcome: "unavailable" } };
@@ -936,7 +972,7 @@ export function createServer({
       return result;
     }
     try {
-      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor });
+      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor, meetFor });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
       report(params.name, result, meta, null, started);
       return result;
@@ -1080,7 +1116,7 @@ export function createHandler({
         console.error(`[mcp] analytics: ${err.message}`);
       }
     }
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient });
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient, meet: meetLink(origin, "limit", env) });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

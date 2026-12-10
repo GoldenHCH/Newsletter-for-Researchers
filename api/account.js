@@ -8,7 +8,7 @@ import { defaultNoteStore } from "../src/notes.js";
 import { bearerToken, clientLabel, connectorOrigin, defaultOAuthStore, resourceUrl } from "../src/oauth.js";
 import { openSignupEnabled } from "../src/openSignup.js";
 import { escapeHtml } from "../src/site.js";
-import { defaultReferralStore, isCode, refCookie } from "../src/referrals.js";
+import { MEET_FROM, defaultReferralStore, isCode, meetPath, meetingUrl, refCookie } from "../src/referrals.js";
 import { defaultVetStore, isToken } from "../src/vetStore.js";
 import {
   MAX_REPORT,
@@ -368,6 +368,22 @@ export function createHandler({
       return redirect(res, "/connect", isCode(code) ? { "Set-Cookie": refCookie(code) } : {});
     }
     const token = readCookie(req, SESSION_COOKIE);
+    if (req.method === "GET" && req.query?.meet !== undefined) {
+      // Counted under the reader when this browser is signed in, so the click
+      // joins their limit message and the boost; else with no reader. A
+      // session that can't be read never stops the redirect.
+      const to = meetingUrl(env);
+      const properties = { from: MEET_FROM.has(req.query?.from) ? req.query.from : null, offered: Boolean(to) };
+      let reader = null;
+      try {
+        reader = token ? await store().sessionUser(token) : null;
+      } catch (err) {
+        console.error(`[account] meet: ${err.message}`);
+      }
+      if (reader) readerEvent(reader.user_id, "meeting_link_opened", properties);
+      else report(anonymousEvent("meeting_link_opened", properties));
+      return redirect(res, to ?? "/account");
+    }
     try {
       const db = store();
       if (req.method === "POST") {
@@ -406,6 +422,7 @@ export function createHandler({
         connected_app_count: card ? card.connections.length : null,
         saving_paused: card ? Boolean(card.paused) : null,
         invites_counted: invited ? invited.counted : null,
+        met: invited ? Boolean(invited.met) : null,
       });
       return send(res, 200, {
         html: renderAccountPage({
@@ -419,6 +436,7 @@ export function createHandler({
           invite: invited,
           origin: connectorOrigin(req, env),
           serverUrl: resourceUrl(connectorOrigin(req, env)),
+          meet: meetingUrl(env) ? meetPath("account") : null,
         }),
         headers: NO_FRAME,
       });

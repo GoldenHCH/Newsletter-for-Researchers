@@ -264,7 +264,7 @@ describe("/account events", () => {
     const res = await call(d, { method: "GET", cookie: "aw_session=s" });
     expect(res.statusCode).toBe(200);
     expect(events(d.analytics)).toEqual([
-      { distinctId: USER, event: "account_viewed", properties: { follow_count: 2, subscribed: true, note_count: 1, connected_app_count: 0, saving_paused: false, invites_counted: 1 } },
+      { distinctId: USER, event: "account_viewed", properties: { follow_count: 2, subscribed: true, note_count: 1, connected_app_count: 0, saving_paused: false, invites_counted: 1, met: false } },
     ]);
     expect(JSON.stringify(events(d.analytics))).not.toMatch(/@|10\.1\/|Coding/);
   });
