@@ -8,9 +8,9 @@
 -- One row per reader who has had their call; the first date is kept. Calls
 -- already recorded on accounts.met_at are copied over.
 --
--- Run this before deploying the code that reads it: referrals.use selects
--- from meetings, and until the table exists that query fails and every
--- reader is at the base limits (api/mcp.js tierOf falls back to 1).
+-- Run this before deploying the code that reads it: referrals.use and
+-- usePlan select from meetings, and until the table exists those queries
+-- fail and every reader is at the base limits (api/mcp.js falls back).
 --
 -- accounts.met_at is not read once that code is live. The code from 012 reads
 -- it until then, so it is left here; drop it afterwards with

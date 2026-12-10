@@ -1,0 +1,28 @@
+<form class="create-form" [formGroup]="form" (ngSubmit)="onSubmit()">
+  <p class="create-intro">{{ copy.INTRO }}</p>
+  <mat-form-field appearance="outline" class="create-field">
+    <mat-label>{{ copy.NAME_LABEL }}</mat-label>
+    <input matInput formControlName="name" autocomplete="off" />
+    <mat-hint>{{ copy.NAME_HINT }}</mat-hint>
+    @if (form.controls.name.hasError('required')) {
+      <mat-error>{{ copy.NAME_REQUIRED }}</mat-error>
+    } @else if (form.controls.name.hasError('maxlength')) {
+      <mat-error>{{ copy.NAME_TOO_LONG }}</mat-error>
+    }
+  </mat-form-field>
+
+  @if (saveError) {
+    <aw-alert-banner [message]="saveError" (dismissed)="saveError = ''"></aw-alert-banner>
+  }
+
+  <div class="create-actions">
+    <button mat-flat-button type="submit" class="create-submit" [disabled]="form.invalid || isSubmitting">
+      @if (isSubmitting) {
+        <mat-spinner diameter="20"></mat-spinner>
+      } @else {
+        {{ copy.CREATE_BUTTON }}
+      }
+    </button>
+    <button mat-button type="button" [disabled]="isSubmitting" (click)="onCancel()">{{ copy.CANCEL_BUTTON }}</button>
+  </div>
+</form>

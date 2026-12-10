@@ -90,6 +90,7 @@
 
 .item-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--aw-space-3);
@@ -102,6 +103,16 @@
   margin: 0;
   font-size: var(--aw-text-sm);
   color: var(--aw-theme--text-muted);
+}
+
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--aw-space-1);
+}
+
+.project-button {
+  flex: 0 0 auto;
 }
 
 .remove-button {

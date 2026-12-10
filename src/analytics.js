@@ -144,6 +144,7 @@ const MCP_ERRORS = {
   limited: ["rate_limited", "A call or note limit was reached."],
   paused: ["permission", "The reader has paused saving notes from the daily sync."],
   signin_required: ["permission", "This tool needs the reader's Afterword account."],
+  plan_required: ["permission", "This tool is part of Afterword Plus."],
   unavailable: ["internal", "A store or search behind the tool was unavailable."],
 };
 

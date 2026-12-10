@@ -4,7 +4,9 @@ import { FOLLOW_SCRIPT, emailStep, hidden } from "./followForm.js";
 import { CALLS_PER_HOUR } from "./connector.js";
 import { KIND_LABELS, NOTES_PER_DAY, OPEN_NOTES } from "./notes.js";
 import { PRODUCTION_ORIGIN, hostOf, resourceUrl } from "./oauth.js";
-import { MAX_MULTIPLIER, inviteUrl, scaled } from "./referrals.js";
+import { MAX_MULTIPLIER, inviteUrl, multiplier, scaled } from "./referrals.js";
+import { CALL_DAYS, PLUS, SUBSCRIPTION_PLANS, TIER_NAMES, TRIAL_DAYS, starterLimits } from "./plan.js";
+import { HELD_STATUSES, PERK_MONTHS, priceText } from "./billing.js";
 import { VETS_PER_DAY } from "./vet.js";
 import { socialTags } from "./indexPage.js";
 
@@ -61,6 +63,13 @@ function openSignupBlock(request, email) {
 
 const SHORT_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
 const shortDate = (value) => SHORT_DATE.format(new Date(value));
+const LONG_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric" });
+const longDate = (value) => LONG_DATE.format(new Date(value));
+// A moment as a date, a time and its zone: "Jan 2, 2027 at 6:00 PM CST".
+// For when Plus ends (a trial, a call's days, a cancelled subscription),
+// which happens at a time of day, not at the end of a date.
+const END_TIME = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+export const endTime = (value) => `${longDate(value)} at ${END_TIME.format(new Date(value))}`;
 const action = (name, fields, label, aria = label) =>
   `<form class="inline" method="post" action="/api/account">${hidden("action", name)}${Object.entries(fields).map(([k, v]) => hidden(k, v)).join("")}<button class="linkbutton" type="submit" aria-label="${escapeHtml(aria)}">${escapeHtml(label)}</button></form>`;
 
@@ -168,11 +177,128 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const limitsText = (m) =>
   `${scaled(CALLS_PER_HOUR, m)} paper searches an hour, ${scaled(NOTES_PER_DAY, m)} notes a day and ${scaled(OPEN_NOTES, m)} open notes`;
 
+// --- Plans (src/plan.js), shown only with the paywall on ---
+// Each function below takes the reader's plan from planFor (or fallbackPlan),
+// and the page passes plan only when PAYWALL_START is set. Without one the
+// invite and call cards read as they did before plans.
+
+// A plan's limits in words: "3 paper searches an hour, 5 notes a day and 20
+// open notes", with papers read in full when the plan has any.
+export function planLimitsText(limits) {
+  const base = [`${limits.callsPerHour} paper searches an hour`, `${limits.notesPerDay} notes a day`, `${limits.openNotes} open notes`];
+  if (limits.vetsPerDay) return `${base.join(", ")} and ${limits.vetsPerDay} papers read in full a day`;
+  return `${base.slice(0, -1).join(", ")} and ${base.at(-1)}`;
+}
+
+const BILLED = { monthly: "monthly", quarterly: "every three months", annual: "yearly" };
+
+// Statuses after which a subscription is over for good.
+const ENDED_STATUSES = ["canceled", "unpaid", "incomplete_expired"];
+
+// Why the reader is on their plan, in one or two sentences. billing: as
+// planActions takes it; with billing configured a sentence may point to the
+// buttons below it.
+export function planReason(plan, billing = null) {
+  const ends = plan.endsAt ? endTime(plan.endsAt) : null;
+  const sub = plan.subscription;
+  const buttons = Boolean(billing?.configured);
+  if (plan.reason === "reviewer") return `This is the Claude directory review account, which is always on ${TIER_NAMES.plus}.`;
+  if (plan.reason === "subscription") {
+    const billed = sub.plan ? `, billed ${BILLED[sub.plan]}` : "";
+    const renews = sub.cancelAtPeriodEnd
+      ? sub.periodEnd
+        ? ` You cancelled it, so it ends ${endTime(sub.periodEnd)} instead of renewing.`
+        : " You cancelled it, so it won’t renew."
+      : sub.periodEnd
+        ? sub.status === "trialing"
+          ? ` Your first payment is due ${longDate(sub.periodEnd)}.`
+          : ` It renews ${longDate(sub.periodEnd)}.`
+        : "";
+    const late = sub.status === "past_due" ? ` Your last payment didn’t go through. ${TIER_NAMES.plus} stays on while it’s tried again.` : "";
+    return `You subscribe to ${TIER_NAMES.plus}${billed}.${renews}${late}`;
+  }
+  if (plan.reason === "call") return `Your call with us added ${CALL_DAYS} days of ${TIER_NAMES.plus}. It runs until ${ends}.`;
+  if (plan.reason === "trial") return `You’re on your trial: ${TRIAL_DAYS} days of ${TIER_NAMES.plus}, until ${ends}.`;
+  if (plan.unread) return `Your plan can’t be shown just now, so your assistant has ${TIER_NAMES.starter}’s limits. Try again in a few minutes.`;
+  let ended = "";
+  if (sub && ENDED_STATUSES.includes(sub.status)) ended = `Your ${TIER_NAMES.plus} subscription has ended.`;
+  else if (sub?.status === "incomplete") ended = `Your ${TIER_NAMES.plus} subscription isn’t active yet: its first payment hasn’t gone through.${buttons ? " Choose a plan below to pay again." : ""}`;
+  else if (sub?.status === "paused") ended = `Your ${TIER_NAMES.plus} subscription is paused.${buttons ? " Manage billing below shows it." : ""}`;
+  else if (sub) ended = `Your ${TIER_NAMES.plus} subscription isn’t active.`;
+  else if (plan.trialEndsAt) ended = `Your ${plan.met ? `trial and the ${CALL_DAYS} days from your call` : `${TRIAL_DAYS} days of ${TIER_NAMES.plus}`} ended ${endTime(plan.trialEndsAt)}.`;
+  return `You’re on ${TIER_NAMES.starter}.${ended ? ` ${ended}` : ""} ${TIER_NAMES.plus} raises your assistant’s limits to ${planLimitsText(PLUS)}.`;
+}
+
+// The three ways to pay for Afterword Plus (src/billing.js), as the plan
+// card names them.
+const PLAN_CHOICES = {
+  monthly: { name: "Monthly", button: "Subscribe monthly", perk: "monthly subscription" },
+  quarterly: { name: "Every 3 months", button: "Subscribe every 3 months", perk: "3-month subscription" },
+  annual: { name: "Yearly", button: "Subscribe yearly", perk: "yearly subscription" },
+};
+const months = (n) => `${n} ${n === 1 ? "month" : "months"}`;
+
+// The line for a return from Stripe or a failed billing request
+// (api/account.js turns /account?billing=<notice> into ?plan=<notice>#plan).
+export const BILLING_NOTICES = Object.freeze({
+  done: "Thanks for subscribing. Your plan may take a moment to show here: reload the page in a minute if it hasn’t changed.",
+  cancel: "You left the payment page before paying, so nothing changed.",
+  portal: "Back from Manage billing. A change you made there may take a moment to show here.",
+  error: "We couldn’t open the payment page just now. Try again in a few minutes.",
+});
+
+// PLAN ACTIONS: the subscribe and Manage billing buttons (api/billing.js).
+// billing: null (nothing shown), or { configured: STRIPE_SECRET_KEY and
+// STRIPE_WEBHOOK_SECRET are set, notice: a key of BILLING_NOTICES or null,
+// perk: the reader's Claude Pro perk from the billing store, or null }.
+// A subscription to manage (live or paused, src/billing.js HELD_STATUSES):
+// Manage billing. Otherwise the three choices, each its own form, with the
+// perk line where the reader can still earn it. The reviewer's account is
+// always on Plus and gets neither.
+export function planActions(plan, billing = null) {
+  if (!billing) return "";
+  const lines = [];
+  if (BILLING_NOTICES[billing.notice]) lines.push(`<p class="next">${escapeHtml(BILLING_NOTICES[billing.notice])}</p>`);
+  if (billing.perk && !billing.perk.sentAt) lines.push(`<p class="meta">${escapeHtml(`Your ${months(billing.perk.months)} of Claude Pro will be emailed to you.`)}</p>`);
+  if (!billing.configured || plan.reason === "reviewer") return lines.join("\n");
+  const sub = plan.subscription;
+  if (sub && HELD_STATUSES.includes(sub.status)) {
+    const meta = sub.cancelAtPeriodEnd ? "Manage your subscription in Manage billing." : "It renews until you cancel it. Manage or cancel your subscription in Manage billing.";
+    lines.push(`<form method="post" action="/billing/portal"><button class="linkbutton" type="submit">Manage billing</button></form>
+<p class="meta">${escapeHtml(meta)}</p>`);
+    return lines.join("\n");
+  }
+  const choices = SUBSCRIPTION_PLANS.map((key) => {
+    const choice = PLAN_CHOICES[key];
+    const perk = !billing.perk && PERK_MONTHS[key] ? ` Your first ${choice.perk} also brings ${months(PERK_MONTHS[key])} of Claude Pro, which we email to you.` : "";
+    return `<li><h2>${escapeHtml(choice.name)}</h2><p class="meta">${escapeHtml(`${priceText(key)}, in US dollars.${perk}`)}</p>
+<form method="post" action="/billing/checkout">${hidden("plan", key)}<button class="linkbutton" type="submit">${escapeHtml(choice.button)}</button></form></li>`;
+  });
+  lines.push(`<p>${escapeHtml(`Subscribe to ${TIER_NAMES.plus} and pay with Stripe. It renews until you cancel it. You can cancel any time in Manage billing.`)}</p>
+<ul class="papers">
+${choices.join("\n")}
+</ul>`);
+  return lines.join("\n");
+}
+
+// "Your plan" (/account#plan): the tier, why, and the limits now, then the
+// billing actions when billing is passed.
+export function planBlock(plan, billing = null) {
+  if (!plan?.paywall) return "";
+  const vets = plan.limits.vetsPerDay ? "" : ` Reading papers in full is part of ${TIER_NAMES.plus}.`;
+  const actions = planActions(plan, billing);
+  return `<h2 class="title" id="plan">Your plan: ${escapeHtml(TIER_NAMES[plan.tier])}</h2>
+<p>${escapeHtml(planReason(plan, billing))}</p>
+<p class="meta">${escapeHtml(`Your assistant’s limits now: ${planLimitsText(plan.limits)}.${vets}`)}</p>${actions ? `\n${actions}` : ""}`;
+}
+
 // "Invite a colleague": the reader's invite link, what it has earned and
 // their limits now. invite is referrals.summary(), or null when it couldn't
-// be loaded (the section is left out then).
-export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
+// be loaded (the section is left out then). plan: the reader's plan with the
+// paywall on, else null: invites then raise Starter's limits only.
+export function inviteBlock(invite, origin = PRODUCTION_ORIGIN, plan = null) {
   if (!invite?.code) return "";
+  if (plan?.paywall) return planInviteBlock(invite, origin);
   const { code, counted, waiting, invited, multiplier: m } = invite;
   const earned = [
     counted ? `${plural(counted, "colleague")} joined and used Afterword` : "",
@@ -190,12 +316,32 @@ export function inviteBlock(invite, origin = PRODUCTION_ORIGIN) {
 <p class="meta">${escapeHtml(meta.join(" "))}</p>`;
 }
 
+function planInviteBlock(invite, origin) {
+  const { code, counted, waiting, invited } = invite;
+  const m = multiplier({ counted, invited });
+  const earned = [
+    counted ? `${plural(counted, "colleague")} joined and used Afterword` : "",
+    waiting ? `${plural(waiting, "colleague")} joined and ${waiting === 1 ? "hasn’t" : "haven’t"} used it yet` : "",
+    invited ? "you joined through an invite" : "",
+  ].filter(Boolean);
+  const meta = [
+    earned.length ? `${earned.join(" · ")}.` : "",
+    `${TIER_NAMES.starter} with your invites: ${planLimitsText(starterLimits(m))}.`,
+    m >= MAX_MULTIPLIER ? "That’s the most invites can raise them." : "",
+  ].filter(Boolean);
+  return `<h2 class="title" id="invite">Invite a colleague</h2>
+<p>Send a labmate your link. Each colleague who joins through it and uses Afterword in their assistant raises your ${TIER_NAMES.starter} limits by half, up to ${MAX_MULTIPLIER} times ${TIER_NAMES.starter}’s. Joining through it raises their own ${TIER_NAMES.starter} limits by half too. Invites don’t change ${TIER_NAMES.plus}, and they don’t add papers read in full.</p>
+<p class="server"><code>${escapeHtml(inviteUrl(origin, code))}</code></p>
+<p class="meta">${escapeHtml(meta.join(" "))}</p>`;
+}
+
 // "Talk to us": a call raises the reader's limits to the most, vets included
 // (src/referrals.js). invite: referrals.summary(), for whether they have had
 // theirs, or null. meet: the link that books one (/meet), or null when no
 // call is on offer. Left out when there is nothing to say.
-export function meetingBlock(invite, meet = null) {
+export function meetingBlock(invite, meet = null, plan = null) {
   if (!invite) return "";
+  if (plan?.paywall) return planMeetingBlock(invite, meet, plan);
   const most = `${limitsText(MAX_MULTIPLIER)}, and ${scaled(VETS_PER_DAY, MAX_MULTIPLIER)} papers vetted a day`;
   if (invite.met) {
     return `<h2 class="title" id="meet">Talk to us</h2>
@@ -207,11 +353,46 @@ export function meetingBlock(invite, meet = null) {
 <p><a class="button" href="${escapeHtml(meet)}">Book a call</a></p>`;
 }
 
+// With the paywall on a call adds CALL_DAYS of Afterword Plus (src/plan.js):
+// counted from the end of the trial when the call comes during it, from the
+// call when it comes after. What the card says in each state:
+//   had the call, its days running   the date they end
+//   had the call, its days over      the date they ended
+//   had the call, otherwise          thanks (a subscriber, the reviewer, a
+//                                    plan that couldn't be read)
+//   no call, on the trial            a call adds 30 days after the trial
+//   no call, on Starter              a call gives 30 days from the call
+//   no call, otherwise               only the ask (a call gives a subscriber
+//                                    or the reviewer nothing they lack)
+function planMeetingBlock(invite, meet, plan) {
+  const head = `<h2 class="title" id="meet">Talk to us</h2>`;
+  if (invite.met || plan.met) {
+    let line = "Thanks for the call.";
+    if (plan.reason === "call" && plan.endsAt) line += ` It added ${CALL_DAYS} days of ${TIER_NAMES.plus}, which run until ${endTime(plan.endsAt)}.`;
+    else if (plan.tier === "starter" && !plan.unread && plan.trialEndsAt) line += ` The ${CALL_DAYS} days of ${TIER_NAMES.plus} it added ended ${endTime(plan.trialEndsAt)}.`;
+    return `${head}
+<p class="meta">${escapeHtml(line)}</p>`;
+  }
+  if (!meet) return "";
+  const adds =
+    plan.reason === "trial"
+      ? ` A call adds ${CALL_DAYS} days of ${TIER_NAMES.plus} after your trial ends: ${planLimitsText(PLUS)}.`
+      : plan.tier === "starter" && !plan.unread
+        ? ` After the call, you get ${CALL_DAYS} days of ${TIER_NAMES.plus}: ${planLimitsText(PLUS)}.`
+        : "";
+  return `${head}
+<p>Book a short call and tell us how you use Afterword.${escapeHtml(adds)}</p>
+<p><a class="button" href="${escapeHtml(meet)}">Book a call</a></p>`;
+}
+
 // openSignup / request: OPEN_SIGNUP is on, and the reader's page_requests row (or null).
 // connector: { notes, paused, connections } for the notes block, or null when
 // they couldn't be loaded. invite: referrals.summary(), or null. origin: this
 // deployment's origin, for the invite link. serverUrl: this deployment's /mcp.
-// meet: the link that books a call (/meet), or null.
+// meet: the link that books a call (/meet), or null. plan: the reader's plan
+// (src/plan.js) when PAYWALL_START is set, else null and the page reads as
+// before plans. billing: what the plan card's billing actions need (see
+// planActions), or null for none.
 export function renderAccountPage({
   email,
   account,
@@ -224,6 +405,8 @@ export function renderAccountPage({
   origin = PRODUCTION_ORIGIN,
   serverUrl = resourceUrl(PRODUCTION_ORIGIN),
   meet = null,
+  plan = null,
+  billing = null,
 }) {
   const list = follows.length
     ? `<ul class="papers">
@@ -249,8 +432,8 @@ ${list}
 ${schedule ? `<p class="next">${schedule}</p>` : ""}
 ${openSignup ? openSignupBlock(request, email) : ""}${connectCard(serverUrl)}
 ${notesBlock(connector)}
-${meetingBlock(invite, meet)}
-${inviteBlock(invite, origin)}
+${plan?.paywall ? `${planBlock(plan, billing)}\n` : ""}${meetingBlock(invite, meet, plan)}
+${inviteBlock(invite, origin, plan)}
 <form class="signout" method="post" action="/api/account"><input type="hidden" name="action" value="signout"><button class="linkbutton" type="submit">Sign out</button></form>
 <p class="meta">${DELETE_NOTE}</p>`;
   return layout({ title: "Your papers · Afterword", body, footer });
@@ -279,7 +462,7 @@ export const PRIVACY_DESCRIPTION =
 // openSignup: OPEN_SIGNUP is on at build time, so the page also covers pages
 // made on request for readers outside SIGDOC. connectorRerank: OPENAI_API_KEY
 // is set at build time, so find_papers (api/mcp.js) sends requests to OpenAI.
-export const PRIVACY_UPDATED = "7 December 2026";
+export const PRIVACY_UPDATED = "9 December 2026";
 
 // appSearch: AFTERWORD_API_ORIGIN is set, so an assistant's searches go
 // through the app's searchPapers function (Paperclip, then OpenAlex if it
@@ -361,6 +544,7 @@ ${openSignup ? `<li>if you ask for a page about your own paper: that paper’s D
 <li>a random unsubscribe token, so the link in each weekly email works without signing in;</li>
 <li>if you connect an AI assistant: the notes it saves, stored in the Afterword app’s database (Google Firebase) with the notes you add in the app, kept until you delete them one by one on your account page or in the app, and whether you’ve paused saving. Notes saved by an earlier version of Afterword may still sit in our older database, which your account page and your assistant no longer reach; write to us and we’ll delete them;</li>
 <li>your invite code, made when you first see it on your account page. If someone joins through your link, we store that they did, whether they’ve used Afterword in their assistant yet, and a one-way hash of their email address with dots and “+” tags removed, so one inbox counts once. You see only how many joined, never who. If you joined through someone’s link, the same row records that.</li>
+<li>if you subscribe to ${TIER_NAMES.plus}: your Stripe customer and subscription IDs, which plan you chose, its status and when it renews, and, when your first purchase brings months of Claude Pro, that they are owed and when we sent them. Never your card or bank details;</li>
 <li>if you connect an AI assistant: which app you connected and the tokens it signs in with, stored only as one-way hashes. Each token lasts an hour, and the app can renew it as long as it is used at least once every 30 days. Disconnect on your account page ends them at once.</li>
 </ul>
 <p>To limit how often a code can be sent, we keep a short log of code requests: a one-way hash of the email address and of the IP address, and the time. Rows are deleted after a day. When an app registers to connect to Afterword, we keep a one-way hash of the IP address it registered from for an hour, to limit registrations.</p>
@@ -400,7 +584,8 @@ ${
 <li>making an account: how you signed up, how many papers you followed, whether you came through an invite, and when that invite is counted for the person who sent it;</li>
 <li>each time your assistant uses Afterword: which tool it called, whether it worked, how long it took, which assistant app and version it was, and counts such as how many papers came back. When an assistant first opens a connection or asks which tools Afterword has, that is recorded too, with the app’s name and version;</li>
 <li>connecting or disconnecting an assistant, declining to connect one, pausing saving, and deleting a note on your account page;</li>
-<li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps;</li>
+<li>opening your account page, with counts of what it showed, such as papers followed, notes and connected apps, and which plan you are on and why;</li>
+<li>subscribing to ${TIER_NAMES.plus}: opening the payment page (which plan you picked), opening Manage billing, your subscription starting, changing or ending (its plan and status), and months of Claude Pro being owed and sent. Never your email address, card details or Stripe IDs;</li>
 <li>answering or skipping “What are you working on now?”;</li>
 <li>the weekly email: that one was written for you and how many ideas it held, each paper link you open (its kind and place in the email) and unsubscribing;</li>
 <li>paper cards: asking your assistant to vet a paper and how that request started, whether a card was made (or the reason it wasn’t), a card being emailed to you, opening a card’s page, reporting something wrong on a card and stopping card emails. Never the paper, its quotes, your notes or what you wrote in a report;</li>
@@ -420,6 +605,7 @@ ${
 <li><strong>Anthropic</strong> turns what you write into notes and writes your app briefings, from your notes and the papers found for them, and writes paper cards from a paper’s text and your saved notes, never your email address.</li>
 <li><strong>Paperclip</strong> receives the search phrases made from your notes${appSearch ? " and from your assistant’s searches" : ""}, never your email address.</li>
 <li><strong>PostHog</strong> receives ${posthogGets.join("; ")}.</li>
+<li><strong>Stripe</strong> takes payment if you subscribe to ${TIER_NAMES.plus}. It receives your email address and the payment details you enter on its checkout page, which Afterword never sees or stores. Stripe renews your subscription until you cancel it. Its billing page, opened from Manage billing on your account page, is where you manage or cancel your subscription.</li>
 <li><strong>Resend</strong> sends the weekly emails, app briefings and card emails, and the “Something on this card is wrong” reports to Afterword.</li>
 <li><strong>Vercel</strong> hosts the site.</li>
 </ul>

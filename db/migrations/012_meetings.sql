@@ -1,4 +1,4 @@
--- Superseded by 013_meetings_table.sql, which moves this to its own table.
+-- Superseded by 015_meetings_table.sql, which moves this to its own table.
 --
 -- A call with Afterword raises a reader's limits (src/referrals.js). After
 -- the call, `npm run meeting -- <email>` sets met_at on their account, and

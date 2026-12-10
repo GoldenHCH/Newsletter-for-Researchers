@@ -6,7 +6,7 @@ import { createHandler as accountHandler } from "../api/account.js";
 import { recordMeeting } from "../scripts/meeting.js";
 
 // A call with us raises a reader's limits to the most (src/referrals.js,
-// db/migrations/013_meetings_table.sql).
+// db/migrations/015_meetings_table.sql).
 
 const USER = "uidAnn000000000000000000001";
 const NEON_ID = "8f4e2c1a-0000-4000-8000-000000000001";

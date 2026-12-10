@@ -9,6 +9,7 @@ import { CONTRACT, NOTE_SOURCE_DAILY_SYNC } from "../src/contract.js";
 import { KIND_LABELS, LIMITS as NOTE_LIMITS, NOTES_PER_DAY, OPEN_NOTES, checkNote, defaultNoteStore, defaultUidFor, noteQuery } from "../src/notes.js";
 import { PRODUCTION_ORIGIN, WORK_SCOPE, bearerToken, clientLabel, connectorOrigin, connectorPath, defaultOAuthStore, sameResource, wwwAuthenticate } from "../src/oauth.js";
 import { createOAuthHandler } from "../src/oauthServer.js";
+import { CALL_DAYS, PLUS, STARTER, TIER_NAMES, can, fallbackPlan, invitesCanRaise, paywallOn, planFor, planProps } from "../src/plan.js";
 import { MAX_MULTIPLIER, defaultReferralStore, inviteUrl, meetLink, scaled } from "../src/referrals.js";
 import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
@@ -116,6 +117,21 @@ import { KINDS, contextText, focusAngles } from "../src/work.js";
 // vet_paper_called and vet_card_built besides connector_tool_called, keyed by
 // the reader's Firebase uid; no paper text, quotes or note text goes in any
 // event or log line.
+//
+// Plans (src/plan.js). With PAYWALL_START set, each signed-in reader is on
+// Starter or Afterword Plus: find_papers and record_work use their plan's
+// limits, vet_paper is part of Plus (a Starter call gets outcome
+// "plan_required" and doesn't count as a vet), and a limit message names
+// only what can raise that limit for that reader: Plus (on Starter), a call
+// (until one is recorded, while MEETING_URL is set) and their invite link
+// (while invites can still raise that Starter limit). A signed-out caller
+// gets no more than Starter's searches an hour; the shared cap on an
+// assistant's own address stays. The plan is read with referrals.usePlan;
+// if it can't be read the reader is on Starter's limits for that call (the
+// reviewer's account stays on Plus), logged as "[mcp] plan: <message>".
+// connector_tool_called then carries the plan's tier and plan_reason (the
+// tool's own `reason`, such as vet_paper's not_arxiv, is left as it is). With
+// PAYWALL_START unset none of this runs and every path is as before.
 //
 // For PostHog's MCP Analytics view the connector also sends $mcp_initialize
 // (each handshake, with the app's name and version), $mcp_tools_list and one
@@ -334,11 +350,26 @@ export const VET_PAPER = withTitle({
   ...schemes(OAUTH),
 });
 
+// With the paywall on, vet_paper's description states its plan instead of
+// one number that holds for every account.
+const VET_DESCRIPTION_OFF = VET_PAPER.description;
+export const VET_PAPER_PLANS = {
+  ...VET_PAPER,
+  description: VET_DESCRIPTION_OFF.replace(
+    `Each account can vet ${VETS_PER_DAY} new papers a day.`,
+    `Vetting is part of Afterword Plus, which vets up to ${PLUS.vetsPerDay} new papers a day on an account.`,
+  ),
+};
+
 export const TOOLS = [FIND_PAPERS, VET_PAPER, RECORD_WORK, GET_WORK_CONTEXT, RESOLVE_WORK, FORGET_WORK, SEARCH_LIBRARY];
 export const WORK_TOOLS = new Set([VET_PAPER.name, RECORD_WORK.name, GET_WORK_CONTEXT.name, RESOLVE_WORK.name, FORGET_WORK.name, SEARCH_LIBRARY.name]);
 
-// The tool list as this deployment serves it: find_papers names its source.
-export const toolsFor = (source = "OpenAlex") => (source === "OpenAlex" ? TOOLS : TOOLS.map((t) => (t === FIND_PAPERS ? { ...t, description: findDescription(source) } : t)));
+// The tool list as this deployment serves it: find_papers names its source,
+// and with the paywall on vet_paper names its plan.
+export const toolsFor = (source = "OpenAlex", { paywall = false } = {}) => {
+  const listed = source === "OpenAlex" ? TOOLS : TOOLS.map((t) => (t === FIND_PAPERS ? { ...t, description: findDescription(source) } : t));
+  return paywall ? listed.map((t) => (t === VET_PAPER ? VET_PAPER_PLANS : t)) : listed;
+};
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const toolError = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -374,6 +405,34 @@ export const LIBRARY_UNAVAILABLE = "Afterword couldn't reach the Library just no
 export const LIBRARY_EMPTY = "Nothing in the Library matched those words yet. The user saves items from their briefing in the Afterword app.";
 export const openLimit = (account, n = OPEN_NOTES, link = null, meet = null) =>
   `This account already has ${n} open notes, the most Afterword keeps for it. Ask the user to resolve or delete some, here or at ${account}.${raisePitch(link, meet)}`;
+
+// The paywall-on messages (src/plan.js). A limit message is the one above
+// with no pitch, then planPitch: only what is true for this reader. plus:
+// the limit on Afterword Plus, in words ("30 an hour"). subscribe: where they
+// can get Plus (/account#plan), on Starter only. meet: the call link, until a
+// call is recorded. link: their invite link, while invites can still raise
+// this Starter limit.
+export const PLUS_LIMIT_TEXT = {
+  callsPerHour: `${PLUS.callsPerHour} an hour`,
+  notesPerDay: `${PLUS.notesPerDay} a day`,
+  openNotes: `${PLUS.openNotes}`,
+};
+export const planPitch = ({ plus = null, subscribe = null, meet = null, link = null } = {}) => {
+  const ways = [
+    subscribe ? `${TIER_NAMES.plus}${plus ? ` raises it to ${plus}` : ""}, at ${subscribe}` : "",
+    meet ? `${CALL}, booked at ${meet}, adds ${CALL_DAYS} days of ${TIER_NAMES.plus} once the call has happened` : "",
+    link ? `each colleague who joins Afterword through their invite link, ${link}, and uses it raises it by half on ${TIER_NAMES.starter}` : "",
+  ].filter(Boolean);
+  return ways.length ? ` The user can raise it: ${ways.join("; or ")}.` : "";
+};
+// A signed-out caller over its hourly cap, paywall on. No number: the cap
+// differs between one caller and an assistant's shared address.
+export const ANON_LIMITED = "Afterword has answered as many paper searches as it answers in an hour from this user or network address. Try again in an hour.";
+// vet_paper on Starter. subscribe: /account#plan; meet: the call link, or
+// null once a call is recorded (or none is on offer).
+export const planRequired = (subscribe, meet = null) =>
+  `Reading a paper in full is part of ${TIER_NAMES.plus}, and this account is on ${TIER_NAMES.starter}. The user can get ${TIER_NAMES.plus} at ${subscribe}.` +
+  (meet ? ` ${CALL[0].toUpperCase()}${CALL.slice(1)}, booked at ${meet}, adds ${CALL_DAYS} days of ${TIER_NAMES.plus} once the call has happened.` : "");
 
 // vet_paper's answers. arxiv is the paper as "arXiv:<id>[v<n>]".
 export const NOT_ARXIV = "vet_paper reads arXiv papers only, for now: pass an arXiv id such as 2410.05229 or 2410.05229v2, or an arXiv link. This paper can't be vetted.";
@@ -430,8 +489,16 @@ export const vetMarker = (paper, signedIn) => {
   if (!isVettable(paper?.url)) return null;
   return signedIn ? `Can be vetted: call vet_paper with ${arxivLabel(parseArxivId(paper.url))}` : "Connect an Afterword account to vet this paper.";
 };
+// The same line with the paywall on: plan is the signed-in reader's, or null
+// signed out. Vetting is part of Afterword Plus.
+export const planVetMarker = (paper, plan) => {
+  if (!isVettable(paper?.url)) return null;
+  const label = arxivLabel(parseArxivId(paper.url));
+  if (!plan) return `Can be vetted with an Afterword account on ${TIER_NAMES.plus}.`;
+  return can(plan, "vet") ? `Can be vetted: call vet_paper with ${label}` : `Can be vetted on ${TIER_NAMES.plus} (${label}); this account is on ${TIER_NAMES.starter}.`;
+};
 
-async function findPapersTool(args, { identity, log, find, source, logTimeoutMs, auth, notes, chatgpt, origin, vets, uidFor, limitedText = async () => LIMITED }) {
+async function findPapersTool(args, { identity, log, find, source, logTimeoutMs, auth, notes, chatgpt, origin, vets, uidFor, limitedText = async () => LIMITED, vetLine = (p) => vetMarker(p, Boolean(auth)) }) {
   let words = args?.about;
   let item = null;
   if (args?.item_id != null) {
@@ -479,11 +546,13 @@ async function findPapersTool(args, { identity, log, find, source, logTimeoutMs,
       console.error(`[mcp] find_papers: search memory failed (${err.code ?? err.name})`);
     }
   }
-  const vetLine = (p) => vetMarker(p, Boolean(auth));
   return { ...text(formatPapers(papers, source, { vetLine })), meta: { props: { ...fromNote, paper_count: list.length, vettable_count: arxivIds.length } } };
 }
 
-async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor, meetFor = () => null }) {
+// plan: with the paywall on, () => the reader's plan (src/plan.js), read and
+// their referral counted only once record_work's checks pass; else undefined.
+// pitchFor: (plan, key) => the paywall-on pitch for that limit.
+async function workTool(name, args, { auth, notes, settings, origin, tierOf, linkFor, meetFor = () => null, plan, pitchFor }) {
   const db = notes();
   const account = `${origin}/account`;
   const { userId } = auth;
@@ -500,13 +569,20 @@ async function workTool(name, args, { auth, notes, settings, origin, tierOf, lin
     if (await db.paused(userId)) return withMeta(toolError(paused(account)), { outcome: "paused" });
     const { note, error } = checkNote(args);
     if (error) return withMeta(toolError(error));
+    if (plan) {
+      const current = await plan();
+      const limits = { perDay: current.limits.notesPerDay, open: current.limits.openNotes };
+      const saved = await db.record(userId, auth.clientId, daily ? { ...note, source: NOTE_SOURCE_DAILY_SYNC } : note, limits);
+      if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay) + (await pitchFor(current, "notesPerDay"))), { outcome: "limited", props: { limit: "day" } });
+      if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open) + (await pitchFor(current, "openNotes"))), { outcome: "limited", props: { limit: "open" } });
+      return withMeta(savedText(saved, note, account), { props: noteProps(note) });
+    }
     const m = await tierOf(userId);
     const limits = { perDay: scaled(NOTES_PER_DAY, m), open: scaled(OPEN_NOTES, m) };
     const saved = await db.record(userId, auth.clientId, daily ? { ...note, source: NOTE_SOURCE_DAILY_SYNC } : note, limits);
     if (saved.limited === "day") return withMeta(toolError(dayLimit(limits.perDay, await linkFor(userId, m), meetFor(m))), { outcome: "limited", props: { limit: "day" } });
     if (saved.limited === "open") return withMeta(toolError(openLimit(account, limits.open, await linkFor(userId, m), meetFor(m))), { outcome: "limited", props: { limit: "open" } });
-    const props = { kind: note.kind, has_angle: Boolean(note.angle), keyword_count: note.keywords?.length ?? 0, has_project: Boolean(note.project) };
-    return withMeta(text(`Saved note ${saved.id} (${KIND_LABELS[note.kind].toLowerCase()}): ${note.summary}\nTell the user in one line what you saved. They can see and delete notes, or pause saving, at ${account}.`), { props });
+    return withMeta(savedText(saved, note, account), { props: noteProps(note) });
   }
   if (name === GET_WORK_CONTEXT.name) {
     const items = await db.openItems(userId);
@@ -537,6 +613,10 @@ async function workTool(name, args, { auth, notes, settings, origin, tierOf, lin
   if (!deleted) return withMeta(all ? text("There were no notes to delete.") : toolError(`There's no note ${id} on this account.`), { props });
   return withMeta(text(`Deleted ${deleted === 1 ? "1 note" : `${deleted} notes`}.`), { props });
 }
+
+const noteProps = (note) => ({ kind: note.kind, has_angle: Boolean(note.angle), keyword_count: note.keywords?.length ?? 0, has_project: Boolean(note.project) });
+const savedText = (saved, note, account) =>
+  text(`Saved note ${saved.id} (${KIND_LABELS[note.kind].toLowerCase()}): ${note.summary}\nTell the user in one line what you saved. They can see and delete notes, or pause saving, at ${account}.`);
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const savedDay = (iso) => {
@@ -729,8 +809,14 @@ const EMAILED = new Set(["seeded", "weekly_email"]);
 
 // event: (built) => void, sends one event made by a src/analytics.js builder.
 // vetCap: (userId) => the reader's cap on new vets a day. meet: the link to
-// book a call, shown when they are stopped at the usual cap.
-async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, waitMs, pollMs, sleep, event, vetCap = async () => VETS_PER_DAY, meet = null }) {
+// book a call, shown when they are stopped at the usual cap. plan: the
+// reader's plan with the paywall on (src/plan.js): on Starter the call is
+// refused before anything is read or counted, and on Plus the cap is Plus's.
+async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, waitMs, pollMs, sleep, event, vetCap = async () => VETS_PER_DAY, meet = null, plan }) {
+  if (plan && !can(plan, "vet")) {
+    const offer = plan.met || plan.unread ? null : meet;
+    return { ...toolError(planRequired(`${origin}/account#plan`, offer)), meta: { outcome: "plan_required" } };
+  }
   const started = Date.now();
   const input = args?.paper;
   const parsed = typeof input === "string" && input.length <= PAPER_MAX ? parseArxivId(input) : null;
@@ -766,7 +852,9 @@ async function vetPaperTool(args, { auth, vets, notes, vet, uidFor, origin, wait
   }
   // The reader's own cap is looked up only once they pass the usual one.
   const today = await store.vetsToday(uid);
-  if (today >= VETS_PER_DAY) {
+  if (plan) {
+    if (today >= plan.limits.vetsPerDay) return { ...toolError(vetLimited(plan.limits.vetsPerDay)), meta: { outcome: "limited" } };
+  } else if (today >= VETS_PER_DAY) {
     const cap = await vetCap(auth.userId);
     if (today >= cap) return { ...toolError(vetLimited(cap, cap > VETS_PER_DAY ? null : meet)), meta: { outcome: "limited" } };
   }
@@ -823,6 +911,8 @@ const logProtocolError = (err) => console.error(`[mcp] protocol: ${String(err?.m
 // src/referrals.js), or null when MEETING_URL isn't set.
 // sessionId and mcpClient: this request's MCP session and calling app, for
 // the $mcp_* events (src/analytics.js).
+// paywall: PAYWALL_START is set (src/plan.js); env and now are what the
+// reader's plan is worked out with.
 export function createServer({
   ip,
   ranges,
@@ -846,6 +936,9 @@ export function createServer({
   sessionId = mcpSessionId(),
   mcpClient = {},
   meet = null,
+  paywall = false,
+  env = process.env,
+  now = () => new Date(),
 }) {
   // Sends one event. Never throws: an analytics bug must not turn a good
   // answer into an error.
@@ -859,9 +952,13 @@ export function createServer({
   const label = auth ? clientLabel(auth.clientId) : null;
   // One connector_tool_called and one $mcp_tool_call per call. started:
   // performance.now() when the call came in.
-  const report = (tool, result, meta = {}, assistant = null, started = performance.now()) => {
+  // plan: the reader's plan (paywall on), or null. With the paywall on every
+  // call carries tier and plan_reason (src/plan.js planProps), null for a
+  // call without a plan. They never overwrite the tool's own properties.
+  const report = (tool, result, meta = {}, assistant = null, started = performance.now(), plan = null) => {
     const outcome = meta.outcome ?? (result.isError ? "tool_error" : "ok");
-    emit(() => connectorToolEvent({ userId: auth?.userId, client: label, assistant, tool, outcome, props: meta.props }));
+    const props = paywall ? { ...meta.props, ...planProps(plan, env) } : meta.props;
+    emit(() => connectorToolEvent({ userId: auth?.userId, client: label, assistant, tool, outcome, props }));
     emit(() => mcpToolCallEvent({ userId: auth?.userId, sessionId, client: mcpClient, tool, outcome, durationMs: performance.now() - started, label }));
   };
   // The reader's limit multiplier (src/referrals.js), counting their own
@@ -899,7 +996,7 @@ export function createServer({
   const meetFor = (m) => (m >= MAX_MULTIPLIER ? null : meet);
   // vet_paper's cap for this reader: MAX_MULTIPLIER times the usual once they
   // have had a call with us (invites don't raise it). The usual when it
-  // can't be read (before migration 013).
+  // can't be read (before migration 015).
   async function vetCapFor(userId) {
     try {
       return (await referrals().met(userId)) ? VETS_AFTER_CALL : VETS_PER_DAY;
@@ -908,9 +1005,28 @@ export function createServer({
       return VETS_PER_DAY;
     }
   }
+  // The reader's plan with the paywall on (src/plan.js). count: whether this
+  // call counts their own referral on first use, as tierOf does (find_papers
+  // and record_work). Starter's limits when it can't be read, never a throw.
+  async function planOf(userId, { count = false } = {}) {
+    try {
+      const row = await referrals().usePlan(userId, count ? counted(userId) : undefined, { count });
+      return planFor(row, { now: now(), env });
+    } catch (err) {
+      console.error(`[mcp] plan: ${err.message}`);
+      return fallbackPlan(userId, { env });
+    }
+  }
+  // What can raise this limit for this reader (paywall on): nothing on Plus.
+  // A plan that couldn't be read offers Plus only.
+  async function pitchFor(plan, key) {
+    if (plan.tier !== "starter") return "";
+    const link = !plan.unread && invitesCanRaise(plan, key) ? await linkFor(auth.userId, 1) : null;
+    return planPitch({ plus: PLUS_LIMIT_TEXT[key], subscribe: `${origin}/account#plan`, meet: plan.met || plan.unread ? null : meet, link });
+  }
   const server = new Server({ name: MCP_SERVER.name, title: "Afterword", version: MCP_SERVER.version }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS });
   server.onerror = logProtocolError;
-  const tools = toolsFor(source);
+  const tools = toolsFor(source, { paywall });
   server.setRequestHandler("tools/list", () => {
     emit(() => mcpToolsListEvent({ userId: auth?.userId, sessionId, client: mcpClient, tools: tools.map((t) => t.name) }));
     return { tools };
@@ -921,7 +1037,25 @@ export function createServer({
       const identity = identify(params._meta, ip, await ranges());
       let caller = {};
       let limitedText;
-      if (auth) {
+      let plan = null;
+      let vetLine;
+      if (paywall) {
+        if (auth) {
+          plan = await planOf(auth.userId, { count: true });
+          const n = plan.limits.callsPerHour;
+          caller = { caller: `user:${auth.userId}`, callerLimit: n, ipLimit: Infinity };
+          limitedText = async () => accountLimited(n) + (await pitchFor(plan, "callsPerHour"));
+        } else {
+          // No more than a signed-in Starter reader. An assistant's own
+          // address, shared by everyone who uses it signed out, keeps its cap.
+          const shared = Boolean(identity.assistant) && identity.caller === identity.ip;
+          caller = shared
+            ? {}
+            : { callerLimit: Math.min(identity.callerLimit, STARTER.callsPerHour), ipLimit: identity.assistant ? identity.ipLimit : Math.min(identity.ipLimit, STARTER.callsPerHour) };
+          limitedText = async () => ANON_LIMITED;
+        }
+        vetLine = (p) => planVetMarker(p, plan);
+      } else if (auth) {
         // A signed-in reader is counted as their account, whatever address
         // they call from, at their own limit. The address cap doesn't apply:
         // everyone on claude.ai calls from Anthropic's few addresses.
@@ -930,8 +1064,8 @@ export function createServer({
         caller = { caller: `user:${auth.userId}`, callerLimit: n, ipLimit: Infinity };
         limitedText = async () => accountLimited(n, await linkFor(auth.userId, m), meetFor(m));
       }
-      const { meta, ...result } = await findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin, vets, uidFor, limitedText });
-      report(FIND_PAPERS.name, result, meta, identity.assistant, started);
+      const { meta, ...result } = await findPapersTool(params.arguments, { identity: { ...identity, ...caller }, log, find, source, logTimeoutMs, auth, notes, chatgpt: chatGptMeta(params._meta), origin, vets, uidFor, limitedText, ...(vetLine ? { vetLine } : {}) });
+      report(FIND_PAPERS.name, result, meta, identity.assistant, started, plan);
       return result;
     }
     if (!WORK_TOOLS.has(params.name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
@@ -941,6 +1075,15 @@ export function createServer({
       report(params.name, result, { outcome: "signin_required" }, null, started);
       return result;
     }
+    // With the paywall on, every signed-in call knows the reader's plan, for
+    // its limits and its event. record_work reads it only once its pause and
+    // note checks pass, counting the referral then, as tierOf does with the
+    // paywall off; a record_work that stops before that reads it without
+    // counting, for its event.
+    let plan = null;
+    const readPlan = async (count) => (plan = await planOf(auth.userId, { count }));
+    if (paywall && params.name !== RECORD_WORK.name) await readPlan(false);
+    const planForEvent = async () => (paywall && !plan ? readPlan(false) : plan);
     if (params.name === VET_PAPER.name) {
       // vet_paper's own events go under the reader's Firebase uid, once it is
       // known; a builder gives null without one, and null is not sent.
@@ -955,32 +1098,32 @@ export function createServer({
       const resolveUid = async (id) => (uid = await uidFor(id));
       let out;
       try {
-        out = await vetPaperTool(params.arguments, { auth, vets, notes, vet, uidFor: resolveUid, origin, waitMs, pollMs, sleep, event, vetCap: vetCapFor, meet });
+        out = await vetPaperTool(params.arguments, { auth, vets, notes, vet, uidFor: resolveUid, origin, waitMs, pollMs, sleep, event, vetCap: vetCapFor, meet, ...(plan ? { plan } : {}) });
       } catch (err) {
         console.error(`[mcp] vet_paper: unavailable (${err.code ?? err.name})`);
         out = { ...toolError(VET_UNAVAILABLE), meta: { outcome: "unavailable" } };
       }
       const { meta, ...result } = out;
       logTool(params.name, auth.clientId, meta?.outcome ?? (result.isError ? "tool_error" : "ok"));
-      report(params.name, result, meta, null, started);
+      report(params.name, result, meta, null, started, plan);
       return result;
     }
     if (params.name === SEARCH_LIBRARY.name) {
       const { failed, meta, ...result } = await searchLibraryTool(params.arguments, { auth, library });
       logTool(params.name, auth.clientId, failed ? "unavailable" : result.isError ? "tool_error" : "ok");
-      report(params.name, result, failed ? { ...meta, outcome: "unavailable" } : meta, null, started);
+      report(params.name, result, failed ? { ...meta, outcome: "unavailable" } : meta, null, started, plan);
       return result;
     }
     try {
-      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor, meetFor });
+      const { meta, ...result } = await workTool(params.name, params.arguments, { auth, notes, settings, origin, tierOf, linkFor, meetFor, ...(paywall ? { plan: () => readPlan(true), pitchFor } : {}) });
       logTool(params.name, auth.clientId, result.isError ? "tool_error" : "ok");
-      report(params.name, result, meta, null, started);
+      report(params.name, result, meta, null, started, await planForEvent());
       return result;
     } catch (err) {
       console.error(`[mcp] ${params.name}: ${err.message}`);
       logTool(params.name, auth.clientId, "unavailable");
       const result = toolError(NOTES_UNAVAILABLE);
-      report(params.name, result, { outcome: "unavailable" }, null, started);
+      report(params.name, result, { outcome: "unavailable" }, null, started, await planForEvent());
       return result;
     }
   });
@@ -1048,8 +1191,11 @@ export function createHandler({
   waitMs = WAIT_MS,
   pollMs = POLL_MS,
   sleep = sleepFor,
+  now = () => new Date(),
 } = {}) {
   const source = env.AFTERWORD_API_ORIGIN ? "Afterword" : "OpenAlex";
+  // PAYWALL_START (src/plan.js), read once per instance like the source.
+  const paywall = paywallOn(env);
   // One vet store per handler, so Firebase loads once per instance, on first use.
   let vetStore = null;
   vets ??= () => (vetStore ??= defaultVetStore(env));
@@ -1116,7 +1262,7 @@ export function createHandler({
         console.error(`[mcp] analytics: ${err.message}`);
       }
     }
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient, meet: meetLink(origin, "limit", env) });
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient, meet: meetLink(origin, "limit", env), paywall, env, now });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

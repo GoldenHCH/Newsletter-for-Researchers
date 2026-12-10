@@ -1,0 +1,16 @@
+.project-link {
+  display: block;
+  color: inherit;
+  border-radius: 12px;
+}
+
+.project-name {
+  font-family: var(--aw-font-heading);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599.98px) {
+  .aw-card-icon {
+    display: none;
+  }
+}

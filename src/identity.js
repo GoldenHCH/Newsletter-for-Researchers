@@ -83,8 +83,16 @@ export function createUidFor({ auth, sql }) {
 //   (migration 011), which the unsubscribe and invite lookups also accept, so
 //   links in emails already sent and invites already shared keep working.
 //   Saving stays paused if either row paused it. The legacy
-//   row is deleted in the same statement that reads it, so its unique token
-//   and code are free by the time the uid row takes them.
+//   row is deleted in the same statement that reads it, so its unique token,
+//   code and Stripe customer are free by the time the uid row takes them.
+//   Billing (migrations 013 and 014) moves as one set, so a paying reader
+//   never loses Plus in a merge: the legacy row's subscription (its id,
+//   status, plan, period end and cancel flag) and Stripe customer replace
+//   the uid row's when the uid row's subscription isn't live (active,
+//   trialing, past_due) and the legacy one is live or the uid row has none;
+//   otherwise the uid row keeps its own, and only fills a missing customer.
+// - perks (one per reader and kind): an existing uid perk wins and the
+//   legacy one is deleted; otherwise the legacy perk is re-pointed.
 // - follows: the legacy pairs are added (on a paper both follow, is_author is
 //   OR-ed), then the legacy rows deleted.
 // - page_requests and referrals (one row per reader): an existing uid row
@@ -96,8 +104,15 @@ export function createUidFor({ auth, sql }) {
 // accounts.email is filled from Neon Auth's address, for the weekly send.
 // Statements run in order, each seeing the one before. A reader with nothing
 // left under the Neon id costs one query and no transaction. Requires
-// migration 011 (the user columns are text).
+// migration 011 (the user columns are text), and 013 and 014 (the billing
+// columns and perks): run those before deploying this.
+// The subscription statuses that put a reader on Afterword Plus. src/plan.js
+// PLUS_STATUSES holds the same list (not imported: plan.js reaches this file
+// through src/referrals.js); test/identity.test.js checks they match.
+export const LIVE_STATUSES = Object.freeze(["active", "trialing", "past_due"]);
+
 export async function migrateUser(sql, legacyId, uid, email = null) {
+  const live = [...LIVE_STATUSES];
   const [found] = await sql`
     select exists (select 1 from accounts where user_id = ${legacyId})
         or exists (select 1 from follows where user_id = ${legacyId})
@@ -105,7 +120,8 @@ export async function migrateUser(sql, legacyId, uid, email = null) {
         or exists (select 1 from referrals where referee_id = ${legacyId} or referrer_id = ${legacyId})
         or exists (select 1 from oauth_families where user_id = ${legacyId})
         or exists (select 1 from oauth_codes where user_id = ${legacyId})
-        or exists (select 1 from oauth_tokens where user_id = ${legacyId}) as found`;
+        or exists (select 1 from oauth_tokens where user_id = ${legacyId})
+        or exists (select 1 from perks where user_id = ${legacyId}) as found`;
   if (!found?.found) return false;
   await sql.transaction([
     sql`
@@ -124,7 +140,25 @@ export async function migrateUser(sql, legacyId, uid, email = null) {
         legacy_unsubscribe_token = coalesce(a.legacy_unsubscribe_token, nullif(legacy.unsubscribe_token, a.unsubscribe_token)),
         legacy_referral_code = coalesce(a.legacy_referral_code, case when a.referral_code is not null then nullif(legacy.referral_code, a.referral_code) end),
         email = coalesce(a.email, legacy.email, ${email}),
-        created_at = least(a.created_at, legacy.created_at)
+        created_at = least(a.created_at, legacy.created_at),
+        (subscription_id, subscription_status, subscription_plan, subscription_period_end,
+         subscription_cancel_at_period_end, stripe_customer_id) = (
+          select s.subscription_id, s.subscription_status, s.subscription_plan, s.subscription_period_end,
+                 s.subscription_cancel_at_period_end, s.stripe_customer_id
+          from (
+            select legacy.subscription_id, legacy.subscription_status, legacy.subscription_plan, legacy.subscription_period_end,
+                   legacy.subscription_cancel_at_period_end, coalesce(legacy.stripe_customer_id, a.stripe_customer_id) as stripe_customer_id,
+                   legacy.subscription_id is not null
+                     and not coalesce(a.subscription_status = any(${live}::text[]), false)
+                     and (coalesce(legacy.subscription_status = any(${live}::text[]), false) or a.subscription_id is null) as wins
+            union all
+            select a.subscription_id, a.subscription_status, a.subscription_plan, a.subscription_period_end,
+                   a.subscription_cancel_at_period_end, coalesce(a.stripe_customer_id, legacy.stripe_customer_id),
+                   not (legacy.subscription_id is not null
+                     and not coalesce(a.subscription_status = any(${live}::text[]), false)
+                     and (coalesce(legacy.subscription_status = any(${live}::text[]), false) or a.subscription_id is null))
+          ) s where s.wins
+        )
       from legacy where a.user_id = ${uid}`,
     sql`
       insert into follows (user_id, doi, is_author, created_at)
@@ -144,6 +178,10 @@ export async function migrateUser(sql, legacyId, uid, email = null) {
     sql`update oauth_families set user_id = ${uid} where user_id = ${legacyId}`,
     sql`update oauth_codes set user_id = ${uid} where user_id = ${legacyId}`,
     sql`update oauth_tokens set user_id = ${uid} where user_id = ${legacyId}`,
+    sql`
+      delete from perks p where p.user_id = ${legacyId}
+        and exists (select 1 from perks q where q.user_id = ${uid} and q.kind = p.kind)`,
+    sql`update perks set user_id = ${uid} where user_id = ${legacyId}`,
   ]);
   return true;
 }

@@ -1,0 +1,24 @@
+@if (isJoining) {
+  <aw-screen-toolbar [title]="copy.TITLE"></aw-screen-toolbar>
+  <div class="joining" role="status">
+    <mat-spinner diameter="24"></mat-spinner>
+    <p class="joining-text">{{ copy.JOINING }}</p>
+  </div>
+} @else {
+  <section class="aw-empty" role="alert">
+    @if (isBadLink) {
+      <h2 class="aw-empty-title">{{ copy.ERROR_TITLE }}</h2>
+    }
+    @if (needsPlus) {
+      <aw-plus-notice place="join"></aw-plus-notice>
+    } @else {
+      <p class="aw-empty-text">{{ errorMessage }}</p>
+    }
+    <a mat-stroked-button class="aw-link-plain aw-empty-action" [routerLink]="listRoute">
+      <div class="aw-btn-content">
+        <mat-icon>groups</mat-icon>
+        <span>{{ copy.BACK_TO_PROJECTS }}</span>
+      </div>
+    </a>
+  </section>
+}

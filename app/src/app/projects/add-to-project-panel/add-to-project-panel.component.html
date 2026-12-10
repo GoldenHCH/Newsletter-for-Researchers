@@ -1,0 +1,91 @@
+<aw-side-panel [open]="open" [title]="copy.TITLE" [closable]="!isBusy" (closed)="onClose()">
+  @if (item) {
+    <p class="panel-item">{{ item.title }}</p>
+  }
+
+  @if (step === 'done' && result) {
+    <div class="done" role="status">
+      <p class="done-text">
+        <mat-icon class="done-icon" aria-hidden="true">check_circle</mat-icon>
+        <span>
+          {{ result.added ? copy.ADDED : copy.ALREADY_ADDED }}
+          <strong>{{ result.projectName }}</strong>.
+        </span>
+      </p>
+      <div class="panel-actions">
+        <a mat-stroked-button class="aw-link-plain" [routerLink]="[listRoute, result.projectId]">{{ copy.OPEN_PROJECT }}</a>
+        <button mat-button type="button" (click)="onClose()">{{ copy.DONE_BUTTON }}</button>
+      </div>
+    </div>
+  } @else if (needsPlus) {
+    <aw-plus-notice place="library"></aw-plus-notice>
+    <div class="panel-actions">
+      <button mat-button type="button" (click)="onClose()">{{ copy.CANCEL_BUTTON }}</button>
+    </div>
+  } @else if (step === 'create') {
+    <aw-create-project-form
+      (created)="onCreated($event)"
+      (cancelled)="onCreateCancelled()"
+      (submittingChange)="isCreating = $event"
+    ></aw-create-project-form>
+  } @else if (loadError) {
+    <aw-alert-banner [message]="loadError"></aw-alert-banner>
+  } @else if (!hasLoaded) {
+    <aw-skeleton-list [count]="2" [label]="copy.LOADING"></aw-skeleton-list>
+  } @else if (projects.length === 0 && !form.controls.projectId.value) {
+    <p class="panel-text">{{ copy.NO_PROJECTS }}</p>
+    <div class="panel-actions">
+      <button mat-flat-button type="button" (click)="onStartCreate()">
+        <div class="aw-btn-content">
+          <mat-icon>add</mat-icon>
+          <span>{{ copy.CREATE_LINK }}</span>
+        </div>
+      </button>
+      <button mat-button type="button" (click)="onClose()">{{ copy.CANCEL_BUTTON }}</button>
+    </div>
+  } @else {
+    <form class="add-form" [formGroup]="form" (ngSubmit)="onSubmit()">
+      <mat-form-field appearance="outline" class="add-field">
+        <mat-label>{{ copy.PROJECT_LABEL }}</mat-label>
+        <mat-select formControlName="projectId">
+          @for (project of projects; track project.id) {
+            <mat-option [value]="project.id">{{ project.name }}</mat-option>
+          }
+        </mat-select>
+        @if (form.controls.projectId.hasError('required')) {
+          <mat-error>{{ copy.PROJECT_REQUIRED }}</mat-error>
+        }
+      </mat-form-field>
+      <button mat-button type="button" class="create-link" (click)="onStartCreate()">
+        <div class="aw-btn-content">
+          <mat-icon>add</mat-icon>
+          <span>{{ copy.CREATE_LINK }}</span>
+        </div>
+      </button>
+
+      <mat-form-field appearance="outline" class="add-field">
+        <mat-label>{{ copy.NOTE_LABEL }}</mat-label>
+        <textarea matInput formControlName="note" rows="3"></textarea>
+        <mat-hint>{{ copy.NOTE_HINT }}</mat-hint>
+        @if (form.controls.note.hasError('maxlength')) {
+          <mat-error>{{ copy.NOTE_TOO_LONG }}</mat-error>
+        }
+      </mat-form-field>
+
+      @if (saveError) {
+        <aw-alert-banner [message]="saveError" (dismissed)="saveError = ''"></aw-alert-banner>
+      }
+
+      <div class="panel-actions">
+        <button mat-flat-button type="submit" class="add-submit" [disabled]="form.invalid || isSubmitting">
+          @if (isSubmitting) {
+            <mat-spinner diameter="20"></mat-spinner>
+          } @else {
+            {{ copy.ADD_BUTTON }}
+          }
+        </button>
+        <button mat-button type="button" [disabled]="isSubmitting" (click)="onClose()">{{ copy.CANCEL_BUTTON }}</button>
+      </div>
+    </form>
+  }
+</aw-side-panel>
