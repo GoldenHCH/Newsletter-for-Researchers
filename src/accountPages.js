@@ -183,8 +183,10 @@ export const limitsText = (m) =>
 // invite and call cards read as they did before plans.
 
 // A plan's limits in words: "3 paper searches an hour, 5 notes a day and 20
-// open notes", with papers read in full when the plan has any.
+// open notes", with papers read in full when the plan has any. The team's
+// plan has no limits (src/plan.js UNLIMITED) and says so.
 export function planLimitsText(limits) {
+  if ([limits.callsPerHour, limits.notesPerDay, limits.openNotes, limits.vetsPerDay].every((n) => n === Infinity)) return "none";
   const base = [`${limits.callsPerHour} paper searches an hour`, `${limits.notesPerDay} notes a day`, `${limits.openNotes} open notes`];
   if (limits.vetsPerDay) return `${base.join(", ")} and ${limits.vetsPerDay} papers read in full a day`;
   return `${base.slice(0, -1).join(", ")} and ${base.at(-1)}`;
@@ -203,6 +205,7 @@ export function planReason(plan, billing = null) {
   const sub = plan.subscription;
   const buttons = Boolean(billing?.configured);
   if (plan.reason === "reviewer") return `This is the Claude directory review account, which is always on ${TIER_NAMES.plus}.`;
+  if (plan.reason === "team") return `This is an Afterword team account, which is always on ${TIER_NAMES.plus} with no limits.`;
   if (plan.reason === "subscription") {
     const billed = sub.plan ? `, billed ${BILLED[sub.plan]}` : "";
     const renews = sub.cancelAtPeriodEnd
@@ -254,13 +257,13 @@ export const BILLING_NOTICES = Object.freeze({
 // A subscription to manage (live or paused, src/billing.js HELD_STATUSES):
 // Manage billing. Otherwise the three choices, each its own form, with the
 // perk line where the reader can still earn it. The reviewer's account is
-// always on Plus and gets neither.
+// always on Plus and gets neither, nor do the team's accounts.
 export function planActions(plan, billing = null) {
   if (!billing) return "";
   const lines = [];
   if (BILLING_NOTICES[billing.notice]) lines.push(`<p class="next">${escapeHtml(BILLING_NOTICES[billing.notice])}</p>`);
   if (billing.perk && !billing.perk.sentAt) lines.push(`<p class="meta">${escapeHtml(`Your ${months(billing.perk.months)} of Claude Pro will be emailed to you.`)}</p>`);
-  if (!billing.configured || plan.reason === "reviewer") return lines.join("\n");
+  if (!billing.configured || plan.reason === "reviewer" || plan.reason === "team") return lines.join("\n");
   const sub = plan.subscription;
   if (sub && HELD_STATUSES.includes(sub.status)) {
     const meta = sub.cancelAtPeriodEnd ? "Manage your subscription in Manage billing." : "It renews until you cancel it. Manage or cancel your subscription in Manage billing.";

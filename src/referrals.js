@@ -146,7 +146,7 @@ export function createReferralStore(sql, { resolveUid = async (id) => id, uidByE
     // reader's own referral the first time as `use` does (count: false reads
     // without counting, for /account). → { userId, createdAt, metAt,
     // subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd,
-    // subscriptionCancelAtPeriodEnd, counted, invited }, dates as Date or
+    // subscriptionCancelAtPeriodEnd, counted, invited, team }, dates as Date or
     // null; every account field null (the cancel flag false) when there is no
     // account row. metAt comes from meetings (migration 015), so it is there
     // for a reader with no account row too. A column a migration hasn't added yet makes the read fail
@@ -217,6 +217,9 @@ export function createReferralStore(sql, { resolveUid = async (id) => id, uidByE
         subscriptionCancelAtPeriodEnd: Boolean(row.subscription_cancel_at_period_end),
         counted: Number(row.counted) || 0,
         invited: Boolean(row.invited),
+        // The team mark lives only in Firestore (src/team.js readPlan fills
+        // it in); it is here so both stores return the same shape.
+        team: false,
       };
     },
 

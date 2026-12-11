@@ -10,6 +10,7 @@ import { canonicalEmail, createUidByEmail, emailKey, isCode, multiplier, newCode
 //                                 (meet). Its own collection, as in Postgres:
 //                                 a reader may have no accounts document.
 //   accounts/{uid}.createdAt      when the account was made (src/firestoreAccounts.js)
+//   accounts/{uid}.team           Afterword's own team (src/team.js), read by usePlan
 //   accounts/{uid}.subscriptionStatus, .subscriptionPlan, .subscriptionPeriodEnd,
 //                 .subscriptionCancelAtPeriodEnd
 //                                 the reader's subscription (migrations 013 and
@@ -103,6 +104,7 @@ export function createFirestoreReferralStore({ firestore, auth, now = () => new 
         subscriptionCancelAtPeriodEnd: Boolean(a.subscriptionCancelAtPeriodEnd),
         counted: counted.data().count,
         invited,
+        team: a.team === true,
       };
     },
 

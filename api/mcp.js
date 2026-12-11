@@ -15,6 +15,7 @@ import { REVIEWER_UID, reviewerConfig } from "../src/reviewer.js";
 import { defaultSettingsStore } from "../src/settings.js";
 import { MIN_MODEL_MS, VETS_PER_DAY, VET_DEADLINE_MS, cardText, fetchPaper, isVettable, parseArxivId, relevanceLine, vetPaper } from "../src/vet.js";
 import { defaultVetStore } from "../src/vetStore.js";
+import { defaultTeamStore, readPlan } from "../src/team.js";
 import { KINDS, contextText, focusAngles } from "../src/work.js";
 
 // /mcp (vercel.json rewrites it here): Afterword as a remote MCP connector for
@@ -924,6 +925,7 @@ export function createServer({
   notes = () => defaultNoteStore(),
   library = () => defaultLibrary(),
   referrals = () => defaultReferralStore(),
+  team = () => defaultTeamStore(env),
   settings = () => defaultSettingsStore(),
   origin = PRODUCTION_ORIGIN,
   analytics = trackLater,
@@ -1009,13 +1011,7 @@ export function createServer({
   // call counts their own referral on first use, as tierOf does (find_papers
   // and record_work). Starter's limits when it can't be read, never a throw.
   async function planOf(userId, { count = false } = {}) {
-    try {
-      const row = await referrals().usePlan(userId, count ? counted(userId) : undefined, { count });
-      return planFor(row, { now: now(), env });
-    } catch (err) {
-      console.error(`[mcp] plan: ${err.message}`);
-      return fallbackPlan(userId, { env });
-    }
+    return readPlan({ userId, referrals, team, planFor, fallbackPlan, onCounted: count ? counted(userId) : undefined, count, now: now(), env, logAs: "[mcp] plan" });
   }
   // What can raise this limit for this reader (paywall on): nothing on Plus.
   // A plan that couldn't be read offers Plus only.
@@ -1182,6 +1178,7 @@ export function createHandler({
   notes = () => defaultNoteStore(env),
   library = () => defaultLibrary(env),
   referrals = () => defaultReferralStore(env),
+  team = () => defaultTeamStore(env),
   settings = () => defaultSettingsStore(env),
   analytics = trackLater,
   oauthServer = createOAuthHandler({ ranges, env, analytics }),
@@ -1262,7 +1259,7 @@ export function createHandler({
         console.error(`[mcp] analytics: ${err.message}`);
       }
     }
-    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient, meet: meetLink(origin, "limit", env), paywall, env, now });
+    const server = createServer({ ip: clientIp(req), ranges, log, find, source, logTimeoutMs, auth, notes, library, referrals, team, settings, origin, analytics, vets, vet, uidFor, waitMs, pollMs, sleep, sessionId, mcpClient, meet: meetLink(origin, "limit", env), paywall, env, now });
     res.on("close", () => server.close());
     try {
       const legacy = body?.method === "initialize" || (await isLegacyRequest(await toWebRequest(req, body), body));

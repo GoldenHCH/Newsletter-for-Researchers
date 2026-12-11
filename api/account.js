@@ -11,6 +11,7 @@ import { billingConfigured, defaultBillingStore } from "../src/billing.js";
 import { fallbackPlan, paywallOn, planFor, planProps } from "../src/plan.js";
 import { escapeHtml } from "../src/site.js";
 import { MEET_FROM, defaultReferralStore, isCode, meetPath, meetingUrl, refCookie } from "../src/referrals.js";
+import { defaultTeamStore, readPlan } from "../src/team.js";
 import { defaultVetStore, isToken } from "../src/vetStore.js";
 import {
   MAX_REPORT,
@@ -134,6 +135,7 @@ export function createHandler({
   notes = () => defaultNoteStore(),
   oauth = () => defaultOAuthStore(),
   referrals = () => defaultReferralStore(),
+  team = () => defaultTeamStore(env),
   firebaseSession = () => defaultFirebaseSession(env),
   now = () => new Date(),
   env = process.env,
@@ -243,12 +245,7 @@ export function createHandler({
   // without counting a referral. Starter's limits when it can't be read.
   async function plan(userId) {
     if (!paywallOn(env)) return null;
-    try {
-      return planFor(await referrals().usePlan(userId, undefined, { count: false }), { now: now(), env });
-    } catch (err) {
-      console.error(`[account] plan: ${err.message}`);
-      return fallbackPlan(userId, { env });
-    }
+    return readPlan({ userId, referrals, team, planFor, fallbackPlan, now: now(), env, logAs: "[account] plan" });
   }
 
   // What the plan card's billing actions need (src/accountPages.js
