@@ -18,7 +18,9 @@ import { VETS_PER_DAY } from "./vet.js";
 //                   by Stripe's webhook, src/billing.js); now is before the
 //                   end of their trial; they are the Claude directory
 //                   reviewer's account (src/reviewer.js), so an open review
-//                   never meets a paywall.
+//                   never meets a paywall; they are on Afterword's own team
+//                   (accounts/{uid}.team in Firestore, src/team.js), and
+//                   then with no limits at all (UNLIMITED).
 //   Starter         everyone else.
 //
 // The trial starts at the later of the account's creation and PAYWALL_START,
@@ -33,6 +35,9 @@ import { VETS_PER_DAY } from "./vet.js";
 // notes a day and open notes, rounded down and never above Plus. It never
 // gives vets. Plus is the same for everyone.
 //
+// The team mark only counts with the paywall on. Off, everyone keeps the
+// limits from before plans, the team included.
+//
 // Setting PAYWALL_START to a date still ahead puts every reader on their
 // trial until 14 days after it: the paywall is on, nobody is on Starter yet.
 
@@ -40,7 +45,7 @@ export const DAY_MS = 24 * 3600 * 1000;
 export const TRIAL_DAYS = 14;
 export const CALL_DAYS = 30;
 export const TIERS = Object.freeze(["starter", "plus"]);
-export const REASONS = Object.freeze(["subscription", "trial", "call", "reviewer"]);
+export const REASONS = Object.freeze(["subscription", "trial", "call", "reviewer", "team"]);
 export const PLUS_STATUSES = Object.freeze(["active", "trialing", "past_due"]);
 export const SUBSCRIPTION_PLANS = Object.freeze(["monthly", "quarterly", "annual"]);
 export const FEATURES = Object.freeze(["vet", "projects", "teams"]);
@@ -52,6 +57,9 @@ export const REVIEWER_ID = "directory-reviewer";
 
 export const STARTER = Object.freeze({ callsPerHour: 3, notesPerDay: 5, openNotes: 20, vetsPerDay: 0 });
 export const PLUS = Object.freeze({ callsPerHour: 30, notesPerDay: 45, openNotes: 300, vetsPerDay: 30 });
+// The team's limits: none. Every cap compares a count with these, and no
+// count reaches Infinity.
+export const UNLIMITED = Object.freeze({ callsPerHour: Infinity, notesPerDay: Infinity, openNotes: Infinity, vetsPerDay: Infinity });
 
 // PAYWALL_START as a Date, or null when it is unset or not a date.
 export function paywallStart(env = process.env) {
@@ -106,11 +114,12 @@ export function trialEnd({ createdAt = null, metAt = null } = {}, start) {
 
 // row: what referrals.usePlan returns, { userId, createdAt, metAt,
 // subscriptionStatus, subscriptionPlan, subscriptionPeriodEnd,
-// subscriptionCancelAtPeriodEnd, counted, invited }; missing fields read as none.
+// subscriptionCancelAtPeriodEnd, counted, invited }, plus team (true for
+// Afterword's own team, src/team.js); missing fields read as none.
 // → {
 //   paywall      whether PAYWALL_START is set
 //   tier         "starter" | "plus"; null with the paywall off
-//   reason       why Plus: "subscription" | "trial" | "call" | "reviewer"; null on Starter or with the paywall off
+//   reason       why Plus: "subscription" | "trial" | "call" | "reviewer" | "team"; null on Starter or with the paywall off
 //   endsAt       when Plus ends for a trial or a call (a Date), else null
 //   trialEndsAt  when the reader's trial ends or ended (a Date), null with the paywall off
 //   met          whether a call is recorded
@@ -142,6 +151,7 @@ export function planFor(row, { now = new Date(), env = process.env } = {}) {
   const at = dateOf(now) ?? new Date();
   const trialEndsAt = trialEnd(r, start);
   const plus = (reason, endsAt = null) => ({ paywall: true, tier: "plus", reason, endsAt, trialEndsAt, met, subscription, invites, limits: { ...PLUS } });
+  if (r.team === true) return { ...plus("team"), limits: { ...UNLIMITED } };
   if (r.userId === REVIEWER_ID) return plus("reviewer");
   if (subscription && PLUS_STATUSES.includes(subscription.status)) return plus("subscription");
   if (at < trialEndsAt) return plus(met ? "call" : "trial", trialEndsAt);
@@ -150,10 +160,12 @@ export function planFor(row, { now = new Date(), env = process.env } = {}) {
 
 // The plan when it can't be read (migration 013 not run, a database error):
 // Starter's limits, no invites, so nobody gets more than they paid for. The
-// reviewer's account stays on Plus, so a review in progress never breaks.
-export function fallbackPlan(userId = null, { env = process.env } = {}) {
+// reviewer's account stays on Plus, so a review in progress never breaks,
+// and a team account (team: true, read from Firestore apart from the row)
+// keeps having no limits.
+export function fallbackPlan(userId = null, { env = process.env, team = false } = {}) {
   if (!paywallOn(env)) return planFor({ userId }, { env });
-  if (userId === REVIEWER_ID) return planFor({ userId }, { env });
+  if (userId === REVIEWER_ID || team === true) return planFor({ userId, team }, { env });
   return { paywall: true, tier: "starter", reason: null, endsAt: null, trialEndsAt: null, met: false, subscription: null, invites: { counted: 0, invited: false, multiplier: 1 }, limits: starterLimits(1), unread: true };
 }
 

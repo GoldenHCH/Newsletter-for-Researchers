@@ -5,6 +5,7 @@ import { defaultFirebaseSession } from "../src/firebaseSession.js";
 import { bearerToken } from "../src/oauth.js";
 import { can, fallbackPlan, paywallOn, planFor } from "../src/plan.js";
 import { defaultReferralStore } from "../src/referrals.js";
+import { defaultTeamStore, readPlan } from "../src/team.js";
 
 // /api/plan: whether a reader's plan includes shared projects and teams, for
 // the two places that can't read src/plan.js themselves. The rules stay in
@@ -49,6 +50,7 @@ export function planAnswer(plan) {
 
 export function createHandler({
   referrals = () => defaultReferralStore(env),
+  team = () => defaultTeamStore(env),
   firebaseSession = () => defaultFirebaseSession(env),
   now = () => new Date(),
   env = process.env,
@@ -78,13 +80,7 @@ export function createHandler({
       userId = user.user_id;
     }
     if (!paywallOn(env)) return send(res, 200, { json: planAnswer(planFor({ userId }, { env })) });
-    let plan;
-    try {
-      plan = planFor(await referrals().usePlan(userId, undefined, { count: false }), { now: now(), env });
-    } catch (err) {
-      console.error(`[plan] ${err.message}`);
-      plan = fallbackPlan(userId, { env });
-    }
+    const plan = await readPlan({ userId, referrals, team, planFor, fallbackPlan, now: now(), env, logAs: "[plan]" });
     return send(res, 200, { json: planAnswer(plan) });
   };
 }

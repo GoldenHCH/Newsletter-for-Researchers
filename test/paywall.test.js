@@ -126,6 +126,22 @@ describe("find_papers with the paywall on", () => {
     expect(referrals.code).not.toHaveBeenCalled();
   });
 
+  it("gives a team reader no limits, and sends plan_reason team", async () => {
+    const logCall = vi.fn().mockResolvedValue({ limited: false });
+    const has = vi.fn().mockResolvedValue(true);
+    const ok = await call("find_papers", ABOUT, { deps: { log: () => ({ logCall }), team: () => ({ has }) } });
+    expect(ok.result.isError).toBeUndefined();
+    expect(has).toHaveBeenCalledWith(USER);
+    expect(logCall.mock.calls[0][0]).toMatchObject({ caller: `user:${USER}`, callerLimit: Infinity, ipLimit: Infinity });
+    expect(ok.tool[0].properties).toMatchObject({ tier: "plus", plan_reason: "team" });
+
+    const notes = fakeNotes();
+    const saved = await call("record_work", { kind: "stuck", summary: "Coding interviews" }, { deps: { notes: () => notes, team: () => ({ has }) } });
+    expect(saved.result.isError).toBeUndefined();
+    expect(notes.record.mock.calls[0][3]).toEqual({ perDay: Infinity, open: Infinity });
+    expect(saved.tool[0].properties).toMatchObject({ tool: "record_work", tier: "plus", plan_reason: "team" });
+  });
+
   it("gives a Plus reader 30 searches an hour, with nothing to raise", async () => {
     const logCall = vi.fn().mockResolvedValue({ limited: false });
     const ok = await call("find_papers", ABOUT, { deps: { log: () => ({ logCall }), referrals: () => fakeReferrals(PLUS_ROW) } });
@@ -367,7 +383,7 @@ describe("connector_tool_called with the paywall on", () => {
 
 // --- The stores' usePlan ---
 
-const PLAN_KEYS = ["userId", "createdAt", "metAt", "subscriptionStatus", "subscriptionPlan", "subscriptionPeriodEnd", "subscriptionCancelAtPeriodEnd", "counted", "invited"].sort();
+const PLAN_KEYS = ["userId", "createdAt", "metAt", "subscriptionStatus", "subscriptionPlan", "subscriptionPeriodEnd", "subscriptionCancelAtPeriodEnd", "counted", "invited", "team"].sort();
 
 const fakeSql = (answer) => {
   const queries = [];
@@ -387,7 +403,7 @@ describe("referrals.usePlan (Neon)", () => {
     const onCounted = vi.fn();
     const row = await createReferralStore(sql).usePlan(USER, onCounted);
     expect(Object.keys(row).sort()).toEqual(PLAN_KEYS);
-    expect(row).toEqual({ userId: USER, createdAt: new Date("2026-09-01"), metAt: null, subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-09-01T00:00:00Z"), subscriptionCancelAtPeriodEnd: true, counted: 2, invited: true });
+    expect(row).toEqual({ userId: USER, createdAt: new Date("2026-09-01"), metAt: null, subscriptionStatus: "active", subscriptionPlan: "annual", subscriptionPeriodEnd: new Date("2027-09-01T00:00:00Z"), subscriptionCancelAtPeriodEnd: true, counted: 2, invited: true, team: false });
     expect(onCounted).toHaveBeenCalledTimes(1);
     expect(queries).toHaveLength(1);
     expect(queries[0].text).toContain("update referrals set counted_at = now()");
@@ -481,7 +497,7 @@ describe("referrals.usePlan (Firestore)", () => {
 
     const bo = await store.usePlan(BO, onCounted);
     expect(Object.keys(bo).sort()).toEqual(PLAN_KEYS);
-    expect(bo).toEqual({ userId: BO, createdAt: new Date("2026-11-21T12:00:00Z"), metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: true });
+    expect(bo).toEqual({ userId: BO, createdAt: new Date("2026-11-21T12:00:00Z"), metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: true, team: false });
     expect(onCounted).toHaveBeenCalledTimes(1);
     await store.usePlan(BO, onCounted);
     expect(onCounted).toHaveBeenCalledTimes(1);
@@ -497,7 +513,7 @@ describe("referrals.usePlan (Firestore)", () => {
 
   it("gives nulls for a reader with no account document", async () => {
     const { store } = await setup();
-    expect(await store.usePlan("uidNobody0000000000000000009")).toEqual({ userId: "uidNobody0000000000000000009", createdAt: null, metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: false });
+    expect(await store.usePlan("uidNobody0000000000000000009")).toEqual({ userId: "uidNobody0000000000000000009", createdAt: null, metAt: null, subscriptionStatus: null, subscriptionPlan: null, subscriptionPeriodEnd: null, subscriptionCancelAtPeriodEnd: false, counted: 0, invited: false, team: false });
   });
 
   it("a reader with no account document keeps their recorded call", async () => {

@@ -24,6 +24,7 @@
     "request": "node scripts/request.js",
     "request:ready": "node scripts/request-ready.js",
     "meeting": "node scripts/meeting.js",
+    "team": "node scripts/team.js",
     "review": "node scripts/review.js",
     "stripe:setup": "node scripts/stripe-setup.js",
     "perk": "node scripts/perk.js",
